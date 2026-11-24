@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pastrastack"
+version = "0.1.0"
+description = "Alignment and ranked lucky-image stacking for astronomical FITS exposure cubes"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{name = "Nikolas Valsamidis"}]
+keywords = ["astronomy", "fits", "lucky imaging", "image stacking", "drizzle"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Astronomy",
+]
+dependencies = ["numpy>=1.24", "scipy>=1.10", "astropy>=5.3"]
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.7"]
+drizzle = ["drizzle>=2.2,<4"]
+test = ["pytest>=7"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

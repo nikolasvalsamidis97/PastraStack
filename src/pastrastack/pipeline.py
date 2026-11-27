@@ -106,6 +106,23 @@ class StackResult:
         result.group = PercentileGroups(result)
         return result
 
+    def close(self):
+        """Release mapped cache files, allowing the run folder to be moved/deleted.
+
+        Finish group requests before closing. Already returned StackImage objects
+        remain usable; reopen the run to request further groups.
+        """
+        self._values = None
+        self._weights = None
+
+    def __enter__(self):
+        if self._values is None:
+            raise ValueError('StackResult is closed; reopen the saved run')
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
     @property
     def lucky_image(self):
         return self.group['0-5']
@@ -116,6 +133,8 @@ class StackResult:
         return self.group['100']
 
     def _group(self, low, high):
+        if self._values is None:
+            raise ValueError('StackResult is closed; reopen the saved run')
         n = len(self.ranked_indices)
         start, stop = int(np.ceil(n*low/100)), int(np.ceil(n*high/100))
         if start == stop:
@@ -213,7 +232,14 @@ class StackResult:
                 temporary = Path(handle.name)
             try:
                 hdus.writeto(temporary, overwrite=True)
-                temporary.replace(path)
+                try:
+                    temporary.replace(path)
+                except PermissionError:
+                    # Windows cannot replace a file while another caller reads
+                    # it. Another writer has already published this immutable
+                    # group, so use that complete file and discard our duplicate.
+                    if not path.is_file():
+                        raise
             finally:
                 temporary.unlink(missing_ok=True)
             self._report(stage, stop-start, stop-start)

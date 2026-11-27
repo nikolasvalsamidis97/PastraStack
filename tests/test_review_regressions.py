@@ -116,3 +116,34 @@ def test_preview_ranking_excludes_zero_filled_frames(tmp_path):
     indices, scores = strongest_frames(source, count=1)
     assert indices.tolist() == [0]
     assert np.isneginf(scores[1])
+
+
+def test_result_context_releases_cache_for_folder_removal(tmp_path):
+    import shutil
+    from pastrastack import StackResult
+    with pytest.warns(UserWarning):
+        result = stack(np.stack([star(), star()]), output_dir=tmp_path/'run', verbose=False)
+    with result as opened:
+        image = opened.all_image
+    result.close()  # Idempotent.
+    with pytest.raises(ValueError, match='closed'):
+        result.group['50']
+    with StackResult.open(result.output_dir, verbose=False) as reopened:
+        np.testing.assert_array_equal(reopened.all_image.data, image.data)
+    shutil.rmtree(result.output_dir)
+    assert np.isfinite(image.data).any()
+
+
+def test_group_publish_permission_error_without_completed_file_is_reported(tmp_path, monkeypatch):
+    with pytest.warns(UserWarning):
+        result = stack(np.stack([star(), star()]), output_dir=tmp_path/'run', verbose=False)
+    original = Path.replace
+    def blocked_replace(source, destination):
+        if str(destination).endswith('stack_0_50.fits'):
+            raise PermissionError('Simulated unwritable destination')
+        return original(source, destination)
+    monkeypatch.setattr(Path, 'replace', blocked_replace)
+    with pytest.raises(PermissionError, match='unwritable'):
+        result.group['50']
+    assert not list((result.output_dir/'data').glob('*.tmp'))
+    result.close()

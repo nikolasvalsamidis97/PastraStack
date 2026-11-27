@@ -23,7 +23,8 @@ def main():
         def worker(job):
             completed = subprocess.run([str(executable), '--pastrastack-worker'],
                                        input=json.dumps(job), text=True, encoding='utf-8', capture_output=True,
-                                       cwd=folder, env=environment, timeout=120)
+                                       cwd=folder, env=environment, timeout=120,
+                                       creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
             if completed.returncode:
                 raise RuntimeError(completed.stdout + completed.stderr)
             responses = [line.removeprefix('PASTRA_GUI_RESULT ') for line in completed.stdout.splitlines()

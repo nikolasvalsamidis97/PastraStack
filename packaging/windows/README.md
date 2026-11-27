@@ -20,7 +20,7 @@ The build script installs pinned dependencies into `.venv-app` and generates
 It checks FITS preview, Mean, Drizzle, absent/incompatible automatic calibration,
 and reopening saved results for new percentiles after removing the source FITS.
 It runs outside the checkout, including spaces and non-ASCII path characters,
-with Python removed from PATH. The GUI smoke test checks a visible native window
+with Python removed from PATH and the worker console hidden. The GUI smoke test checks a visible native window
 and normal shutdown. These automated checks do not replace interactive testing
 on each supported Windows version.
 

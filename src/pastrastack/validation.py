@@ -44,22 +44,23 @@ def validate(output_dir):
                 warnings.simplefilter('ignore',UserWarning)
                 result=stack(frames,output_dir=Path(folder)/name,method=method,config=config,
                              reference_index=0,verbose=False,processing=ProcessingConfig(clip_sigma=None))
-            errors=[]
-            for row in result.diagnostics:
-                i=int(row['frame_index']);fitted=np.asarray(row['matrix']).reshape(3,3)
-                restored=np.c_[points,np.ones(len(points))]@(fitted@truth[i]).T
-                errors.extend(np.linalg.norm(restored[:,:2]-points,axis=1))
-            im=result.all_image;oy,ox=np.indices(im.data.shape)
-            x=im.origin_xy[0]+ox*im.pixel_scale;y=im.origin_xy[1]+oy*im.pixel_scale
-            flux_errors=[]
-            for (cx,cy),flux in zip(points,fluxes):
-                aperture=(x-cx)**2+(y-cy)**2<12**2
-                measured=np.nansum(im.data[aperture]-100*im.pixel_scale**2)
-                flux_errors.append(abs(measured/flux-1))
-            report['checks'][name]={'accepted':len(result.ranked_indices),
-                    'max_alignment_error_input_pixels':float(max(errors)),
-                    'max_aperture_flux_relative_error':float(max(flux_errors)),
-                    'passed':bool(len(result.ranked_indices)==16 and max(errors)<.1 and max(flux_errors)<.02)}
+            with result:
+                errors=[]
+                for row in result.diagnostics:
+                    i=int(row['frame_index']);fitted=np.asarray(row['matrix']).reshape(3,3)
+                    restored=np.c_[points,np.ones(len(points))]@(fitted@truth[i]).T
+                    errors.extend(np.linalg.norm(restored[:,:2]-points,axis=1))
+                im=result.all_image;oy,ox=np.indices(im.data.shape)
+                x=im.origin_xy[0]+ox*im.pixel_scale;y=im.origin_xy[1]+oy*im.pixel_scale
+                flux_errors=[]
+                for (cx,cy),flux in zip(points,fluxes):
+                    aperture=(x-cx)**2+(y-cy)**2<12**2
+                    measured=np.nansum(im.data[aperture]-100*im.pixel_scale**2)
+                    flux_errors.append(abs(measured/flux-1))
+                report['checks'][name]={'accepted':len(result.ranked_indices),
+                        'max_alignment_error_input_pixels':float(max(errors)),
+                        'max_aperture_flux_relative_error':float(max(flux_errors)),
+                        'passed':bool(len(result.ranked_indices)==16 and max(errors)<.1 and max(flux_errors)<.02)}
     # Independent pupil-FFT image versus the package's annular Bessel model.
     n=2048;radius=64;gy,gx=np.indices((n,n));pupil=(gx-n//2)**2+(gy-n//2)**2<=radius**2
     intensity=np.abs(np.fft.fftshift(np.fft.fft2(pupil)))**2

@@ -640,6 +640,7 @@ class PastraStackApp:
                                       'clip_sigma': advanced['clip_sigma'] if self.clipping.get() else None,
                                       **{key: advanced[key] for key in ('bayer', 'crop', 'saturation')}}}
             self.start_job({'action': 'stack', 'source': self.source, 'options': options,
+                            'automatic_calibration': not bool(self.calibration.get().strip()),
                             'selections': self.selections, 'groups': self.groups.get()})
         except (ValueError, OSError) as exc:
             messagebox.showerror('Cannot start stacking', str(exc), parent=self.root)

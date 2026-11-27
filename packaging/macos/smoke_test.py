@@ -38,10 +38,13 @@ def main():
         assert result['count'] == 10 and result['index'] == 2
         np.testing.assert_allclose(np.load(result['path']), cube[2])
         print('Bundled FITS preview: passed', flush=True)
+        empty_calibration = folder/'empty_calibration'
+        empty_calibration.mkdir()
         for method in ('mean', ['drizzle',.8,.5]):
             name = method if isinstance(method,str) else method[0]
             result = worker({'action':'stack', 'source':str(source), 'groups':'5,30,100',
                              'options':{'output_dir':str(folder/name), 'method':method,
+                                        'calibration':str(empty_calibration),
                                         'alignment':'core', 'core':{}, 'reference_index':0,
                                         'processing':{'bad_pixels':False}}})
             assert result['accepted'] == 10
@@ -49,7 +52,18 @@ def main():
             data,header = fits.getdata(result['images'][-1]['path'], header=True)
             assert np.isfinite(data).any()
             assert header['OUTSCALE'] == (1 if name == 'mean' else .5)
-            print(f'Bundled {name} alignment, ranking and stacking: passed', flush=True)
+            metadata = json.loads((folder/name/'data/processing.json').read_text())
+            assert metadata['calibration'] is None
+            print(f'Bundled {name} stacking with empty calibration folder: passed', flush=True)
+        fits.writeto(empty_calibration/'Other_Bias.fits', np.ones((16,16)), fits.Header({'IMAGETYP':'BIAS'}))
+        result = worker({'action':'stack', 'source':str(source), 'groups':'100',
+                         'automatic_calibration':True,
+                         'options':{'output_dir':str(folder/'unrelated'), 'method':'mean',
+                                    'calibration':str(empty_calibration), 'alignment':'core', 'core':{},
+                                    'reference_index':0, 'processing':{'bad_pixels':False}}})
+        assert result['accepted'] == 10
+        assert json.loads((folder/'unrelated/data/processing.json').read_text())['calibration'] is None
+        print('Automatic discovery ignores unrelated incompatible calibration: passed', flush=True)
         source.unlink()
         result = worker({'action':'open', 'path':str(folder/'drizzle'), 'groups':'lucky,43,100'})
         assert [image['frames'] for image in result['images']] == [1,5,10]

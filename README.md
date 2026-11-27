@@ -9,8 +9,8 @@ The lower-level `align()` API remains available.
 
 ## Download the desktop app
 
-Get the **[macOS desktop preview from GitHub Releases](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-0.1.1-preview.1)**.
-Download `PastraStack-0.1.1-preview.1-macOS-arm64.zip`, unzip it, and drag
+Get the **[macOS desktop preview from GitHub Releases](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-0.1.1-preview.2)**.
+Download `PastraStack-0.1.1-preview.2-macOS-arm64.zip`, unzip it, and drag
 `PastraStack.app` into Applications. Double-click the app to start; Python,
 VS Code and pip are not required. Use the app ZIP under **Assets**, rather than
 GitHub's automatically generated source-code archives.
@@ -86,6 +86,11 @@ folder to find labelled bias/dark/flat data. Discovery stays within that observa
 instead of searching unrelated nights. The calibration panel reports the files
 found; detector/exposure/filter compatibility is checked during stacking. Leave
 the override field blank for automatic discovery, or choose a folder explicitly.
+If no labelled calibration files are found, stacking continues without calibration,
+including when an explicitly selected calibration folder is empty.
+Automatic discovery also skips candidates that do not match an observation's
+detector/exposure/filter settings. Each observation in a batch is checked separately.
+Explicit calibration overrides still report incompatible data as an error.
 
 Processing runs in a separate process with progress and cancellation. Cancelling
 can leave partial output; choose a new destination for the next run. The existing
@@ -337,8 +342,11 @@ establish full physical compatibility; the checked fields remain recorded.
 
 Different compatible settings, exposure times or calendar dates are not combined
 or resolved by a nearest-date guess. Ambiguity raises an error requesting a
-narrower folder or explicit master paths. No matching calibration, an unknown
-flat filter, or a missing flat bias also produces an explicit error.
+narrower folder or explicit master paths. Explicit calibration overrides report
+incompatible files as errors. Automatic folder discovery skips incompatible
+candidates and proceeds without calibration when none match. Suitable raw flats
+still require their bias/dark dependencies. If no labelled calibration files are
+present, stacking continues without calibration and records no calibration in the saved result.
 
 Science bias and **flat bias** are separate roles. `_Flat_Bias` inputs are used
 only to prepare flats, never implicitly to correct science frames. A compatible

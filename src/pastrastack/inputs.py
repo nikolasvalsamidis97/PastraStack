@@ -109,7 +109,7 @@ def discover_science(folder, *, output=None, hdu=0):
 
 
 def stack_folder(folder, options, *, _job_overrides=None):
-    from .auto_calibration import _discover
+    from .auto_calibration import _discover, _OptionalCalibrationFolder
     from .pipeline import stack
     from ._progress import _progress_reporter
     root=Path(folder).expanduser().resolve()
@@ -126,7 +126,7 @@ def stack_folder(folder, options, *, _job_overrides=None):
         job=dict(options)
         job.update((_job_overrides or {}).get(name, {}))
         if job.get('calibration') is None and calibrations:
-            job['calibration']=root
+            job['calibration']=_OptionalCalibrationFolder(root)
         results[name]=stack(source,output_dir=output/name,**job)
         output.mkdir(parents=True,exist_ok=True)
         (output/'batch.json').write_text(json.dumps({k:str(v.output_dir) for k,v in results.items()},indent=2)+'\n')

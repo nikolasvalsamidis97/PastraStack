@@ -9,9 +9,9 @@ from .detection import detect_stars
 from .observation import _observation_header
 
 
-def calibration_context(source):
+def calibration_context(source, *, science_header=None, science_shape=None, science_source=None):
     """Stay within this observation; never search unrelated parent nights."""
-    from .auto_calibration import _discover
+    from .auto_calibration import _discover, _compatible, _effective_header
     files = source if isinstance(source, (list,tuple)) else [source]
     folders = {Path(p).resolve() if Path(p).is_dir() else Path(p).resolve().parent for p in files}
     if len(folders) != 1:
@@ -24,9 +24,17 @@ def calibration_context(source):
         records = _discover(folder, None)
     except (OSError, ValueError) as exc:
         return {'folder': str(folder), 'count': 0, 'error': str(exc), 'message': f'Calibration discovery: {exc}'}
+    compatible = None
+    if science_header is not None:
+        header = _effective_header(science_header, Path(science_source))
+        compatible = sum(r.kind in ('bias','dark','flat') and _compatible(r, header, science_shape, r.kind)
+                         for r in records)
+    message = (f'Found {len(records)} calibration file(s) in {folder}. Compatibility is checked during stacking.'
+               if records else f'No labelled calibration files found in {folder}. Stacking will continue without calibration.')
+    if records and compatible == 0:
+        message = 'No compatible calibration files for this observation. Stacking will continue without calibration.'
     return {'folder': str(folder) if records else None, 'count': len(records),
-            'message': (f'Found {len(records)} calibration file(s) in {folder}. Compatibility is checked during stacking.'
-                        if records else f'No labelled calibration files found in {folder}.')}
+            'compatible_count': compatible, 'message': message}
 
 
 def preview(job):
@@ -51,7 +59,11 @@ def preview(job):
         data = prepare(data, header, config)[0]
     catalog = detect_stars(data)
     np.save(job['preview_path'], data)
+    calibration_info = job.get('calibration_info')
+    if not calibration_info or calibration_info.get('science_key') != name:
+        calibration_info = calibration_context(source, science_header=header, science_shape=shape[-2:], science_source=anchor)
+        calibration_info['science_key'] = name
     return {'kind': 'preview', 'preview_jobs': jobs, 'preview_selected': name,
-            'calibration_info': job.get('calibration_info') or calibration_context(source),
+            'calibration_info': calibration_info,
             'index': index, 'count': shape[0], 'path': job['preview_path'],
             'stars': catalog.xy.tolist(), 'shape': list(data.shape)}

@@ -12,8 +12,8 @@ No Python installation, VS Code, pip, or Git checkout is required.
 
 ## Download and install
 
-1. Open the [desktop release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-0.1.1-preview.1).
-2. Under **Assets**, download `PastraStack-0.1.1-preview.1-macOS-arm64.zip`.
+1. Open the [desktop release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-0.1.1-preview.2).
+2. Under **Assets**, download `PastraStack-0.1.1-preview.2-macOS-arm64.zip`.
    The **Source code** archives are for developers and do not contain a ready-to-run app.
 3. Double-click the ZIP in Finder to extract `PastraStack.app`.
 4. Drag the app into your **Applications** folder (or `~/Applications`).

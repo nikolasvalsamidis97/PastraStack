@@ -83,6 +83,40 @@ def test_worker_errors_are_reported(tmp_path):
     assert 'Choose a saved result folder' in completed.stdout
 
 
+@pytest.mark.parametrize('folder_input', [False, True])
+@pytest.mark.parametrize('unrelated_bias', [False, True])
+@pytest.mark.parametrize('method', ['mean', ['drizzle', .8, .5]])
+def test_missing_automatic_calibration_stacks_without_correction(tmp_path, folder_input, unrelated_bias, method):
+    from pastrastack import stack
+    if method != 'mean':
+        pytest.importorskip('drizzle')
+    night = tmp_path/'night'
+    (night/'science').mkdir(parents=True)
+    calibration = night/'calibration'
+    calibration.mkdir()
+    if unrelated_bias:
+        fits.writeto(calibration/'Other_Bias.fits', np.ones((16,16)), fits.Header({'IMAGETYP':'BIAS'}))
+    yy,xx = np.indices((64,64))
+    cube = np.stack([100+2000*np.exp(-((xx-32-i*.1)**2+(yy-32)**2)/5) for i in range(4)])
+    source = night/'science'/'target.fits'
+    fits.writeto(source, cube)
+    result, log = worker({'action':'stack', 'source':str(night if folder_input else source), 'groups':'100',
+                         'automatic_calibration': True,
+                         'options':{'output_dir':str(tmp_path/'actual'), 'method':method,
+                                    'calibration':str(calibration), 'alignment':'core', 'core':{},
+                                    'reference_index':0, 'processing':{'bad_pixels':False}}})
+    assert result['accepted'] == 4
+    assert 'continuing without calibration' in log
+    metadata = json.loads((Path(next(iter(result['jobs'].values())))/'data/processing.json').read_text())
+    assert metadata['calibration'] is None
+    assert not (calibration/'PastraStack_masters').exists()
+    with pytest.warns(UserWarning):
+        expected = stack(source, output_dir=tmp_path/'expected',
+                         method=tuple(method) if isinstance(method,list) else method,
+                         reference_index=0, verbose=False)
+    np.testing.assert_allclose(fits.getdata(result['images'][0]['path']), expected.all_image.data, equal_nan=True)
+
+
 def test_preview_bayer_crop_and_frame_navigation(tmp_path):
     cube = np.arange(3*80*80, dtype=float).reshape(3,80,80)
     path = tmp_path/'input.fits'

@@ -129,10 +129,23 @@ def test_ambiguous_dates_or_unidentified_settings_are_not_guessed(tmp_path):
     assert not (folder/'PastraStack_masters').exists()
 
 
-def test_no_calibrations_found_is_explicit(tmp_path):
+def test_no_calibrations_found_returns_no_calibration_and_reports_it(tmp_path):
     source = write(tmp_path/'target.fits', star()[None])
-    with pytest.raises(ValueError, match='No labelled'):
-        automatic(tmp_path, source)
+    messages = []
+    result = _automatic_calibration(tmp_path, source, (64,64), fits.Header(),
+                                    lambda stage, *_: messages.append(stage))
+    assert result is None
+    assert any('continuing without calibration' in message for message in messages)
+    assert not (tmp_path/'PastraStack_masters').exists()
+
+
+def test_optional_calibration_uses_valid_bias_ignoring_unrelated_dark(tmp_path):
+    source = write(tmp_path/'target.fits', star()[None])
+    write(tmp_path/'MASTERBIAS.fits', np.full((64,64), 10.))
+    write(tmp_path/'MASTERDARK.fits', np.full((16,16), 20.))
+    masters = _automatic_calibration(tmp_path, source, (64,64), fits.Header(), lambda *a: None, optional=True)
+    np.testing.assert_array_equal(masters.bias, np.full((64,64), 10.))
+    assert masters.dark is None
 
 
 def test_unknown_flat_filter_requires_identification(tmp_path):

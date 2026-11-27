@@ -46,3 +46,14 @@ def test_calibration_discovery_from_science_file_stays_in_its_night(tmp_path):
     assert info['folder'] == str(tmp_path/'night1')
     assert info['count'] == 1
     assert calibration_context(str(science.parent)) == info
+
+
+def test_preview_reports_no_compatible_calibration_in_mixed_collection(tmp_path):
+    science = tmp_path/'target.fits'
+    fits.writeto(science, np.ones((2,64,64)))
+    (tmp_path/'unrelated_night').mkdir()
+    fits.writeto(tmp_path/'unrelated_night'/'MASTERBIAS.fits', np.ones((16,16)))
+    info = calibration_context(str(science), science_header=fits.Header(),
+                               science_shape=(64,64), science_source=str(science))
+    assert info['count'] == 1 and info['compatible_count'] == 0
+    assert 'continue without calibration' in info['message']

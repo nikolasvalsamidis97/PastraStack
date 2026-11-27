@@ -27,7 +27,7 @@ exe = EXE(
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='PastraStack')
 app = BUNDLE(
     coll, name='PastraStack.app',
-    bundle_identifier='org.pastrastack.desktop', version='0.1.1',
+    bundle_identifier='org.pastrastack.desktop', version='0.1.1b2',
     info_plist={
         'CFBundleDisplayName': 'PastraStack',
         'CFBundleShortVersionString': '0.1.1',

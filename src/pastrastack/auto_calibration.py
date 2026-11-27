@@ -30,6 +30,12 @@ _FIELDS = [('INSTRUME',), ('DETECTOR',), ('HEAD',), ('SERNO',),
            ('VSHIFT',), ('VCLKAMP',), ('HSSPEED',), ('VSSPEED',), ('BAYERPAT',), ('EXPTIME', 'EXPOSURE')]
 
 
+@dataclass(frozen=True)
+class _OptionalCalibrationFolder:
+    """Internal marker: discovered candidates are optional for each science job."""
+    path: str | Path
+
+
 def _value(header, aliases):
     return next((header[k] for k in aliases if k in header and str(header[k]).strip()), None)
 
@@ -311,7 +317,7 @@ def _build(records, kind, directory, report, bias=None, dark=None):
     return path, {**identity, 'build_key': key, 'usable_exposures': int(usable.sum())}
 
 
-def _automatic_calibration(directory, source, shape, science_header, report):
+def _automatic_calibration(directory, source, shape, science_header, report, *, optional=False):
     directory = Path(directory).expanduser().resolve()
     if not directory.is_dir():
         raise ValueError(f'Automatic calibration requires a folder: {directory}')
@@ -320,18 +326,21 @@ def _automatic_calibration(directory, source, shape, science_header, report):
     records = _discover(directory, source)
     report('Discovering calibration', 1, 1)
     if not records:
-        raise ValueError('No labelled bias/dark/flat calibration data found. Use IMAGETYP/OBSTYPE '
-                         'or _Bias, _Dark, _Flat, _Flat_Bias filenames.')
+        report('No calibration files found; continuing without calibration', 1, 1)
+        return None
     biases = _select([r for r in records if r.kind == 'bias'], header, shape, 'bias')
     darks = _select([r for r in records if r.kind == 'dark'], header, shape, 'dark')
-    if any(r.kind == 'dark' for r in records) and not darks:
+    if not optional and any(r.kind == 'dark' for r in records) and not darks:
         raise ValueError('No compatible dark calibration: check exposure, temperature and detector settings')
     flats = _select([r for r in records if r.kind == 'flat'], header, shape, 'flat')
-    if any(r.kind == 'flat' for r in records) and not flats:
+    if not optional and any(r.kind == 'flat' for r in records) and not flats:
         raise ValueError('No compatible flat calibration found. Check FILTER/SDSS filename, '
                          'shape, detector region, amplifier and camera metadata.')
-    if any(r.kind == 'bias' for r in records) and not biases:
+    if not optional and any(r.kind == 'bias' for r in records) and not biases:
         raise ValueError('No compatible science bias found; check shape and camera settings.')
+    if optional and not biases and not darks and not flats:
+        report('No compatible calibration files found; continuing without calibration', 1, 1)
+        return None
     # Plan every dependency before creating masters. Flat biases can differ from
     # science biases (e.g. gain), and never become the science bias by implication.
     flat_biases = []

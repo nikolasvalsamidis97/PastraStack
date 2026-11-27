@@ -439,9 +439,12 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
         indices = validate_indices(frame_indices, shape[0])
         if calibration:
             report('Loading calibration', 0, 1)
-        if isinstance(calibration, (str, Path)):
-            from .auto_calibration import _automatic_calibration
-            masters = _automatic_calibration(calibration, source_anchor, shape[1:], observation_header, report)
+        from .auto_calibration import _automatic_calibration, _OptionalCalibrationFolder
+        if isinstance(calibration, (str, Path, _OptionalCalibrationFolder)):
+            optional = isinstance(calibration, _OptionalCalibrationFolder)
+            masters = _automatic_calibration(calibration.path if optional else calibration,
+                                             source_anchor, shape[1:], observation_header, report,
+                                             optional=optional)
         else:
             masters = _load_calibration(calibration, shape[1:], observation_header)
         working_config = replace(config, core=replace(config.core, saturation=None),

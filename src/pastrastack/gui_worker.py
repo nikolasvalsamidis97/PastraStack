@@ -120,6 +120,9 @@ def run_job(job, progress=None):
         options['processing'] = ProcessingConfig(**options['processing'])
         if isinstance(options['method'], list):
             options['method'] = tuple(options['method'])
+        if job.get('automatic_calibration') and options.get('calibration'):
+            from .auto_calibration import _OptionalCalibrationFolder
+            options['calibration'] = _OptionalCalibrationFolder(options['calibration'])
         selections = job.get('selections', {})
         if isinstance(job['source'], str) and Path(job['source']).is_dir():
             from .inputs import stack_folder

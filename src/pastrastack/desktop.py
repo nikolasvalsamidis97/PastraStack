@@ -1,11 +1,14 @@
-"""Entry point shared by the macOS application and its bundled job worker."""
+"""Entry point shared by desktop applications and their bundled job worker."""
 
 import os
+from pathlib import Path
 import sys
 
 
 def worker_command():
     if getattr(sys, 'frozen', False):
+        if sys.platform == 'win32':
+            return [str(Path(sys.executable).with_name('PastraStackWorker.exe')), '--pastrastack-worker']
         return [sys.executable, '--pastrastack-worker']
     return [sys.executable, '-u', '-m', 'pastrastack.gui_worker']
 
@@ -17,6 +20,8 @@ def main():
         for name, fd, mode in [('stdin', 0, 'r'), ('stdout', 1, 'w'), ('stderr', 2, 'w')]:
             if getattr(sys, name) is None:
                 setattr(sys, name, os.fdopen(os.dup(fd), mode, encoding='utf-8', buffering=1))
+            elif hasattr(getattr(sys, name), 'reconfigure'):
+                getattr(sys, name).reconfigure(encoding='utf-8')
         from .gui_worker import main as run_worker
         run_worker()
     else:

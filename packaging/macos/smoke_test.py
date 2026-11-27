@@ -12,15 +12,17 @@ from astropy.io import fits
 
 def main():
     bundle = Path(sys.argv[1]).expanduser().resolve()
-    executable = bundle/'Contents/MacOS/PastraStack'
-    environment = dict(os.environ, PATH='/usr/bin:/bin', PYTHONPATH='', PYTHONNOUSERSITE='1')
+    executable = (bundle/'PastraStackWorker.exe' if sys.platform == 'win32'
+                  else bundle/'Contents/MacOS/PastraStack')
+    system_path = str(Path(os.environ['SystemRoot'])/'System32') if sys.platform == 'win32' else '/usr/bin:/bin'
+    environment = dict(os.environ, PATH=system_path, PYTHONPATH='', PYTHONNOUSERSITE='1', PYTHONUTF8='1')
     environment.pop('PYTHONHOME', None)
     environment.pop('VIRTUAL_ENV', None)
-    with tempfile.TemporaryDirectory(prefix='pastrastack_bundle_test_') as temporary:
+    with tempfile.TemporaryDirectory(prefix='PastraStack space é test ') as temporary:
         folder = Path(temporary)
         def worker(job):
             completed = subprocess.run([str(executable), '--pastrastack-worker'],
-                                       input=json.dumps(job), text=True, capture_output=True,
+                                       input=json.dumps(job), text=True, encoding='utf-8', capture_output=True,
                                        cwd=folder, env=environment, timeout=120)
             if completed.returncode:
                 raise RuntimeError(completed.stdout + completed.stderr)

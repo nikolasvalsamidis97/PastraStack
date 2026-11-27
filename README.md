@@ -9,7 +9,14 @@ The lower-level `align()` API remains available.
 
 ## Download the desktop app
 
-Get the **[macOS desktop preview from GitHub Releases](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-0.1.1-preview.2)**.
+**Windows:** get the [Windows desktop preview](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-windows-0.1.1-preview.1).
+Download `PastraStack-0.1.1-preview.1-Windows-x64.zip`, right-click **Extract All**,
+then open `PastraStack.exe` inside the extracted folder. Keep the entire folder
+together, including `_internal` and `PastraStackWorker.exe`. No Python is needed.
+This is an unsigned preview for Windows 10/11 on Intel/AMD 64-bit PCs.
+See [Windows build and test details](packaging/windows/README.md).
+
+**macOS:** get the **[macOS desktop preview from GitHub Releases](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-0.1.1-preview.2)**.
 Download `PastraStack-0.1.1-preview.2-macOS-arm64.zip`, unzip it, and drag
 `PastraStack.app` into Applications. Double-click the app to start; Python,
 VS Code and pip are not required. Use the app ZIP under **Assets**, rather than

@@ -2,6 +2,7 @@
 
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import queue
 import subprocess
@@ -676,7 +677,9 @@ class PastraStackApp:
                 parse_groups(job['groups'])
             self.process = subprocess.Popen(worker_command(),
                                             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                            stderr=subprocess.STDOUT, text=True, bufsize=1)
+                                            stderr=subprocess.STDOUT, text=True, encoding='utf-8', bufsize=1,
+                                            env={**os.environ, 'PYTHONIOENCODING': 'utf-8'},
+                                            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
         except (ValueError, OSError) as exc:
             messagebox.showerror('Unable to start', str(exc), parent=self.root)
             return

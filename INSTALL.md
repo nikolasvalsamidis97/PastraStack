@@ -1,16 +1,33 @@
 # Installing PastraStack Desktop
 
-## Requirements
+## Windows
+
+1. Open the [Windows desktop release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-windows-0.1.1-preview.1).
+2. Download `PastraStack-0.1.1-preview.1-Windows-x64.zip` from **Assets**.
+3. Right-click the ZIP and select **Extract All**.
+4. Open the extracted `PastraStack` folder and double-click **PastraStack.exe**.
+
+Keep `_internal`, `PastraStackWorker.exe`, and the other bundled files beside the
+app. Do not run it from inside the ZIP or move only the EXE. You can create a
+desktop shortcut to `PastraStack.exe`. No administrator install or Python is needed.
+
+This preview targets Windows 10/11 on Intel/AMD 64-bit computers. Automated builds
+and tests run on GitHub’s Windows runner; Windows ARM and 32-bit builds are not
+included. The app is unsigned, so Windows may show an unknown-publisher warning.
+Only use a download from this repository that you trust; managed computers may
+require administrator approval.
+
+## macOS requirements
 
 - Apple Silicon Mac (M-series processor), macOS 14 or newer.
 - Approximately 130 MB for the app, plus space for your observations and outputs.
 - This preview was tested on macOS 27.0.1; the bundled libraries require at least
   macOS 14. Other supported OS versions have not yet been tested.
-- Intel Macs, Windows and Linux need separate app builds, which are not included.
+- Intel Macs and Linux need separate app builds, which are not included.
 
 No Python installation, VS Code, pip, or Git checkout is required.
 
-## Download and install
+## Download and install on macOS
 
 1. Open the [desktop release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-0.1.1-preview.2).
 2. Under **Assets**, download `PastraStack-0.1.1-preview.2-macOS-arm64.zip`.

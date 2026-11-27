@@ -1,0 +1,45 @@
+name: Windows desktop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Build portable app
+        run: python packaging/windows/build_windows.py
+      - name: Test source on Windows
+        run: |
+          .venv-app/Scripts/python -m pip install pytest
+          .venv-app/Scripts/python -m pytest -q
+      - name: Test bundled processing without system Python
+        run: .venv-app/Scripts/python packaging/macos/smoke_test.py dist/PastraStack
+      - name: Test bundled window
+        run: .venv-app/Scripts/python packaging/windows/smoke_gui.py dist/PastraStack
+      - name: Package portable download
+        shell: pwsh
+        run: |
+          Copy-Item INSTALL.md dist/PastraStack/INSTALL.md
+          Compress-Archive -Path dist/PastraStack -DestinationPath dist/PastraStack-Windows-x64.zip
+          Get-FileHash dist/PastraStack-Windows-x64.zip -Algorithm SHA256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PastraStack-Windows-x64
+          path: dist/PastraStack-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14

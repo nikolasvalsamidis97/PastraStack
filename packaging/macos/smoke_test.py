@@ -52,7 +52,7 @@ def main():
                                         'processing':{'bad_pixels':False}}})
             assert result['accepted'] == 10
             assert [image['frames'] for image in result['images']] == [1,3,10]
-            data,header = fits.getdata(result['images'][-1]['path'], header=True)
+            data,header = fits.getdata(result['images'][-1]['path'], header=True, memmap=False)
             assert np.isfinite(data).any()
             assert header['OUTSCALE'] == (1 if name == 'mean' else .5)
             metadata = json.loads((folder/name/'data/processing.json').read_text())

@@ -1,0 +1,60 @@
+"""Check the shipped executable from outside the checkout, with no Python PATH."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+from astropy.io import fits
+
+
+def main():
+    bundle = Path(sys.argv[1]).expanduser().resolve()
+    executable = bundle/'Contents/MacOS/PastraStack'
+    environment = dict(os.environ, PATH='/usr/bin:/bin', PYTHONPATH='', PYTHONNOUSERSITE='1')
+    environment.pop('PYTHONHOME', None)
+    environment.pop('VIRTUAL_ENV', None)
+    with tempfile.TemporaryDirectory(prefix='pastrastack_bundle_test_') as temporary:
+        folder = Path(temporary)
+        def worker(job):
+            completed = subprocess.run([str(executable), '--pastrastack-worker'],
+                                       input=json.dumps(job), text=True, capture_output=True,
+                                       cwd=folder, env=environment, timeout=120)
+            if completed.returncode:
+                raise RuntimeError(completed.stdout + completed.stderr)
+            responses = [line.removeprefix('PASTRA_GUI_RESULT ') for line in completed.stdout.splitlines()
+                         if line.startswith('PASTRA_GUI_RESULT ')]
+            assert len(responses) == 1, completed.stdout + completed.stderr
+            return json.loads(responses[0])
+        yy,xx = np.indices((64,64))
+        cube = np.stack([100+2000*np.exp(-((xx-32-i*.12)**2+(yy-32+i*.08)**2)/(2*(1.5+i*.05)**2))
+                         for i in range(10)])
+        source = folder/'science.fits'
+        fits.writeto(source, cube)
+        result = worker({'action':'preview', 'source':str(source), 'index':2,
+                         'preview_path':str(folder/'preview.npy')})
+        assert result['count'] == 10 and result['index'] == 2
+        np.testing.assert_allclose(np.load(result['path']), cube[2])
+        print('Bundled FITS preview: passed', flush=True)
+        for method in ('mean', ['drizzle',.8,.5]):
+            name = method if isinstance(method,str) else method[0]
+            result = worker({'action':'stack', 'source':str(source), 'groups':'5,30,100',
+                             'options':{'output_dir':str(folder/name), 'method':method,
+                                        'alignment':'core', 'core':{}, 'reference_index':0,
+                                        'processing':{'bad_pixels':False}}})
+            assert result['accepted'] == 10
+            assert [image['frames'] for image in result['images']] == [1,3,10]
+            data,header = fits.getdata(result['images'][-1]['path'], header=True)
+            assert np.isfinite(data).any()
+            assert header['OUTSCALE'] == (1 if name == 'mean' else .5)
+            print(f'Bundled {name} alignment, ranking and stacking: passed', flush=True)
+        source.unlink()
+        result = worker({'action':'open', 'path':str(folder/'drizzle'), 'groups':'lucky,43,100'})
+        assert [image['frames'] for image in result['images']] == [1,5,10]
+        print('Reopening and new percentile selection without source FITS: passed', flush=True)
+
+
+if __name__ == '__main__':
+    main()

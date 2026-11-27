@@ -1,7 +1,7 @@
 """Rank once, align once, and lazily combine any requested percentile range."""
 
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 import json
 import math
@@ -14,12 +14,21 @@ import numpy as np
 from astropy.io import fits
 from astropy.table import Table
 
-from .alignment import AlignmentConfig, align
+from .alignment import AlignmentConfig, align, _align_frames
+from .calibration import _load_calibration
+from .observation import _observation_header
+from .psf import _automatic_psf, _save_psf
 from .core import ideal_peak_fraction, locate_core
 from .detection import detect_stars
-from .io import validate_indices
-from .resampling import AlignedStack, resample_frame, output_canvas, stacking_options
+from .io import validate_indices, _frame_rejection_reason
+from .resampling import AlignedStack, resample_frame, output_canvas, resolve_method
 from .drizzling import drizzle_backend, drizzle_frame
+from ._progress import _progress_reporter
+from .processing import ProcessingConfig, prepare, persistent_bad_pixels, clipped_combine
+from .inputs import exposure_source, stack_folder
+
+
+_MAX_OUTPUT_PIXELS = 100_000_000
 
 
 @dataclass
@@ -63,12 +72,18 @@ class StackResult:
     """
 
     @classmethod
-    def open(cls, output_dir):
+    def open(cls, output_dir, *, verbose=True):
+        """Reopen a complete saved run without realigning or rerunning Drizzle.
+
+        output_dir is the run folder containing data/, not an individual FITS
+        file. Keep the whole folder to compute new percentile groups. Existing
+        images load immediately; new groups report progress unless verbose=False.
+        """
         result = cls()
-        result.output_dir = Path(output_dir).resolve()
+        result.output_dir = Path(output_dir).expanduser().resolve()
         data_dir = result.output_dir / 'data'
         result._metadata = json.loads((data_dir / 'processing.json').read_text())
-        if result._metadata.get('format_version') not in (1, 2):
+        if result._metadata.get('format_version') not in (1, 2, 3, 4):
             raise ValueError('Unsupported PastraStack cache format')
         result.diagnostics = Table.read(data_dir / 'ranking.fits')
         result.ranked_indices = np.asarray(result._metadata['ranked_indices'], dtype=int)
@@ -78,6 +93,11 @@ class StackResult:
         result.method = result._metadata.get('method', 'mean')
         result.output_scale = result._metadata.get('output_scale', 1.)
         result.pixfrac = result._metadata.get('pixfrac')
+        result.calibration = result._metadata.get('calibration') or {}
+        result.psf_info = result._metadata.get('psf_info') or {'status': 'legacy'}
+        result.processing = result._metadata.get('processing') or {}
+        result.header_info = result._metadata.get('header_info') or {'files': [], 'issues': []}
+        result._report = _progress_reporter(verbose, method=result.method)
         result._values = np.load(data_dir / 'aligned_values.npy', mmap_mode='r')
         result._weights = np.load(data_dir / 'aligned_weights.npy', mmap_mode='r')
         expected = (len(result.ranked_indices), *result._metadata['output_shape'])
@@ -103,15 +123,26 @@ class StackResult:
         label = f'{low:.17g}_{high:.17g}'
         path = self.output_dir / 'data' / f'stack_{label}.fits'
         if not path.exists():
+            stage = f'Stacking {low:g}–{high:g}%'
+            self._report(stage, 0, stop-start)
             shape = self._values.shape[1:]
             total, weight = np.zeros(shape), np.zeros(shape)
             coverage = np.zeros(shape, dtype=np.int32)
-            for offset in range(start, stop, 32):
-                end = min(stop, offset+32)
-                total += np.sum(self._values[offset:end], axis=0, dtype=np.float64)
-                weights = self._weights[offset:end]
-                weight += np.sum(weights, axis=0, dtype=np.float64)
-                coverage += np.sum(weights > 1e-8, axis=0, dtype=np.int32)
+            clipping = self.processing.get('clip_sigma')
+            rejected = np.zeros(shape, dtype=np.int32)
+            if clipping is not None and stop-start >= self.processing.get('clip_min_frames', 8):
+                total, weight, coverage, rejected = clipped_combine(
+                    self._values, self._weights, start, stop, clipping,
+                    self.processing.get('clip_min_frames', 8), self._report)
+            else:
+                for offset in range(start, stop, 32):
+                    end = min(stop, offset+32)
+                    total += np.sum(self._values[offset:end], axis=0, dtype=np.float64)
+                    weights = self._weights[offset:end]
+                    weight += np.sum(weights, axis=0, dtype=np.float64)
+                    coverage += np.sum(weights > 1e-8, axis=0, dtype=np.int32)
+                    if end < stop:
+                        self._report(stage, end-start, stop-start)
             mean = np.full(shape, np.nan)
             np.divide(total, weight, out=mean, where=weight > 1e-8)
             header = fits.Header()
@@ -129,13 +160,41 @@ class StackResult:
             header['OUTSCALE'] = (self.output_scale, 'Output pixel size in reference/input pixels')
             header['KERNEL'] = 'square' if self.method == 'drizzle' else 'bilinear'
             header['FLXSCALE'] = (self.output_scale**2, 'Input counts scaled by output/input pixel area')
+            calibration = self.calibration
+            header['PSFSRC'] = self.psf_info['status']
+            if self.psf_info.get('reason'):
+                # JSON keeps the original Unicode reason; FITS cards require ASCII.
+                reason = self.psf_info['reason'].encode('ascii', 'backslashreplace').decode('ascii')
+                header.add_history('PSF fallback: '+reason)
+            if self.psf_info.get('model'):
+                header['PSFMODEL'] = self.psf_info['model']
+                header.add_history('Finite-aperture, detector-sampled Strehl estimate; see data/ideal_psf.fits.')
+            header['BIASCOR'] = ('bias' in calibration
+                                 or calibration.get('science_bias_corrected', False)
+                                 or ('dark' in calibration and not calibration['dark'].get('input_bias_corrected', True)))
+            header['DARKCOR'] = 'dark' in calibration
+            header['SIGCLIP'] = clipping is not None and stop-start >= self.processing.get('clip_min_frames',8)
+            if clipping is not None:
+                header['CLIPSIG'] = clipping
+            header['NBADPIX'] = self.processing.get('masked_pixels',0)
+            header['FLATCOR'] = 'flat' in calibration
+            if calibration:
+                header['CALFILE'] = calibration['file']
+                header['CALMASK'] = calibration['invalid_pixels']
+                for kind in ('bias', 'dark', 'flat'):
+                    if kind in calibration:
+                        header[kind.upper()+'FILE'] = Path(calibration[kind]['path']).name
+                        header[kind.upper()+'SHA'] = calibration[kind]['sha256']
+                if 'flat' in calibration:
+                    header['FLATNORM'] = calibration['flat']['normalization']
+                header.add_history('Detector calibration applied before alignment, ranking and resampling.')
             if self.method == 'drizzle':
                 header['PIXFRAC'] = (self.pixfrac, 'Drop width as a fraction of input pixel width')
                 header['DRIZVER'] = self._metadata['drizzle_version']
                 header.add_history('Original pixels drizzled directly; no bilinear pre-shifting.')
                 header.add_history('Counts per output pixel per exposure; output pixel area scaling applied.')
             header.add_history('Equal input exposure weights; output weights include pixel overlap.')
-            header.add_history('No background subtraction applied to science pixels.')
+            header.add_history('No sky-background subtraction applied to science pixels.')
             header.add_history('Percentages refer to accepted exposures, ordered best first.')
             lookup = {int(row['frame_index']): i for i, row in enumerate(self.diagnostics)}
             rows = [lookup[int(i)] for i in self.ranked_indices[start:stop]]
@@ -143,15 +202,21 @@ class StackResult:
                 fits.PrimaryHDU(mean, header),
                 fits.ImageHDU(coverage, name='COVERAGE'),
                 fits.ImageHDU(weight, name='WEIGHT'),
+                fits.ImageHDU(rejected, name='REJECTED'),
                 fits.BinTableHDU(self.diagnostics[rows], name='FRAMES'),
             ])
             # A failed write must not masquerade as a completed cached product.
-            temporary = path.with_suffix('.fits.tmp')
+            # Separate callers may request the same uncached group concurrently.
+            # Each writes its own complete file before atomically replacing it.
+            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f'.{path.stem}_',
+                                             suffix='.fits.tmp', delete=False) as handle:
+                temporary = Path(handle.name)
             try:
                 hdus.writeto(temporary, overwrite=True)
                 temporary.replace(path)
             finally:
                 temporary.unlink(missing_ok=True)
+            self._report(stage, stop-start, stop-start)
         with fits.open(path, memmap=False) as hdus:
             return StackImage(
                 hdus[0].data.copy(), hdus['COVERAGE'].data.copy(), hdus['WEIGHT'].data.copy(),
@@ -163,19 +228,8 @@ class StackResult:
 
 @contextmanager
 def _source(source, hdu):
-    if isinstance(source, (str, Path)):
-        with fits.open(source, memmap=False) as hdus:
-            image = hdus[hdu]
-            if image.shape is None or len(image.shape) != 3:
-                raise ValueError('Expected a FITS cube shaped (exposures, height, width)')
-            yield image.shape, lambda ids: np.stack([
-                np.asarray(image.section[int(i), :, :], dtype=float) for i in ids
-            ]), image.header.copy()
-    else:
-        array = np.asarray(source)
-        if array.ndim != 3:
-            raise ValueError('Expected a cube shaped (exposures, height, width)')
-        yield array.shape, lambda ids: np.asarray(array[ids], dtype=float), fits.Header()
+    with exposure_source(source, hdu) as opened:
+        yield opened
 
 
 def _output_folder(source, output_dir):
@@ -193,10 +247,12 @@ def _output_folder(source, output_dir):
     return path
 
 
-def _reference(frames, config):
+def _reference(frames, config, rejections=None):
     """Choose a usable sharp reference from a deterministic preview sample."""
     choices = []
     for i, frame in enumerate(frames):
+        if (rejections[i] if rejections is not None else _frame_rejection_reason(frame)) is not None:
+            continue
         catalog = detect_stars(frame, config.detection)
         required = config.min_matches if config.model == 'rigid' else 1
         if len(catalog) < required:
@@ -205,12 +261,14 @@ def _reference(frames, config):
         if anchor is None:
             anchor = catalog.xy[0]
         try:
-            measured = locate_core(frame, anchor, config.core)
+            measured = locate_core(frame, anchor, config.core,
+                                   background=catalog.background, noise=catalog.noise)
         except ValueError:
             continue
         choices.append((measured.quality, i, measured))
     if not choices:
-        raise ValueError('No reliable reference in preview; supply reference_index or tune CoreConfig')
+        raise ValueError('No reliable reference in preview; exposures may be nearly blank or lack '
+                         'a usable star. Supply a usable reference_index or tune CoreConfig')
     return max(choices, key=lambda item: item[0])
 
 
@@ -229,20 +287,22 @@ def _diagnostic_table(diagnostics, scores):
     return table
 
 
-def stack(source, *, output_dir=None, config=None, ideal_psf=None, frame_indices=None,
-          reference_index=None, hdu=0, batch_size=32, max_output_pixels=100_000_000,
-          progress=None, method='mean', output_scale=None, pixfrac=None):
+def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = 'mean',
+          verbose=True, calibration=None, config=None, ideal_psf=None, instrument=None, frame_indices=None,
+          reference_index=None, hdu=0, batch_size=32, processing=None):
     """Align a cube, rank it, cache aligned pixels, save best 5% and all-frame means.
 
     Default local-core alignment assumes translation only. Pass an explicit
     AlignmentConfig(model='rigid') for fields with distinct reference stars.
-    Without ideal_psf, quality is sampled peak / aperture flux, NOT Strehl.
+    Generate an ideal PSF from known instrument information when possible.
+    Otherwise quality is sampled peak / aperture flux, NOT Strehl.
     With a detector-sampled theoretical PSF, divide by its matching peak/flux
     ratio to obtain a finite-aperture Strehl estimate (no clipping to [0, 1]).
 
     method='mean' uses bilinear interpolation at native sampling (the default).
-    method='drizzle' uses STScI square-drop Drizzle directly on original pixels,
-    default output_scale=.5 (2x sampling per axis) and pixfrac=.8. Output counts
+    method=('drizzle', .8, .5) uses STScI square-drop Drizzle directly on original
+    pixels with footprint .8 and half-size output pixels (2x sampling per axis).
+    method='drizzle' uses those same defaults. Output counts
     are scaled by output_scale**2 to account for the output pixel area.
     Small pixfrac or insufficient subpixel coverage can leave NaN holes.
 
@@ -251,31 +311,176 @@ def stack(source, *, output_dir=None, config=None, ideal_psf=None, frame_indices
     without rereading the original cube or repeating registration/interpolation.
     Means are accumulated in float64. Cache size is approximately
     8 * accepted_frames * canvas_height * canvas_width bytes.
-    The optional progress callback receives (stage, completed, total).
+    Parameters
+    ----------
+    source : path, sequence of paths, or ndarray
+        FITS cube, list of compatible 2-D FITS exposures, observing folder,
+        or array shaped (exposure, row, column). A folder returns a dictionary
+        of named StackResults; each cube is a job and compatible 2-D files
+        are grouped by target, filter, directory and detector setup.
+    output_dir : path, optional
+        Empty/new output folder. By default, create a unique folder beside the
+        input file (or a temporary folder for an array).
+    method : str or tuple, default 'mean'
+        'mean' for native-scale bilinear stacking; ('drizzle', pixfrac,
+        output_scale) for Drizzle, e.g. ('drizzle', 0.8, 0.5). The tuple order
+        is method name, footprint width, output pixel width. Both widths are
+        relative to an original detector pixel. 'drizzle' alone uses 0.8, 0.5.
+        Footprint must be in (0, 1]; output pixel width must be positive.
+        Both methods include alignment and ranking.
+    verbose : bool, default True
+        Print stage progress and the saved output location. False silences these
+        messages, including later group creation. Scientific warnings remain.
+    calibration : mapping or folder path, optional
+        Master FITS paths with optional bias, dark, flat and bad_pixels keys.
+        Masters must be 2-D primary-HDU images matching
+        the science detector region and orientation. Subtract bias, then divide by
+        the flat normalized to its median positive finite value, before alignment,
+        ranking and resampling. The supplied flat must already be bias-corrected.
+        Invalid master pixels are masked. Raw saturation thresholds remain in raw
+        counts. Darks must match the exposure time; no scaling is inferred.
+        Raw darks include bias, which is subtracted only once. A bias-corrected
+        dark requires a bias or already bias-corrected science. None applies no
+        detector calibration for file/array inputs; folder inputs auto-discover
+        labelled calibrations. No automatic cropping/flipping is performed. Masters are saved with
+        the run; later percentile groups need no original calibration files.
+        A folder path discovers labelled bias/flat data, builds missing masters
+        with sigma clipping, and caches them in its PastraStack_masters subfolder.
+        Ambiguous or incompatible automatic calibration raises an error.
+    config : AlignmentConfig, optional
+        Advanced alignment settings. Default local-core model measures translation
+        only. Use model='rigid' for rotation with enough distinct reference stars.
+    ideal_psf : 2-D ndarray, optional
+        Calibrated, detector-sampled theoretical PSF for a Strehl estimate.
+        Overrides automatic PSF generation.
+    instrument : mapping or JSON path, optional
+        Optional instrument properties: diameter_m, obscuration (diameter ratio),
+        pixel_scale_arcsec (input pixels), and wavelength_nm, or wavelengths_nm
+        with photon_weights. A filters mapping may provide wavelength settings
+        per FILTER name. Otherwise use instrument.json beside the cube or in its
+        parent observation folder when the cube is inside science/.
+        Header DIAM_M, OBSCFRAC, PIXSCALE and WAVE_NM are also supported, with
+        celestial WCS as an alternative pixel scale. Explicit profile values win.
+        Exact TELHDR_/CAMHDR_ companions supplement embedded headers from nearby
+        headers/ or AstraLux_header/ directories. Missing/ambiguous information
+        falls back to normalized peak sharpness. See result.psf_info for details.
+    frame_indices : sequence of int, optional
+        Original zero-based exposure indices to process; default all exposures.
+    reference_index : int, optional
+        Original index of the reference, among selected exposures. Default chooses
+        a sharp usable exposure from up to 32 preview frames. Nearly blank exposures
+        (at least 99% exact zeros among finite pixels) cannot be used, even explicitly.
+    hdu : int or str, default 0
+        FITS extension containing the cube.
+    batch_size : int, default 32
+        Exposures read per batch; reduce to limit working memory.
+    processing : ProcessingConfig, optional
+        Persistent isolated bad-pixel masking (enabled), optional science
+        clipping (clip_sigma=None by default), Bayer green-superpixel conversion
+        (auto from BAYERPAT), optional crop in the prepared grid and raw saturation.
+        Calibration occurs before Bayer conversion; transforms and Drizzle widths
+        use prepared pixels. See result.processing and data/bad_pixels.fits.
+
+    Returns
+    -------
+    StackResult
+        .lucky_image is the top 5%; .all_image includes all accepted exposures;
+        .group['10'] selects the top 10%; .group['10-20'] selects ranks 10–20%.
+        Each image has .data and .path. Reopen with StackResult.open(output_dir).
+
+    Examples
+    --------
+    >>> result = stack('observation.fits', method=('drizzle', 0.8, 0.5))
+    >>> pastraPlot(result.group['10'])
     """
-    output_scale, pixfrac = stacking_options(method, output_scale, pixfrac)
+    if isinstance(source, (str, Path)) and Path(source).expanduser().is_dir():
+        return stack_folder(source, dict(output_dir=output_dir, method=method, verbose=verbose,
+            calibration=calibration, config=config, ideal_psf=ideal_psf, instrument=instrument,
+            frame_indices=frame_indices, reference_index=reference_index, hdu=hdu,
+            batch_size=batch_size, processing=processing))
+    processing = ProcessingConfig() if processing is None else processing
+    if not isinstance(processing, ProcessingConfig):
+        raise ValueError('processing must be a ProcessingConfig')
+    source_anchor = source[0] if isinstance(source,(list,tuple)) and source and isinstance(source[0],(str,Path)) else source
+    method, output_scale, pixfrac = resolve_method(method)
     backend_version = drizzle_backend()[1] if method == 'drizzle' else None
     config = config or AlignmentConfig(model='core')
-    if not isinstance(batch_size, (int, np.integer)) or batch_size < 1:
+    if (isinstance(batch_size, (bool, np.bool_))
+            or not isinstance(batch_size, (int, np.integer)) or batch_size < 1):
         raise ValueError('batch_size must be a positive integer')
-    if not isinstance(max_output_pixels, (int, np.integer)) or max_output_pixels < 1:
-        raise ValueError('max_output_pixels must be a positive integer')
     ideal_fraction = None if ideal_psf is None else ideal_peak_fraction(
         ideal_psf, config.core.aperture_radius,
     )
-    quality_method = 'peak_fraction' if ideal_fraction is None else 'strehl_estimate'
-    if ideal_fraction is None:
-        warnings.warn('No ideal_psf supplied: ranking by flux-normalized peak fraction, not Strehl.',
-                      UserWarning, stacklevel=2)
-    report = progress or (lambda stage, done, total: None)
+    # Fail before reading/alignment; _output_folder checks again before writing.
+    if output_dir is not None:
+        destination = Path(output_dir).expanduser().resolve()
+        if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
+            raise FileExistsError(f'Output folder is not empty or is not a directory: {destination}')
+    report = _progress_reporter(verbose, method=method)
+    report('preparation', 0, 1)
     with _source(source, hdu) as (shape, read, source_header):
+        observation_header, header_info = _observation_header(source_anchor, source_header)
+        if ideal_psf is None and processing.bayer != 'none' and observation_header.get('BAYERPAT'):
+            psf_info = {'status':'fallback', 'reason':'Bayer superpixels need a supplied PSF matched to the green response and sampling.'}
+        elif ideal_psf is None:
+            ideal_psf, psf_info = _automatic_psf(
+                source_anchor, observation_header, instrument, config.core.aperture_radius, header_info,
+            )
+            if ideal_psf is not None:
+                ideal_fraction = ideal_peak_fraction(ideal_psf, config.core.aperture_radius)
+        else:
+            psf_info = {'status': 'supplied', 'model': 'user_supplied', 'reason': None}
+        quality_method = 'peak_fraction' if ideal_fraction is None else 'strehl_estimate'
+        if ideal_fraction is None:
+            warnings.warn('Ranking by flux-normalized peak fraction, not Strehl. '+psf_info['reason'],
+                          UserWarning, stacklevel=2)
         if not shape[0] or min(shape[1:]) < 8:
             raise ValueError('Cube must be nonempty with exposure dimensions >= 8 pixels')
         indices = validate_indices(frame_indices, shape[0])
+        if calibration:
+            report('Loading calibration', 0, 1)
+        if isinstance(calibration, (str, Path)):
+            from .auto_calibration import _automatic_calibration
+            masters = _automatic_calibration(calibration, source_anchor, shape[1:], observation_header, report)
+        else:
+            masters = _load_calibration(calibration, shape[1:], observation_header)
+        working_config = replace(config, core=replace(config.core, saturation=None),
+                                 detection=replace(config.detection, saturation=None))
+        raw_rejections = {}
+        thresholds = [v for v in (config.core.saturation, config.detection.saturation,
+                                  processing.saturation, source_header.get('SATURATE')) if v is not None]
+        saturation = min(thresholds) if thresholds else None
+        if masters is not None:
+            masters.metadata['raw_saturation'] = saturation
+        raw_read = read
+        def prepared_read(ids):
+            raw = raw_read(ids)
+            for index, frame in zip(ids, raw):
+                raw_rejections[int(index)] = _frame_rejection_reason(frame)
+            if masters is not None:
+                data = masters.apply(raw, saturation=saturation)
+            else:
+                data = raw.copy()
+                if saturation is not None:
+                    data[raw >= saturation] = np.nan
+            return prepare(data, observation_header, processing)
+        shape = (shape[0], *prepared_read([indices[0]]).shape[1:])
+        if min(shape[1:]) < 8:
+            raise ValueError('Prepared exposures must have dimensions >= 8 pixels')
+        bad_mask = persistent_bad_pixels(prepared_read, indices, shape[1:], processing, report)
+        def read(ids):
+            data = prepared_read(ids)
+            data[:,bad_mask] = np.nan
+            return data
+        if masters is not None:
+            report('Loading calibration', 1, 1)
+        report('preparation', 1, 1)
+        report('reference', 0, 1)
         if reference_index is None:
             preview_ids = indices[np.unique(np.linspace(0, len(indices)-1, min(32, len(indices))).astype(int))]
             preview = read(preview_ids)
-            _, offset, reference_core = _reference(preview, config)
+            rejections = [raw_rejections[int(i)] for i in preview_ids]
+            _, offset, reference_core = _reference(preview, working_config, rejections)
             reference_index = int(preview_ids[offset])
             reference_frame = preview[offset].copy()
             del preview
@@ -284,16 +489,25 @@ def stack(source, *, output_dir=None, config=None, ideal_psf=None, frame_indices
                 raise ValueError('reference_index must be an original selected integer cube index')
             reference_index = int(reference_index)
             reference_frame = read([reference_index])[0]
-            _, _, reference_core = _reference(reference_frame[None], config)
+            rejection = raw_rejections[reference_index]
+            if rejection is not None:
+                raise ValueError(f'Selected reference {reference_index} rejected: {rejection}')
+            _, _, reference_core = _reference(reference_frame[None], working_config, [rejection])
         report('reference', 1, 1)
+        from .alignment import _selected_catalog
+        reference_catalog = _selected_catalog(detect_stars(reference_frame, working_config.detection), working_config)
+        reference_anchors = (reference_core.xy[None, :] if config.model == 'core'
+                             else reference_catalog.xy)
+        report('alignment', 0, len(indices))
         diagnostics = []
         for start in range(0, len(indices), batch_size):
             ids = indices[start:start+batch_size]
             batch = read(ids)
             # The reference is prepended to each bounded batch so all matrices
             # share one coordinate system, without accumulating temporal drift.
-            aligned = align(np.concatenate([reference_frame[None], batch]),
-                            reference_index=0, config=config)
+            prepared = np.concatenate([reference_frame[None], batch])
+            aligned = _align_frames(prepared, np.arange(len(prepared)), 0, working_config,
+                                    [None]+[raw_rejections[int(i)] for i in ids])
             for i, d in enumerate(aligned.diagnostics[1:]):
                 d.frame_index = int(ids[i])
                 if d.frame_index == reference_index:
@@ -303,7 +517,7 @@ def stack(source, *, output_dir=None, config=None, ideal_psf=None, frame_indices
                 if d.accepted and config.model != 'core':
                     try:
                         predicted = (np.linalg.inv(d.matrix) @ np.r_[reference_core.xy, 1.])[:2]
-                        measured = locate_core(batch[i], predicted, config.core)
+                        measured = locate_core(batch[i], predicted, working_config.core)
                         d.core_snr, d.peak_ratio = measured.snr, measured.peak_ratio
                         d.quality, d.peak, d.flux = measured.quality, measured.peak, measured.flux
                         d.background = measured.background
@@ -321,22 +535,32 @@ def stack(source, *, output_dir=None, config=None, ideal_psf=None, frame_indices
         # Ties always use original cube index, independent of input subset order.
         ranked = sorted(accepted, key=lambda i: (-scores[i], diagnostics[i].frame_index))
         output_shape, origin = output_canvas(shape[1:], [diagnostics[i].matrix for i in accepted], output_scale)
-        if math.prod(output_shape) > max_output_pixels:
-            raise ValueError('Expanded canvas exceeds max_output_pixels; inspect alignment shifts')
+        if math.prod(output_shape) > _MAX_OUTPUT_PIXELS:
+            raise ValueError('Expanded canvas exceeds the internal pixel limit; inspect alignment shifts or output scale')
         output = _output_folder(source, output_dir)
         data_dir = output / 'data'
         required_bytes = len(accepted)*math.prod(output_shape)*8
+        if masters is not None:
+            required_bytes += sum(a.nbytes for a in (masters.bias, masters.dark, masters.flat, masters.invalid) if a is not None)
         if shutil.disk_usage(output).free < required_bytes + 64*1024**2:
             raise OSError(f'Aligned cache needs about {required_bytes/1024**3:.2f} GiB of free disk space')
+        fits.writeto(data_dir / 'bad_pixels.fits', bad_mask.astype(np.uint8), checksum=True)
+        if isinstance(source,(list,tuple)) and source and isinstance(source[0],(str,Path)):
+            (data_dir / 'input_files.json').write_text(json.dumps([str(Path(p).resolve()) for p in source],indent=2)+'\n')
         if ideal_psf is not None:
-            fits.writeto(data_dir / 'ideal_psf.fits', np.asarray(ideal_psf, dtype=float))
+            _save_psf(data_dir / 'ideal_psf.fits', ideal_psf, psf_info, ideal_fraction)
+        if masters is not None:
+            masters.save(data_dir)
         source_header.tofile(data_dir / 'source_header.txt', sep='\n', endcard=True, padding=False)
+        if header_info['files']:
+            observation_header.tofile(data_dir / 'observation_header.txt', sep='\n', endcard=True, padding=False)
         _diagnostic_table(diagnostics, scores).write(data_dir / 'ranking.fits')
         cache_shape = (len(accepted), *output_shape)
         values = np.lib.format.open_memmap(data_dir / 'aligned_values.npy', mode='w+',
                                           dtype=np.float32, shape=cache_shape)
         weights = np.lib.format.open_memmap(data_dir / 'aligned_weights.npy', mode='w+',
                                            dtype=np.float32, shape=cache_shape)
+        report('resampling', 0, len(ranked))
         for start in range(0, len(ranked), batch_size):
             positions = ranked[start:start+batch_size]
             batch = read([diagnostics[i].frame_index for i in positions])
@@ -353,46 +577,59 @@ def stack(source, *, output_dir=None, config=None, ideal_psf=None, frame_indices
         weights.flush()
         del values, weights
         metadata = {
-            'format_version': 2, 'created': datetime.now().isoformat(),
+            # Older readers must not create groups that omit calibration provenance.
+            'format_version': 4, 'created': datetime.now().isoformat(),
             'source': str(Path(source).resolve()) if isinstance(source, (str, Path)) else '<array>',
             'hdu': hdu, 'n_input': len(indices), 'reference_index': reference_index,
+            'reference_xy': reference_core.xy.tolist(),
+            'reference_anchors': reference_anchors.tolist(),
             'ranked_indices': [diagnostics[i].frame_index for i in ranked],
             'quality_method': quality_method, 'ideal_peak_fraction': ideal_fraction,
+            'psf_info': psf_info, 'header_info': header_info,
             'config': asdict(config), 'origin_xy': origin, 'output_shape': output_shape,
             'method': method, 'output_scale': output_scale, 'pixfrac': pixfrac,
             'drizzle_version': backend_version,
+            'processing': {**asdict(processing), 'masked_pixels':int(bad_mask.sum()),
+                           'bayer_pattern':source_header.get('BAYERPAT'), 'prepared_shape':shape[1:],
+                           'bad_pixel_algorithm':'persistent-isolated-median5-v1',
+                           'rejection_algorithm':'one-pass-median-mad-roundoff-floor-v1'},
+            'calibration': masters.metadata if masters is not None else None,
         }
         (data_dir / 'processing.json').write_text(json.dumps(
             metadata, indent=2, default=lambda value: np.asarray(value).tolist(),
         )+'\n')
-    result = StackResult.open(output)
+    result = StackResult.open(output, verbose=verbose)
+    result._report = report
+    report('saving', 0, 1)
     result.lucky_image
     result.all_image
+    report('saving', 1, 1)
     report('complete', len(accepted), len(indices))
+    if verbose:
+        print(f'PastraStack: saved to {result.output_dir}', flush=True)
     return result
 
 
-def pastraPlot(image, *, ax=None, show=True, **imshow_kwargs):
-    """Plot a StackImage or array with Matplotlib's interactive pan/zoom toolbar."""
-    import matplotlib.pyplot as plt
-    from .visualization import image_display_norm
-    if ax is None:
-        _, ax = plt.subplots()
-    data = image.data if isinstance(image, AlignedStack) else np.asarray(image)
-    options = dict(origin='lower', cmap='magma', interpolation='nearest')
-    if not any(key in imshow_kwargs for key in ('norm', 'vmin', 'vmax')):
-        options['norm'] = image_display_norm(data)
-    if isinstance(image, AlignedStack):
-        x, y = image.origin_xy
-        scale = image.pixel_scale
-        options['extent'] = (x-scale/2, x+(data.shape[1]-.5)*scale,
-                             y-scale/2, y+(data.shape[0]-.5)*scale)
-    options.update(imshow_kwargs)
-    ax.imshow(data, **options)
-    ax.set(xlabel='Reference x (pixels)', ylabel='Reference y (pixels)')
-    if isinstance(image, StackImage):
-        lo, hi = image.percentage_range
-        ax.set_title(f'{lo:g}–{hi:g}% · {len(image.frame_indices)} exposures · {image.method}')
-    if show:
-        plt.show()
-    return ax
+def pastraPlot(image, *images, ax=None, show=True, controls=None, titles=None,
+              ncols=3, **imshow_kwargs):
+    """Plot one image or several images with shared display controls.
+
+    Accepts StackImage/AlignedStack objects or 2-D arrays, either as separate
+    arguments or one list (a 3-D array is also a sequence of images).
+    Brightness, contrast, black/white levels and Linear/Log/Asinh/Sqrt controls
+    affect colour mapping only, never pixel data or saved FITS files. Panels
+    share an intensity scale, initially based on the first image. Use controls=False
+    for a plain figure. An interactive Matplotlib backend is needed for widgets.
+
+    titles optionally supplies one title per image; ncols limits panels per row.
+    Returns one Axes for a single image, or a flat array of Axes for several.
+    Existing ax= calls remain supported for a single image without controls;
+    controls default to enabled only when creating a new figure.
+    Other keywords are passed to imshow (e.g. cmap='gray', norm=...). Reset
+    restores the original normalization; moving controls selects a built-in stretch.
+
+    >>> pastraPlot(result.lucky_image, result.group['30'], result.all_image)
+    """
+    from .plotting import plot_images
+    return plot_images(image, *images, ax=ax, show=show, controls=controls,
+                       titles=titles, ncols=ncols, **imshow_kwargs)

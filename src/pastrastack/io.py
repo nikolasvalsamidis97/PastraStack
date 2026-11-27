@@ -6,6 +6,24 @@ import numpy as np
 from astropy.io import fits
 
 
+def _frame_rejection_reason(frame):
+    """Catch empty/zero-filled exposures before choosing or matching a reference.
+
+    This is a conservative raw-exposure integrity heuristic, not a brightness
+    cut: >=99% of finite samples must be exactly zero. Negative and near-zero
+    noisy backgrounds are valid. NaN padding is not counted as zero data.
+    Keep this separate from PSF photometry: an ideal PSF may be zero-padded.
+    """
+    finite = np.isfinite(frame)
+    count = np.count_nonzero(finite)
+    if count == 0:
+        return 'No finite pixels in exposure'
+    zero_fraction = np.count_nonzero(finite & (frame == 0)) / count
+    if zero_fraction >= .99:
+        return f'Nearly blank exposure: {zero_fraction:.2%} of finite pixels are exactly zero (limit 99%)'
+    return None
+
+
 def validate_indices(indices, length):
     if indices is None:
         return np.arange(length, dtype=int)

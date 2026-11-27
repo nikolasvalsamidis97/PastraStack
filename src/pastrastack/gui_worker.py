@@ -1,0 +1,186 @@
+"""Isolated jobs for the desktop prototype; stdin/stdout use a small JSON protocol."""
+
+import json
+from pathlib import Path
+import sys
+import traceback
+from dataclasses import replace
+
+from . import AlignmentConfig, CoreConfig, ProcessingConfig, StackResult, stack
+
+RESULT_PREFIX = 'PASTRA_GUI_RESULT '
+ERROR_PREFIX = 'PASTRA_GUI_ERROR '
+PROGRESS_PREFIX = 'PASTRA_GUI_PROGRESS '
+
+
+class JobProgress:
+    """Monotonic completion of equally weighted steps, not a time estimate."""
+    phases = {'preparation': 0, 'reference': 1, 'alignment': 2, 'resampling': 3, 'saving': 4}
+    labels = ['Prepare and calibrate', 'Choose reference', 'Align and rank',
+              'Resample exposures', 'Save standard stacks']
+
+    def __init__(self, stacking):
+        self.stacking = stacking
+        self.jobs, self.job, self.phase, self.fraction = 1, 0, 0, 0.
+        self.value = 0.
+        self.displaying = not stacking
+
+    def emit(self, label, units):
+        total = self.jobs*5+1 if self.stacking else 1
+        self.value = max(self.value, min(float(units), total))
+        print(PROGRESS_PREFIX + json.dumps({'completed': int(self.value), 'total': total,
+              'percent': 100*self.value/total, 'label': label}), flush=True)
+
+    def __call__(self, stage, done, total):
+        if stage == 'batch':
+            self.job, self.jobs = done, total
+            self.phase, self.fraction = 0, 0.
+            self.emit(f'Observation {done+1}/{total}: prepare', done*5)
+        elif not self.displaying:
+            if stage in self.phases:
+                self.phase = self.phases[stage]
+                self.fraction = done/max(total, 1)
+            label = self.labels[self.phase]
+            if stage not in self.phases:
+                label += f' · {stage}'
+            self.emit(f'Observation {self.job+1}/{self.jobs}: {label}',
+                      self.job*5+self.phase+self.fraction)
+
+    def display(self, done, total):
+        self.displaying = True
+        self.emit('Prepare selected image groups', (self.jobs*5 if self.stacking else 0)+done/max(total,1))
+
+
+def selected_options(options, selection):
+    """Apply a preview's reference and anchors to just its own observation."""
+    config = options['config']
+    points = selection.get('anchors', [])
+    if points:
+        core = replace(config.core, reference_xy=tuple(points[0]))
+        if len(points) >= 2:
+            config = replace(config, model='rigid', core=core, reference_anchors=tuple(map(tuple, points)), min_matches=len(points))
+        else:
+            config = replace(config, model='core', core=core, reference_anchors=None)
+    return {'config': config, 'reference_index': selection['reference_index']}
+
+
+def parse_groups(text):
+    """Validate percentage selections before any potentially expensive work."""
+    groups = [part.strip() for part in text.split(',') if part.strip()]
+    if not groups or len(groups) > 9:
+        raise ValueError('Enter between one and nine groups, separated by commas.')
+    for group in groups:
+        if group.lower() in ('lucky', 'lucky_image', 'luckyimage'):
+            continue
+        try:
+            parts = group.split('-')
+            if len(parts) == 1:
+                low, high = 0, float(parts[0])
+            elif len(parts) == 2:
+                low, high = map(float, parts)
+            else:
+                raise ValueError
+            if not 0 <= low < high <= 100:
+                raise ValueError
+        except ValueError:
+            raise ValueError(f'Invalid group {group!r}. Use 5, 30, 100 or a range such as 10-20.') from None
+    return groups
+
+
+def load_jobs(path):
+    folder = Path(path).expanduser().resolve()
+    if (folder / 'data' / 'processing.json').is_file():
+        return {folder.name: str(folder)}
+    if (folder / 'batch.json').is_file():
+        jobs = json.loads((folder / 'batch.json').read_text())
+        if not isinstance(jobs, dict) or not jobs:
+            raise ValueError('The batch index contains no results.')
+        # Batch names also allow reopening after moving the whole output folder.
+        resolved = {}
+        for name, saved in jobs.items():
+            if Path(name).name != name:
+                raise ValueError('Invalid job name in batch index.')
+            nearby = folder / name
+            resolved[name] = str(nearby if (nearby / 'data' / 'processing.json').exists() else Path(saved))
+        return resolved
+    if folder.name == 'data' and (folder / 'processing.json').is_file():
+        return load_jobs(folder.parent)
+    raise ValueError('Choose a saved result folder containing data/processing.json, or a batch output folder.')
+
+
+def run_job(job, progress=None):
+    if job['action'] == 'preview':
+        from .gui_preview import preview
+        return preview(job)
+    groups = parse_groups(job.get('groups', '5, 30, 100'))
+    if job['action'] == 'stack':
+        options = dict(job['options'])
+        core = CoreConfig(**options.pop('core'))
+        options['config'] = AlignmentConfig(model=options.pop('alignment'), core=core)
+        options['processing'] = ProcessingConfig(**options['processing'])
+        if isinstance(options['method'], list):
+            options['method'] = tuple(options['method'])
+        selections = job.get('selections', {})
+        if isinstance(job['source'], str) and Path(job['source']).is_dir():
+            from .inputs import stack_folder
+            overrides = {name: selected_options(options, value) for name, value in selections.items()}
+            result = stack_folder(job['source'], options, _job_overrides=overrides)
+        else:
+            if 'input' in selections:
+                options.update(selected_options(options, selections['input']))
+            result = stack(job['source'], **options)
+        jobs = ({name: str(value.output_dir) for name, value in result.items()}
+                if isinstance(result, dict) else {result.output_dir.name: str(result.output_dir)})
+    elif job['action'] == 'open':
+        jobs = load_jobs(job['path'])
+    else:
+        raise ValueError('Unknown desktop job action.')
+    name = job.get('selected') or next(iter(jobs))
+    if name not in jobs:
+        raise ValueError('Selected observation is not in this batch.')
+    result = StackResult.open(jobs[name])
+    images = []
+    if progress:
+        progress.display(0, len(groups))
+    for index, group in enumerate(groups):
+        selected = result.lucky_image if group.lower().startswith('lucky') else result.group[group]
+        lo, hi = selected.percentage_range
+        title = f'Top {hi:g}%' if lo == 0 else f'{lo:g}–{hi:g}%'
+        if lo == 0 and hi == 5:
+            title = 'Lucky image · top 5%'
+        images.append({'path': str(selected.path), 'title': title,
+                       'frames': len(selected.frame_indices)})
+        if progress:
+            progress.display(index+1, len(groups))
+    metadata = result._metadata
+    # Legacy outputs can show explicit coordinates, but do not invent an automatic anchor.
+    reference_xy = metadata.get('reference_xy') or metadata.get('config', {}).get('core', {}).get('reference_xy')
+    anchors = metadata.get('reference_anchors') or ([reference_xy] if reference_xy else [])
+    return {'jobs': jobs, 'selected': name, 'images': images,
+            'reference_xy': reference_xy, 'anchors': anchors, 'reference_index': result.reference_index,
+            'accepted': len(result.ranked_indices), 'total': len(result.diagnostics),
+            'quality': result.quality_method, 'method': result.method,
+            'bad_pixels': result.processing.get('masked_pixels', 0)}
+
+
+def main():
+    from ._progress import _listener
+    token = None
+    try:
+        job = json.load(sys.stdin)
+        progress = JobProgress(job['action'] == 'stack')
+        if job['action'] != 'preview':
+            token = _listener.set(progress)
+        result = run_job(job, progress)
+        print(RESULT_PREFIX + json.dumps(result), flush=True)
+    except Exception as exc:
+        traceback.print_exc()
+        print(ERROR_PREFIX + str(exc), flush=True)
+        raise SystemExit(1)
+    finally:
+        if token is not None:
+            _listener.reset(token)
+
+
+if __name__ == '__main__':
+    main()

@@ -19,18 +19,21 @@ def load_strongest_images(path, count=50, *, selection_folder=None, hdu=0):
     """Load up to count strongest exposures, retaining their ranked order."""
     if not isinstance(count, (int, np.integer)) or count < 1:
         raise ValueError("count must be a positive integer")
-    path = Path(path).resolve()
+    path = Path(path).expanduser().resolve()
     with fits.open(path, memmap=False) as hdus:
         if hdus[hdu].shape is None or len(hdus[hdu].shape) != 3:
             raise ValueError("Expected a FITS exposure cube")
         total_frames = hdus[hdu].shape[0]
+        if total_frames == 0:
+            raise ValueError("Expected a nonempty FITS exposure cube")
         count = min(count, total_frames)
     indices = None
     if selection_folder is not None:
-        metadata_path = Path(selection_folder) / "data" / "processing.json"
+        metadata_path = Path(selection_folder).expanduser() / "data" / "processing.json"
         if metadata_path.exists():
             metadata = json.loads(metadata_path.read_text())
-            if (Path(metadata["input_file"]).resolve() == path
+            if (isinstance(metadata.get("input_file"), str)
+                    and Path(metadata["input_file"]).expanduser().resolve() == path
                     and metadata.get("selection_metric") == "median3_peak_minus_background"
                     and metadata.get("hdu", 0) == hdu):
                 if len(metadata["frame_indices"]) >= count:

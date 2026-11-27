@@ -139,12 +139,17 @@ def locate_core(frame, predicted_xy, config, *, background=None, noise=None):
     return CoreMeasurement(xy, float(snr), float(ratio), peak, flux, background)
 
 
-def core_translation(frame, reference, reference_core, config, min_correlation):
-    background, noise = background_stats(frame)
+def _filter_for_tracking(frame, background):
+    return median_filter(np.where(np.isfinite(frame), frame, background), size=3)
+
+
+def core_translation(frame, reference, reference_core, config, min_correlation,
+                     *, _background_stats=None, _filtered_reference=None):
+    background, noise = background_stats(frame) if _background_stats is None else _background_stats
     # Median filtering is used only for coarse tracking, never for final data.
-    moving = median_filter(np.where(np.isfinite(frame), frame, background), size=3)
-    fixed = median_filter(np.where(np.isfinite(reference), reference,
-                                  reference_core.background), size=3)
+    moving = _filter_for_tracking(frame, background)
+    fixed = (_filter_for_tracking(reference, reference_core.background)
+             if _filtered_reference is None else _filtered_reference)
     coarse, correlation = match_translation(
         moving, fixed, background, reference_core.background, min_correlation,
     )

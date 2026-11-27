@@ -95,6 +95,48 @@ def test_low_level_alignment_can_select_drizzle():
     assert drizzled.pixfrac == .8
     assert drizzled.data.shape == tuple(2*n for n in mean.data.shape)
     np.testing.assert_array_equal(drizzled.frame_indices, mean.frame_indices)
+    tuple_image = aligned.stack(method=('drizzle', .8, .5))
+    np.testing.assert_array_equal(tuple_image.data, drizzled.data)
+    np.testing.assert_array_equal(tuple_image.weight, drizzled.weight)
+
+
+def test_method_tuple_matches_direct_combination_and_reopens_with_normalized_settings(tmp_path):
+    cube = np.stack([star(), star(33.25, 31.7)])
+    with pytest.warns(UserWarning):
+        combined = stack(cube, output_dir=tmp_path/'tuple', method=('drizzle', .7, .4),
+                         reference_index=0, verbose=False)
+    aligned = align(cube, reference_index=0, config=AlignmentConfig(model='core'))
+    direct = aligned.stack(method=('drizzle', .7, .4))
+    np.testing.assert_allclose(combined.all_image.data, direct.data, rtol=2e-6)
+    np.testing.assert_allclose(combined.all_image.weight, direct.weight, rtol=2e-6)
+    reopened = StackResult.open(combined.output_dir, verbose=False)
+    assert reopened.method == 'drizzle'
+    assert reopened.pixfrac == .7 and reopened.output_scale == .4
+    with fits.open(reopened.lucky_image.path) as hdus:
+        assert hdus[0].header['COMBINE'] == 'DRIZZLE'
+        assert hdus[0].header['PIXFRAC'] == .7
+        assert hdus[0].header['OUTSCALE'] == .4
+
+
+@pytest.mark.parametrize('method,extra', [
+    ((), {}), (('drizzle',), {}), (('drizzle', .8), {}),
+    (('drizzle', .8, .5, 1), {}), (('mean', .8, .5), {}),
+    (('drizzle', 0, .5), {}), (('drizzle', 1.1, .5), {}),
+    (('drizzle', .8, 0), {}), (('drizzle', np.nan, .5), {}),
+    (('drizzle', .8, np.inf), {}), (('drizzle', None, .5), {}),
+    (('drizzle', .8, None), {}), (('drizzle', 'wide', .5), {}),
+    (('drizzle', .8, 'small'), {}), (('drizzle', True, .5), {}),
+    (('drizzle', .8, .5), {'pixfrac': .8}),
+    (('drizzle', .8, .5), {'output_scale': .5}),
+    ({'drizzle': [.8, .5]}, {}),
+])
+def test_invalid_tuple_fails_before_reading_input(method, extra, monkeypatch):
+    import pastrastack.pipeline as pipeline
+    def forbidden(*args, **kwargs):
+        raise AssertionError('Invalid methods must fail before reading any exposures')
+    monkeypatch.setattr(pipeline, '_source', forbidden)
+    with pytest.raises(TypeError if extra else ValueError):
+        stack('not-a-file.fits', method=method, **extra)
 
 
 def test_drizzle_groups_reopen_without_input_or_drizzle_and_preserve_metadata(tmp_path, monkeypatch):
@@ -162,10 +204,10 @@ def test_original_version_one_cache_remains_readable(tmp_path):
 
 
 @pytest.mark.parametrize('kwargs', [
-    {'method':'bad'}, {'method':'mean', 'pixfrac':.8}, {'method':'mean', 'output_scale':.5},
-    {'method':'drizzle', 'output_scale':0}, {'method':'drizzle', 'output_scale':np.nan},
-    {'method':'drizzle', 'output_scale':np.inf}, {'method':'drizzle', 'pixfrac':0},
-    {'method':'drizzle', 'pixfrac':1.1}, {'method':'drizzle', 'pixfrac':np.nan},
+    {'method':'bad'}, {'method':('mean', .8, 1)}, {'method':('mean', 1, .5)},
+    {'method':('drizzle', .8, 0)}, {'method':('drizzle', .8, np.nan)},
+    {'method':('drizzle', .8, np.inf)}, {'method':('drizzle', 0, .5)},
+    {'method':('drizzle', 1.1, .5)}, {'method':('drizzle', np.nan, .5)},
 ])
 def test_invalid_options_fail_before_alignment(kwargs, monkeypatch):
     import pastrastack.pipeline as pipeline
@@ -184,8 +226,10 @@ def test_missing_optional_dependency_has_actionable_error(monkeypatch):
     assert stacking_options('mean', None, None) == (1., None)
 
 
-def test_oversampled_canvas_guard_uses_output_pixels(tmp_path):
-    with pytest.warns(UserWarning), pytest.raises(ValueError, match='max_output_pixels'):
-        stack(np.stack([star()]), output_dir=tmp_path/'too_large', method='drizzle',
-              output_scale=.1, max_output_pixels=10000)
+def test_oversampled_canvas_guard_uses_output_pixels(tmp_path, monkeypatch):
+    import pastrastack.pipeline as pipeline
+    monkeypatch.setattr(pipeline, '_MAX_OUTPUT_PIXELS', 10000)
+    with pytest.warns(UserWarning), pytest.raises(ValueError, match='internal pixel limit'):
+        stack(np.stack([star()]), output_dir=tmp_path/'too_large', method=('drizzle', .8, .1),
+              verbose=False)
     assert not (tmp_path/'too_large').exists()

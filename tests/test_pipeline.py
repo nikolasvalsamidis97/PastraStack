@@ -132,7 +132,7 @@ def test_small_groups_are_disjoint_and_empty_groups_raise(tmp_path):
     assert len(result.group['5'].frame_indices) == 1
     with pytest.raises(ValueError, match='No exposures'):
         result.group['5-10']
-    with pytest.warns(UserWarning), pytest.raises(FileExistsError):
+    with pytest.raises(FileExistsError):
         stack(np.stack([star()]), output_dir=result.output_dir)
 
 
@@ -168,3 +168,24 @@ def test_quality_rejects_truncated_aperture_and_local_nan():
     image[32, 45] = np.nan
     with pytest.raises(ValueError, match='Nonfinite'):
         locate_core(image, (32, 32), CoreConfig())
+
+
+def test_progress_default_and_quiet(tmp_path, capsys):
+    cube = np.stack([star(), star(sigma=2), star(sigma=3)])
+    for mode in ('default', 'quiet'):
+        options = {} if mode == 'default' else {'verbose': False}
+        with pytest.warns(UserWarning, match='not Strehl'):
+            result = stack(cube, output_dir=tmp_path/mode, **options)
+        result.group['50']
+        output = capsys.readouterr().out
+        if mode == 'default':
+            assert 'Aligning and measuring quality' in output
+            assert 'Resampling exposures' in output
+            assert 'Stacking 0–50%' in output
+            assert '3/3 exposures accepted' in output
+            assert str(result.output_dir) in output
+        else:
+            assert output == ''
+    reopened = StackResult.open(result.output_dir, verbose=False)
+    reopened.group['80']
+    assert capsys.readouterr().out == ''

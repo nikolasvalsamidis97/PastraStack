@@ -1,0 +1,149 @@
+"""Exercise the desktop process boundary without requiring a display server."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+from astropy.io import fits
+
+from pastrastack.gui_worker import ERROR_PREFIX, RESULT_PREFIX, PROGRESS_PREFIX, load_jobs, parse_groups
+
+
+@pytest.mark.parametrize('text', ['', 'nan', 'inf', '-5', '30-20', '0', '101', '1-2-3', ','.join(['5']*10)])
+def test_invalid_groups_fail_before_processing(text):
+    with pytest.raises(ValueError):
+        parse_groups(text)
+
+
+def test_group_selection_syntax():
+    assert parse_groups(' lucky, 12, 10-20 ') == ['lucky', '12', '10-20']
+
+
+def worker(job, expect_success=True):
+    completed = subprocess.run([sys.executable, '-m', 'pastrastack.gui_worker'],
+                               input=json.dumps(job), capture_output=True, text=True, timeout=60)
+    if not expect_success:
+        assert completed.returncode != 0
+        assert ERROR_PREFIX in completed.stdout
+        return completed
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    payloads = [line[len(RESULT_PREFIX):] for line in completed.stdout.splitlines()
+                if line.startswith(RESULT_PREFIX)]
+    assert len(payloads) == 1
+    return json.loads(payloads[0]), completed.stdout
+
+
+@pytest.mark.parametrize('method', ['mean', ['drizzle', .8, .5]])
+def test_desktop_stack_then_open_arbitrary_groups_without_source(tmp_path, method):
+    if method != 'mean':
+        pytest.importorskip('drizzle')
+    yy, xx = np.indices((64, 64))
+    cube = np.stack([100 + 2000*np.exp(-((xx-32-i*.12)**2+(yy-32+i*.08)**2)/(2*(1.5+i*.1)**2))
+                     for i in range(10)])
+    source = tmp_path/'science.fits'
+    fits.writeto(source, cube)
+    destination = tmp_path/'saved'
+    result, log = worker({'action': 'stack', 'source': str(source), 'groups': 'lucky,30,100',
+                         'options': {'output_dir': str(destination), 'method': method,
+                                     'alignment': 'core', 'core': {}, 'reference_index': 0,
+                                     'processing': {'bad_pixels': False}}})
+    assert 'PastraStack:' in log
+    progress = [json.loads(line[len(PROGRESS_PREFIX):]) for line in log.splitlines() if line.startswith(PROGRESS_PREFIX)]
+    values = [item['percent'] for item in progress]
+    assert values == sorted(values)
+    assert values[-1] == 100
+    assert progress[-1]['completed'] == progress[-1]['total'] == 6
+    assert all(value < 100 for value in values[:-1])
+    np.testing.assert_allclose(result['reference_xy'], [32, 32], atol=.01)
+    np.testing.assert_allclose(result['anchors'], [[32, 32]], atol=.01)
+    assert result['accepted'] == result['total'] == 10
+    assert [image['frames'] for image in result['images']] == [1, 3, 10]
+    assert all(Path(image['path']).is_file() for image in result['images'])
+    source.unlink()
+    reopened, _ = worker({'action': 'open', 'path': str(destination), 'groups': '43,50-100'})
+    assert [image['frames'] for image in reopened['images']] == [5, 5]
+    assert load_jobs(destination/'data') == load_jobs(destination)
+    with fits.open(reopened['images'][0]['path']) as hdus:
+        assert hdus[0].header['OUTSCALE'] == (1 if method == 'mean' else .5)
+
+
+def test_batch_reopens_after_move(tmp_path):
+    job = tmp_path/'target'/'data'
+    job.mkdir(parents=True)
+    (job/'processing.json').write_text('{}')
+    (tmp_path/'batch.json').write_text(json.dumps({'target': '/old/location/target'}))
+    assert load_jobs(tmp_path) == {'target': str(job.parent)}
+
+
+def test_worker_errors_are_reported(tmp_path):
+    completed = worker({'action': 'open', 'path': str(tmp_path), 'groups': '5'}, expect_success=False)
+    assert 'Choose a saved result folder' in completed.stdout
+
+
+def test_preview_bayer_crop_and_frame_navigation(tmp_path):
+    cube = np.arange(3*80*80, dtype=float).reshape(3,80,80)
+    path = tmp_path/'input.fits'
+    fits.writeto(path, cube, fits.Header({'BAYERPAT': 'RGGB'}))
+    preview_path = tmp_path/'preview.npy'
+    job = {'action': 'preview', 'source': str(path), 'index': 2,
+           'preview_path': str(preview_path), 'processing': {'bayer': 'auto', 'crop': [4,5,30,32]}}
+    result, _ = worker(job)
+    expected = (cube[2,0::2,1::2]+cube[2,1::2,0::2])/2
+    np.testing.assert_array_equal(np.load(preview_path), expected[5:32,4:30])
+    assert result['index'] == 2 and result['count'] == 3
+    job['index'] = 3
+    worker(job, expect_success=False)
+
+
+def test_folder_manual_anchors_are_scoped_and_progress_is_monotonic(tmp_path):
+    from pastrastack.inputs import discover_science
+    folder = tmp_path/'observations'
+    (folder/'science').mkdir(parents=True)
+    yy,xx = np.indices((80,80))
+    for name,point in [('A', (30,30)), ('B', (45,45))]:
+        cube = np.stack([100+1000*np.exp(-((xx-point[0]-i*.1)**2+(yy-point[1])**2)/5)
+                         for i in range(3)])
+        fits.writeto(folder/'science'/f'{name}.fits', cube, fits.Header({'OBJECT': name}))
+    jobs = discover_science(folder)
+    selections = {key: {'reference_index': 1, 'anchors': [[30.1,30]] if key.startswith('A_') else [[45.1,45]]}
+                  for key in jobs}
+    result, log = worker({'action': 'stack', 'source': str(folder), 'groups': '100',
+                         'selections': selections,
+                         'options': {'output_dir': str(tmp_path/'output'), 'method': 'mean',
+                                     'alignment': 'core', 'core': {'aperture_radius': 10},
+                                     'processing': {'bad_pixels': False}}})
+    progress = [json.loads(line[len(PROGRESS_PREFIX):]) for line in log.splitlines() if line.startswith(PROGRESS_PREFIX)]
+    values = [item['percent'] for item in progress]
+    assert values == sorted(values)
+    assert progress[-1]['completed'] == progress[-1]['total'] == 11
+    for name,path in result['jobs'].items():
+        meta = json.loads((Path(path)/'data/processing.json').read_text())
+        assert meta['reference_index'] == 1
+        np.testing.assert_allclose(meta['reference_xy'], selections[name]['anchors'][0], atol=.02)
+    preview, _ = worker({'action': 'preview', 'source': str(folder), 'index': 1,
+                        'preview_path': str(tmp_path/'preview.npy')})
+    assert preview['preview_jobs'] == jobs
+
+
+def test_selected_rigid_anchors_drive_alignment(tmp_path):
+    pytest.importorskip('drizzle')
+    from test_alignment import STARS, render, make_matrix
+    from pastrastack.registration import transform_points
+    matrix = make_matrix(8, (2,-1))
+    source = tmp_path/'input.fits'
+    fits.writeto(source, np.stack([render(STARS), render(transform_points(STARS, matrix))]))
+    # Deliberately omit two of the detected stars from the manual reference set.
+    chosen = STARS[:3].tolist()
+    result, _ = worker({'action': 'stack', 'source': str(source), 'groups': '100',
+                       'selections': {'input': {'reference_index': 0, 'anchors': chosen}},
+                       'options': {'output_dir': str(tmp_path/'output'), 'method': ['drizzle',.8,.5],
+                                   'alignment': 'rigid', 'core': {'aperture_radius': 10},
+                                   'processing': {'bad_pixels': False}}})
+    assert result['accepted'] == 2
+    np.testing.assert_allclose(result['anchors'], chosen, atol=.05)
+    with fits.open(tmp_path/'output/data/ranking.fits') as hdus:
+        assert hdus[1].data['n_matched'].tolist() == [3,3]
+        np.testing.assert_allclose(hdus[1].data['matrix'][1], np.linalg.inv(matrix), atol=.05)

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 import math
+from numbers import Real
 
 import numpy as np
 from scipy.ndimage import affine_transform
@@ -21,9 +22,27 @@ class AlignedStack:
     pixfrac: float | None = field(default=None, kw_only=True)
 
 
+def resolve_method(method, output_scale=None, pixfrac=None):
+    """Normalize a name or ('drizzle', footprint_width, output_pixel_width).
+
+    Keep separate keyword options working for earlier callers, but reject
+    mixing them with the tuple so no setting is silently ignored.
+    """
+    if isinstance(method, tuple):
+        if len(method) != 3 or not isinstance(method[0], str) or method[0] != 'drizzle':
+            raise ValueError("Use method=('drizzle', pixfrac, output_scale), e.g. ('drizzle', 0.8, 0.5)")
+        if output_scale is not None or pixfrac is not None:
+            raise ValueError('Put pixfrac and output_scale in the method tuple, not in separate arguments too')
+        method, pixfrac, output_scale = method
+        if pixfrac is None or output_scale is None:
+            raise ValueError('The Drizzle tuple requires numeric pixfrac and output_scale values')
+    output_scale, pixfrac = stacking_options(method, output_scale, pixfrac)
+    return method, output_scale, pixfrac
+
+
 def stacking_options(method, output_scale, pixfrac):
     """Validate options before doing expensive alignment or allocating files."""
-    if method not in ('mean', 'drizzle'):
+    if not isinstance(method, str) or method not in ('mean', 'drizzle'):
         raise ValueError("method must be 'mean' or 'drizzle'")
     if method == 'mean':
         if output_scale is not None and output_scale != 1:
@@ -33,9 +52,11 @@ def stacking_options(method, output_scale, pixfrac):
         return 1., None
     output_scale = .5 if output_scale is None else output_scale
     pixfrac = .8 if pixfrac is None else pixfrac
-    if not np.isscalar(output_scale) or not np.isfinite(output_scale) or output_scale <= 0:
+    if (not isinstance(output_scale, Real) or isinstance(output_scale, (bool, np.bool_))
+            or not np.isfinite(output_scale) or output_scale <= 0):
         raise ValueError('output_scale must be positive and finite')
-    if not np.isscalar(pixfrac) or not np.isfinite(pixfrac) or not 0 < pixfrac <= 1:
+    if (not isinstance(pixfrac, Real) or isinstance(pixfrac, (bool, np.bool_))
+            or not np.isfinite(pixfrac) or not 0 < pixfrac <= 1):
         raise ValueError('pixfrac must be finite and in (0, 1]')
     from .drizzling import drizzle_backend
     drizzle_backend()
@@ -127,7 +148,7 @@ def shift_frame_integer(frame, matrix, output_shape, origin_xy):
 
 def combine(frames, diagnostics, *, max_output_pixels=100_000_000,
             method='mean', output_scale=None, pixfrac=None):
-    output_scale, pixfrac = stacking_options(method, output_scale, pixfrac)
+    method, output_scale, pixfrac = resolve_method(method, output_scale, pixfrac)
     accepted = [(i, d) for i, d in enumerate(diagnostics) if d.accepted]
     if not accepted:
         raise ValueError("No accepted exposures to stack")

@@ -76,6 +76,13 @@ def test_two_star_mode_is_explicit_and_diagnostic():
     np.testing.assert_allclose(result.diagnostics[1].matrix, np.linalg.inv(forward), atol=.03)
 
 
+@pytest.mark.parametrize('points', [[[25,25],[25,25],[41,78]], [[25,25],[80,28],[5,5]]])
+def test_manual_reference_anchors_reject_duplicate_or_missing_stars(points):
+    with pytest.raises(ValueError, match='Selected anchors|selected anchor'):
+        align(np.stack([render(STARS)]), reference_index=0,
+              config=AlignmentConfig(reference_anchors=points, detection=DETECTION))
+
+
 def test_invalid_frame_rejected_and_original_indices_preserved():
     frames = np.stack([render(STARS), np.zeros((128, 128)), render(STARS + [2, 1])])
     result = align(frames, frame_indices=[2, 0, 1], reference_index=0,

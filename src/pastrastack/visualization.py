@@ -17,7 +17,9 @@ def image_display_norm(data):
     """
     from matplotlib.colors import AsinhNorm
 
-    finite = np.asarray(data)[np.isfinite(data)]
+    finite = np.ma.masked_invalid(np.ma.asarray(data)).compressed()
+    if not finite.size:
+        raise ValueError('Cannot choose a display scale: image has no finite unmasked pixels')
     lo, hi = np.percentile(finite, [5, 99.99])
     hi = max(float(hi), float(lo) + 1e-6)
     return AsinhNorm(linear_width=max((hi-lo) / 5, 1e-6), vmin=lo, vmax=hi)
@@ -90,7 +92,7 @@ def plot_saved_alignment(folder):
         ax.set_xlabel("Reference x [pixels]")
         ax.set_ylabel("Reference y [pixels]")
     model = metadata["config"]["model"]
-    note = "Translation only; rotation not measured" if model == "translation" else "Rotation + translation"
+    note = "Translation only; rotation not measured" if model in ("translation", "core") else "Rotation + translation"
     fig.suptitle(f"{source.name}\n{note}")
 
     def gallery(name, cube, title, *, aligned_view):

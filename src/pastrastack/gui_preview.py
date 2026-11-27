@@ -1,0 +1,57 @@
+"""Read one prepared exposure at a time for the desktop preview."""
+
+from pathlib import Path
+import numpy as np
+
+from .inputs import discover_science, exposure_source
+from .processing import ProcessingConfig, prepare
+from .detection import detect_stars
+from .observation import _observation_header
+
+
+def calibration_context(source):
+    """Stay within this observation; never search unrelated parent nights."""
+    from .auto_calibration import _discover
+    files = source if isinstance(source, (list,tuple)) else [source]
+    folders = {Path(p).resolve() if Path(p).is_dir() else Path(p).resolve().parent for p in files}
+    if len(folders) != 1:
+        return {'folder': None, 'count': 0, 'message': 'Files span folders; select a calibration folder explicitly.'}
+    folder = folders.pop()
+    science_root = next((p for p in (folder, *folder.parents) if p.name.lower() in ('science', 'light', 'lights')), None)
+    if science_root is not None:
+        folder = science_root.parent
+    try:
+        records = _discover(folder, None)
+    except (OSError, ValueError) as exc:
+        return {'folder': str(folder), 'count': 0, 'error': str(exc), 'message': f'Calibration discovery: {exc}'}
+    return {'folder': str(folder) if records else None, 'count': len(records),
+            'message': (f'Found {len(records)} calibration file(s) in {folder}. Compatibility is checked during stacking.'
+                        if records else f'No labelled calibration files found in {folder}.')}
+
+
+def preview(job):
+    source = job['source']
+    jobs = job.get('preview_jobs')
+    if not jobs:
+        jobs = (discover_science(source, output=job.get('output'))
+                if isinstance(source, str) and Path(source).is_dir() else {'input': source})
+    name = job.get('preview_selected') or next(iter(jobs))
+    selected = jobs[name]
+    index = int(job.get('index', 0))
+    config = ProcessingConfig(**job.get('processing', {}))
+    with exposure_source(selected) as (shape, read, header):
+        if not 0 <= index < shape[0]:
+            raise ValueError(f'Exposure index must be between 0 and {shape[0]-1}')
+        anchor = selected[0] if isinstance(selected, list) else selected
+        header, _ = _observation_header(anchor, header)
+        data = read([index])
+        saturation = config.saturation if config.saturation is not None else header.get('SATURATE')
+        if saturation is not None:
+            data[data >= saturation] = np.nan
+        data = prepare(data, header, config)[0]
+    catalog = detect_stars(data)
+    np.save(job['preview_path'], data)
+    return {'kind': 'preview', 'preview_jobs': jobs, 'preview_selected': name,
+            'calibration_info': job.get('calibration_info') or calibration_context(source),
+            'index': index, 'count': shape[0], 'path': job['preview_path'],
+            'stars': catalog.xy.tolist(), 'shape': list(data.shape)}

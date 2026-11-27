@@ -7,6 +7,139 @@ The `stack()` pipeline aligns and ranks exposures, saves the best 5% and all
 accepted exposures, and supports arbitrary percentile selections afterwards.
 The lower-level `align()` API remains available.
 
+## Download the desktop app
+
+Get the **[macOS desktop preview from GitHub Releases](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-0.1.1-preview.1)**.
+Download `PastraStack-0.1.1-preview.1-macOS-arm64.zip`, unzip it, and drag
+`PastraStack.app` into Applications. Double-click the app to start; Python,
+VS Code and pip are not required. Use the app ZIP under **Assets**, rather than
+GitHub's automatically generated source-code archives.
+
+This build requires an **Apple Silicon Mac (M-series), macOS 14 or later**.
+It is a development preview with a local ad-hoc signature, not an Apple-notarized
+release; macOS may block opening the download. Read the
+[installation notes](INSTALL.md) before installing. While the repository is
+private, downloads require a GitHub account with repository access.
+
+## Desktop prototype
+
+A standalone Apple Silicon macOS build is available locally as
+`~/Applications/PastraStack.app`. Double-click it in Finder; Python and the
+scientific libraries are included, so VS Code and Python commands are unnecessary.
+This development app is locally signed, not notarized for public distribution.
+It contains a snapshot of the code; rebuild to include later source changes.
+See [macOS build instructions](packaging/macos/README.md) for reproducible packaging.
+
+In the research workspace, open `Test_scripts/open_interface.py` in VS Code and
+choose **Run Python File**. The desktop window opens without starting processing.
+
+Choose a FITS cube, multiple 2-D FITS exposures, or an observing folder; choose a
+new output folder; then select Mean or Drizzle and click **Align & stack**.
+Drizzle defaults to footprint 0.8 and output pixel width 0.5. Choose single-star
+translation or multiple-star rotation and translation for alignment. Calibration
+and advanced processing settings are available in the same window.
+
+Choosing input automatically previews one exposure. **Previous/Next** browse
+exposures; the input dropdown switches between observations in a folder. The
+preview applies Bayer handling, crop and saturation settings, but calibration
+and persistent-defect masking are performed during stacking. Axes are prepared
+image pixels, matching alignment coordinates.
+
+Enable **Select anchors by clicking**, then click a star. Clicks snap to detected
+stars within the core search radius. Selecting an anchor also selects that
+exposure as the reference. Click more stars to add markers; clicking an existing
+marker removes it. The model follows the selection separately for each observation:
+one anchor uses translation, two or more use rotation and translation (three or
+more recommended). The first selected star is used for quality measurement.
+**Use as reference** chooses the exposure while leaving star selection automatic.
+Choices are kept separately for each observation. **Clear anchors** restores
+automatic selection for that observation. Changing advanced settings clears
+preview selections so coordinates from an old crop cannot be reused accidentally.
+
+**Circle reference stars** toggles numbered circles in the reference preview and
+stacked results. Circles are hidden while browsing other unaligned exposures.
+New outputs retain the actual reference coordinates; older outputs without
+coordinates show an explanatory message instead. The progress bar reports
+completed steps across all observations: preparation, reference selection,
+alignment/ranking, resampling and saving for each observation, then preparing the
+display groups. Steps are equally weighted, so the percentage is not a remaining
+time estimate and reaches 100% only after the requested groups are ready.
+
+Use **Open saved result** to reopen a result or batch folder. Enter groups such
+as `5, 30, 100` or `lucky, 10-20, 43`, then click **Show**. New selections use the
+saved aligned cache. Pan, zoom, scaling, brightness and contrast affect only the
+display. Labelled **Pan** and **Zoom** buttons highlight the active mode; enabling
+anchor selection turns navigation off. Black and white percentile sliders update
+the display and remain synchronized with the numeric entries. **Save figure** exports the displayed figure; stack FITS files
+remain in the result folder. The percentage groups refer to accepted exposures.
+
+The left settings menu supports mouse-wheel/trackpad scrolling. Folder dialogs
+remember their locations across launches. After selecting `Test_files/Zorro`,
+**Choose parent folder** starts at `Test_files`; subsequent choices remember the
+last destination. **Open saved result** remembers the results location separately.
+These preferences contain only local folder paths (on macOS,
+`~/Library/Application Support/PastraStack/gui.json`).
+
+Calibration discovery runs automatically for selected folders and FITS files.
+Files in `science` (including target subfolders) use that observation's parent
+folder to find labelled bias/dark/flat data. Discovery stays within that observation
+instead of searching unrelated nights. The calibration panel reports the files
+found; detector/exposure/filter compatibility is checked during stacking. Leave
+the override field blank for automatic discovery, or choose a folder explicitly.
+
+Processing runs in a separate process with progress and cancellation. Cancelling
+can leave partial output; choose a new destination for the next run. The existing
+Python pipeline and output format are unchanged.
+
+The prototype requires Tkinter (normally bundled with Python) and the `plot`
+extra, plus the `drizzle` extra when using Drizzle. It can also be launched with
+`python -m pastrastack.gui`, or `pastrastack-gui` after reinstalling this development
+version. This is a Python desktop prototype, not a standalone app bundle.
+
+## Simple workflow and progress
+
+`stack()` handles alignment, ranking, resampling and saving in one call:
+
+```python
+from pastrastack import stack, pastraPlot
+
+result = stack("observation.fits", method=("drizzle", 0.8, 0.5))
+pastraPlot(result.group["10"])  # Best 10% of accepted exposures
+```
+
+| Option | What it controls | Default |
+|---|---|---|
+| `method` | `"mean"`, or `("drizzle", footprint, output_scale)` | `"mean"` |
+| `output_dir` | A new/empty folder for the run | Unique folder beside the input |
+| `verbose` | Print progress during processing and new group creation | `True` |
+
+The Drizzle tuple is `(method_name, pixfrac, output_scale)`: `("drizzle", 0.8, 0.5)`
+means a 0.8-width footprint and half-size output pixels. `method="drizzle"` alone
+uses those same defaults. Drizzle settings belong only in `method`; separate
+`pixfrac=` and `output_scale=` keyword arguments are no longer accepted by `stack()`.
+
+Use `verbose=False` to silence progress messages. Scientific warnings still
+appear. Progress reporting and the output pixel safety limit are internal;
+`verbose` is the only control for progress output. Hover over `stack` in VS Code
+or use `help(stack)` for descriptions of all
+parameters. No separate alignment call is needed.
+
+Method tuples, progress messages and expanded parameter documentation are local
+development changes (0.1.1.dev0); the published PyPI version is still 0.1.0.
+
+To reopen an existing run without repeating alignment or Drizzle:
+
+```python
+from pastrastack import StackResult, pastraPlot
+
+result = StackResult.open("test_stack")
+pastraPlot(result.group["10"])
+```
+
+The original output-folder format is restored: keep the whole folder to request
+new percentage groups. Each group is saved as FITS; aligned pixel contributions,
+weights, ranking and settings remain in the run's `data/` directory.
+
 ## Stack, plot, and access FITS files
 
 ```python
@@ -18,6 +151,9 @@ pastraPlot(result.group["43"])      # Best 43%, using the existing aligned cache
 pastraPlot(result.group["10-20"])   # Only ranks between 10% and 20%
 pastraPlot(result.all_image)        # All accepted exposures
 
+# Compare several stacks in one window (a list of images also works).
+pastraPlot(result.lucky_image, result.group["30"], result.all_image)
+
 pixels = result.lucky_image.data   # NumPy array
 fits_path = result.lucky_image.path
 print(result.output_dir)
@@ -28,6 +164,16 @@ result = StackResult.open("path/to/saved_output_folder")
 pastraPlot(result.group["43"])
 ```
 
+`pastraPlot` opens brightness, contrast and black/white-level sliders, plus
+Linear, Log, Asinh and Sqrt display scales. The controls share one intensity
+scale across all panels and do not modify the data or saved FITS files. Reset
+restores the initial display. Use the Matplotlib toolbar for pan and zoom;
+in VS Code, run the script with an interactive backend rather than a static
+inline plot. Pass `controls=False` for a plain figure, `ncols=4` for four panels
+per row, or `titles=[...]` to label panels. A single image returns an Axes;
+multiple images return a flat array of Axes. Existing single-image `ax=` calls
+remain supported without controls.
+
 Use the lowercase import name `pastrastack`. `result.group["luckyimage"]` is
 also an alias for `result.lucky_image`. Every requested stack is saved as FITS
 and reused on subsequent access. Percentage boundaries are `ceil(N*p/100)`,
@@ -36,11 +182,24 @@ frame, adjacent ranges never overlap, and an empty range raises `ValueError`.
 An all-frame result includes every **accepted** exposure; it does not force
 uncertain alignments into the mean. Original zero-based indices are preserved.
 
+Before reference selection or alignment, exposures with at least 99% exact zeros
+among their finite pixels are rejected as nearly blank. This catches zero-filled
+camera frames whose remaining bright pixels could otherwise receive an inflated
+sharpness score. The check uses exact zeros, not a low-brightness threshold;
+ordinary noisy, background-subtracted images remain eligible. It is a raw-exposure
+heuristic and also excludes deliberately sparse/zero-masked images at that limit.
+Rejected exposures remain in `result.diagnostics` and `ranking.fits` with a reason,
+but never enter ranked groups. An explicit `reference_index` cannot bypass this
+check. Existing saved runs are unchanged; rerun `stack()` into a new output folder
+to apply the check to old results.
+
 `stack()` defaults to translation-only **local-core registration**:
 
 1. Pick a sharp, usable reference from up to 32 evenly spaced preview frames.
    `reference_index=` overrides that choice using an original cube index.
 2. Use median-filtered whole-image correlation to track the reference star.
+   Reference filtering is reused within each batch, and background statistics
+   from detection are reused for core registration without changing the estimator.
 3. In a small region around its predicted position, correlate with a narrow
    Gaussian template and refine the response maximum to subpixel precision.
 4. Reject low signal, ambiguous competing cores, isolated spikes, incomplete
@@ -87,9 +246,7 @@ from pastrastack import stack, pastraPlot
 
 result = stack(
     "observation.fits",
-    method="drizzle",
-    output_scale=0.5,  # Output pixel width / input pixel width
-    pixfrac=0.8,       # Drop width / input pixel width
+    method=("drizzle", 0.8, 0.5),  # Method, footprint width, output pixel width
 )
 pastraPlot(result.lucky_image)
 pastraPlot(result.group["43"])
@@ -122,7 +279,7 @@ pixel/drop overlap. Background, bias, and flat-field calibration are not added b
 choosing Drizzle.
 
 The lower-level API also supports
-`alignment.stack(method="drizzle", output_scale=0.5, pixfrac=0.8)`.
+`alignment.stack(method=("drizzle", 0.8, 0.5))`.
 Both interfaces use the same resampler. FITS products record `COMBINE`, `OUTSCALE`,
 `PIXFRAC`, `KERNEL`, `FLXSCALE`, and the Drizzle version. `ORIGINX/Y` locate the
 **centre** of output pixel `(0, 0)` in reference/input pixel coordinates, and
@@ -138,14 +295,310 @@ Earlier mean-stack caches remain readable. At half-size pixels, the two caches
 use approximately **four times** the native-grid disk space; the pipeline checks
 available space before allocating them.
 
+### Automatic calibration from an observing folder
+
+For one science cube or exposure list, point `calibration` at a folder containing
+labelled calibration cubes/images or ready-made masters:
+
+```python
+result = stack(
+    "observations/target_SDSSi.fits",
+    output_dir="target_result",
+    method=("drizzle", 0.8, 0.5),
+    calibration="observations/",
+)
+```
+
+For example, the observing folder can contain:
+
+```text
+observations/
+    target_SDSSi.fits
+    Science_Bias.fits
+    Sky_SDSSi_Flat_Bias.fits
+    Sky_SDSSi_Flat.fits
+```
+
+Discovery is recursive and uses primary-HDU `IMAGETYP`, `OBSTYPE`, or `CALTYPE`
+headers, or AstraLux-style `_Bias`, `_Flat`, `_Flat_Bias` filenames. Explicit
+`MASTERBIAS...` / `MASTERFLAT...` names or master type headers identify existing
+2-D masters. Raw inputs may be 3-D cubes or collections of 2-D exposures.
+Science files and previous PastraStack output folders are ignored. Conflicting
+labels are errors; filenames do not override contradictory headers.
+
+The workflow first matches calibration data to the requested science cube,
+then builds missing masters **before alignment and ranking**. Matching checks
+dimensions and available camera, region, amplifier, binning and readout metadata.
+Automatic flat selection also requires an identified filter: `FILTER`/`FILTER1`
+or an `SDSSu/g/r/i/z` filename token (the `SDSi` spelling is also recognised).
+Header and filename filters must agree. Temperature differences greater than
+2 degrees Celsius, when available, exclude a candidate. Missing metadata cannot
+establish full physical compatibility; the checked fields remain recorded.
+
+Different compatible settings, exposure times or calendar dates are not combined
+or resolved by a nearest-date guess. Ambiguity raises an error requesting a
+narrower folder or explicit master paths. No matching calibration, an unknown
+flat filter, or a missing flat bias also produces an explicit error.
+
+Science bias and **flat bias** are separate roles. `_Flat_Bias` inputs are used
+only to prepare flats, never implicitly to correct science frames. A compatible
+science bias may also prepare flats when no separate flat bias is present. Raw
+flats need that bias unless their header explicitly has `BIASCOR=True`.
+
+Masters use a pixelwise clipped mean (3 sigma, median/MAD scatter, up to five
+iterations). At least three exposures, and three surviving samples per pixel,
+are required. Flat exposures are bias-subtracted and individually median-normalised
+before combination to handle changing illumination. Nonpositive illumination is
+rejected; `SATURATE`, when present, masks saturated calibration samples. Combination
+uses row tiles rather than holding an entire calibration cube in memory.
+
+Generated masters are saved in `observations/PastraStack_masters/`. Input-content
+hashes, algorithm settings and the flat-bias dependency determine reuse. Changing
+an input builds a new master; existing cache files are checksum-checked. Provenance
+is stored in each master and in `result.calibration['automatic']`. The actual
+applied masters are also retained in each science run's `data/calibration.fits`.
+
+When the source is a file or list, only that observation is processed. Passing
+an observing directory as the source processes all its science jobs (see below). It does not estimate a missing science bias from the sky: a flat-only
+calibration remains flat-only (`BIASCOR=False` in the output). It does not automatically crop calibration detector regions or reverse amplifier
+orientation. Darks must match exposure time; no exposure scaling is inferred. The existing call without `calibration` remains uncalibrated.
+
+### Optional explicit master calibration
+
+Without `calibration`, existing calls apply no detector calibration. When master
+files become available, pass either or both paths:
+
+```python
+result = stack(
+    "observation.fits",
+    output_dir="calibrated_run",
+    method=("drizzle", 0.8, 0.5),
+    calibration={
+        "bias": "calibration/master_bias.fits",
+        "flat": "calibration/master_flat_i.fits",
+    },
+)
+print(result.calibration)  # Applied masters, hashes, normalization and checks
+```
+
+Each master must contain a **2-D primary-HDU image** with the same detector shape,
+region and orientation as each science exposure. The bias must be in the same
+count units as the raw science data. The supplied flat must already have its own
+bias/dark signal removed; the science bias is **not** subtracted from the flat.
+The pipeline subtracts the science bias and matching dark, then divides by the flat normalized to
+the median of its positive finite pixels. This happens in detector coordinates
+before reference selection, alignment, ranking, and mean/Drizzle resampling.
+Negative corrected counts are retained; sky background is not removed from the
+saved science pixels. Corrections are applied once per raw read, never repeatedly
+to an already corrected frame or when making later groups.
+
+Nonfinite bias values and nonpositive/nonfinite flat values mask the corresponding
+science pixels. These pixels contribute no resampling weight. A bad pixel in the
+reference-star photometry aperture can reject an exposure under the existing
+quality checks. Blank-frame checks and configured saturation thresholds use
+**raw counts**, before calibration.
+
+Dimensions are always checked. Available shared headers are compared for camera
+identity, binning, detector region and amplifier mode; flats additionally check
+the filter, and biases check gain/readout settings. Missing headers cannot verify
+compatibility: `checked_header_fields` records which checks were possible. Use
+masters appropriate to the observing conditions, including detector temperature;
+the explicit-master mode does not select these automatically. Neither mode crops
+or flips masters or converts amplifier gains. Dark exposure times must agree,
+and available temperatures must agree within two degrees.
+
+The run stores the bias and normalized flat actually used, their original headers,
+and a combined bad-pixel mask in one `data/calibration.fits`. Input paths and SHA-256
+hashes are recorded in `processing.json`; each stacked FITS records `BIASCOR`,
+`DARKCOR`, `FLATCOR`, master hashes and the flat normalization. Reopening a run or requesting
+new percentile groups uses the calibrated cache and needs neither the raw science
+cube nor the original master files. Existing uncalibrated runs remain readable.
+New runs use cache format 4 and require this processing-aware version of
+PastraStack; older releases reject them instead of dropping the provenance.
+
+
+## Observation folders, separate exposures, and detector cleanup
+
+```python
+from pastrastack import stack, ProcessingConfig
+
+# One cube or a list of 2-D FITS paths -> one StackResult.
+result = stack(["science/frame001.fits", "science/frame002.fits"],
+               output_dir="result", method=("drizzle", 0.8, 0.5),
+               processing=ProcessingConfig(clip_sigma=5))
+
+# A whole observation folder -> dictionary of named StackResults.
+runs = stack("observations/night_1", output_dir="results/night_1",
+             method=("drizzle", 0.8, 0.5),
+             processing=ProcessingConfig(clip_sigma=5))
+for name, result in runs.items():
+    print(name, result.lucky_image.path)
+```
+
+Folder processing uses `science/` when present; otherwise it searches the supplied
+folder. Each 3-D science cube is a separate job. Individual 2-D files are grouped
+by their directory, target, filter, exposure time, dimensions and detector setup.
+Do not mix unidentified targets in one directory. File lists are checked for
+conflicting metadata and repeated paths. Results, calibration folders, generated
+masters and header companions are excluded from science discovery. Labelled
+calibration inputs are discovered automatically for folder runs. Each completed
+job is listed in `batch.json`; reopen a job with `StackResult.open(job_path)`.
+The batch stops on errors, preserving completed jobs. It does not overwrite or
+silently reuse an existing batch output folder.
+
+`ProcessingConfig` keeps advanced options out of the main argument list:
+
+- `bad_pixels=True`: inspect up to 25 evenly spaced input exposures. A defect must
+  exceed 10 robust noise sigma, dominate its immediate neighbours by a factor of
+  five, and recur in at least 80% of sampled frames (minimum five votes). Hot and
+  cold isolated defects are masked before alignment/resampling. This is a
+  conservative heuristic, not a replacement for calibration; clusters, columns,
+  intermittent defects and unresolved stationary sources require care. Use
+  `bad_pixels=False` to disable inference. A supplied raw detector mask can also
+  be passed as `calibration={"bad_pixels": "mask.fits"}` (nonzero = bad).
+- `clip_sigma=None`: plain weighted mean by default. Set `clip_sigma=5` to reject
+  science outliers independently in each requested group. The implementation
+  compares normalized aligned samples against the pixelwise median with MAD
+  scatter, using one rejection pass and a float32 roundoff floor. It needs at
+  least `clip_min_frames=8` valid samples per pixel and retains at least three.
+  Surviving numerator and overlap weights are summed without changing the input
+  cache. This can reject real variable sources or changing PSF cores; inspect the
+  result before quantitative photometry. Clipped groups are not additive.
+- `bayer="auto"`: if a supported `BAYERPAT` exists, average the two green samples
+  in each 2x2 block, after calibration in raw detector coordinates. BGGR, RGGB,
+  GRBG and GBRG are supported with even dimensions and zero Bayer offsets.
+  This is monochrome green superpixel imaging, not RGB demosaicing. `bayer="none"`
+  disables conversion; `bayer="green"` requires a Bayer header. Missing/unknown
+  patterns are never guessed. NaN in either green sample invalidates the pixel.
+- `crop=(x0,y0,x1,y1)` optionally selects a fixed region in the prepared grid.
+  The default is the full frame. Drizzle `output_scale` and alignment coordinates
+  refer to this prepared grid. Original exposures are never rewritten.
+- `saturation=65000` optionally sets a raw-count mask threshold before calibration.
+
+Automatic PSF generation for Bayer superpixels is deliberately disabled because
+camera green response and effective sampling need an appropriate PSF; supply
+`ideal_psf` for that prepared grid or use the documented sharpness fallback.
+
+Every new run saves `bad_pixels.fits` in its prepared detector grid, preprocessing
+settings, and (for file lists) `input_files.json` in cube-index order. Group FITS
+files include `REJECTED`, `COVERAGE` and `WEIGHT` maps plus `SIGCLIP`, `CLIPSIG` and
+`NBADPIX` provenance. Old cache formats 1–3 reopen with their original behaviour.
+
+### Dark calibration
+
+Use `calibration={"dark": "master_dark.fits"}` or include labelled `_Dark` /
+`MASTERDARK` files in an automatic-calibration folder. At least three frames are
+needed to build a master; the existing clipped-mean builder and content-hash cache
+are reused. Exposure times must match exactly within numerical tolerance;
+`EXPTIME` uses seconds and explicit `[ms]` on `EXPOSURE` is converted. Available
+camera, gain, readout, binning, Bayer pattern, region, count-unit and temperature
+metadata are checked. Missing metadata cannot establish physical compatibility.
+There is no automatic dark-current scaling across exposure times or temperatures.
+
+A raw dark includes bias. Supplying both bias and raw dark removes bias from the
+dark before applying the two corrections, so bias is not subtracted twice. Set
+`BIASCOR=True` on an already bias-corrected master dark; this requires a separate
+science bias unless science itself has `BIASCOR=True`. Matched darks can also
+correct raw flats before illumination normalization. Darks and their provenance
+are retained in `calibration.fits`, and science stacks record `DARKCOR`.
+
+### Reproducible numerical validation
+
+```bash
+python -m pastrastack.validation validation_report
+```
+
+This writes `validation.json` with measured transform errors, aperture-flux
+errors for mean/Drizzle, a comparison of the theoretical PSF against an
+independent pupil FFT, and a weighted-rejection comparison against
+[Astropy sigma clipping](https://docs.astropy.org/en/stable/api/astropy.stats.sigma_clip.html).
+The command exits unsuccessfully if its numerical acceptance limits fail.
+The test suite additionally covers dark/bias bookkeeping, calibration order,
+input grouping, Bayer conversion, persistent defects, weights and saved groups.
+These are controlled numerical checks. No matching external AstraLux reference
+reduction has yet been available; absolute on-sky Strehl, instrument-specific
+astrometry and calibrated photometry are not certified by this report.
+
 ### Sharpness versus Strehl
 
-Without instrument calibration, `quality_method == "peak_fraction"`. The pipeline
-emits a warning and does **not** call these values Strehl ratios. The observation
-headers currently available do not provide enough information to construct an
-ideal optical PSF.
+`stack()` now attempts to generate a detector-integrated theoretical PSF from
+known instrument information. It needs telescope diameter, central-obstruction
+diameter ratio (explicitly `0` for an unobstructed pupil), angular size of an input
+pixel, and wavelength information. It never guesses these from a camera name.
+If information is missing, ambiguous or invalid, it keeps the existing
+flux-normalized peak ranking (`quality_method == "peak_fraction"`), warns that
+this is not Strehl, and records the reason in `result.psf_info`.
 
-To use a finite-aperture Strehl estimate, supply `ideal_psf=` as a background-free,
+Information can come from FITS cards `DIAM_M` (metres), `OBSCFRAC` (inner/outer
+pupil diameter), `PIXSCALE` (arcsec per input pixel), and `WAVE_NM` (nanometres).
+A celestial WCS can supply the pixel scale. These are explicit conventions;
+ambiguous unitless wavelength/diameter cards are not interpreted automatically.
+Alternatively, provide `instrument=` as a mapping or JSON path. The following
+numbers illustrate the syntax and are **not an AstraLux instrument calibration**:
+
+```python
+result = stack(
+    "observation.fits",
+    instrument={
+        "diameter_m": 2.0,
+        "obscuration": 0.25,
+        "pixel_scale_arcsec": 0.02,
+        "wavelength_nm": 800.0,
+    },
+)
+print(result.quality_method)
+print(result.psf_info)
+```
+
+To keep the one-call workflow, save those properties as `instrument.json` beside
+the cube or in the observation folder containing `science/`. It is discovered
+automatically. Explicit profile values override embedded values. Pixel scale is
+the actual input sampling, including any binning; it is independent of Drizzle's
+output scale. A two-element `[x, y]` pixel scale is also supported.
+
+For several filters, replace `wavelength_nm` with a `filters` mapping, e.g.
+`"filters": {"SDSSi": {"wavelength_nm": 800.0}}`, using verified values.
+Filter selection uses `FILTER`/`FILTER1`, or an SDSS filter token in the filename
+when the header lacks it; contradictory names cause fallback. For a broadband
+model, replace `wavelength_nm` with `wavelengths_nm` and matching `photon_weights`.
+Weights describe the detected photon contribution in each wavelength bin,
+including source spectrum, throughput/QE and bin width. They are normalized to
+sum to one. A single effective wavelength is a monochromatic approximation.
+
+The automatic model integrates circular/annular-aperture diffraction over each
+detector pixel; it does not model spiders or other pupil structures. The
+[annular-aperture diffraction formula](https://ganymede.nmsu.edu/rwalterb/a535/ay535notes/node18.html)
+defines the model. This produces a **finite-aperture Strehl estimate**, not a
+fully calibrated absolute Strehl measurement. Observed noise, undersampling,
+pixel phase and the background/flux estimate can bias it.
+
+#### Embedded and separate headers
+
+The selected science HDU's header is read automatically. A `headers/` folder is
+optional, for separate telescope/camera metadata:
+
+```text
+observations/
+    instrument.json                     # Optional verified instrument profile
+    science/Target_SDSSi.fits
+    headers/TELHDR_Target_SDSSi.fits     # Optional exact-name companions
+    headers/CAMHDR_Target_SDSSi.fits
+```
+
+Companions are also found beside the cube or under `AstraLux_header/`, within
+the cube directory or its parent observation directory when under `science/`.
+The prefix and full science filename must match exactly. These are real FITS
+files; unrelated headers are never assigned by proximity or observation date.
+Embedded metadata takes precedence, structural image cards are never copied,
+and conflicting PSF metadata or different duplicate companions disable automatic
+PSF generation. `result.header_info` records files, hashes and conflicts. Header
+companions are excluded from calibration-image discovery.
+
+The original header is preserved as `source_header.txt`; supplementary metadata
+is saved separately as `observation_header.txt`. The raw science file is unchanged.
+The example under `Test_scripts/PastraStack_example/` shows the optional layout.
+
+To override automatic PSF generation, supply `ideal_psf=` as a background-free,
 nonnegative 2-D theoretical PSF with the correct telescope pupil, filter/wavelength
 and detector pixel sampling. Its array must contain the same photometry aperture:
 
@@ -158,7 +611,10 @@ result = stack("observation.fits", ideal_psf=fits.getdata("ideal_psf.fits"))
 #       / (ideal_peak / ideal_aperture_flux)
 ```
 
-The ideal PSF is saved with the run. Estimates are not clipped to [0, 1]; values
+The ideal PSF is saved with the run, including generated model parameters and a
+wavelength/weight table. `result.psf_info` survives reopening with
+`StackResult.open(...)`; original headers/profiles are not needed for later groups.
+Estimates are not clipped to [0, 1]; values
 above 1 can expose noise, sampling, or calibration problems. Supplying one fixed
 ideal PSF rescales scores and does not change their ordering. Accurate absolute
 Strehl requires appropriate sampling and aperture/flux calibration.
@@ -167,13 +623,17 @@ Strehl requires appropriate sampling and aperture/flux calibration.
 
 With just `stack(input_file)`, a new uniquely named output folder is created
 beside the input cube. `output_dir=` selects a location; an existing nonempty
-folder is never overwritten. The `data/` subfolder contains:
+folder is rejected before reading or aligning the cube and is never overwritten.
+The `data/` subfolder contains:
 
 - `stack_0_5.fits` and `stack_0_100.fits`, plus any later requested ranges.
   Each contains the mean, `COVERAGE`, `WEIGHT`, and a `FRAMES` table with indices,
   scores, confidence measurements and forward transformation matrices.
 - `ranking.fits`: diagnostics for every processed exposure, including rejections.
 - `processing.json` and `source_header.txt`: settings and original metadata.
+- `observation_header.txt`, only when companions were read: supplemented metadata.
+- `ideal_psf.fits`, only when generated or supplied: PSF used for Strehl normalization.
+- `calibration.fits`, only when requested: applied master images and bad-pixel mask.
 - `aligned_values.npy` and `aligned_weights.npy`: reusable, memory-mapped caches
   in ranked order. Keep these to create additional groups after reopening a run.
 
@@ -181,8 +641,11 @@ These caches use about `8 * N * height * width` bytes, where height/width descri
 the expanded canvas and N is the accepted count. Inputs are read in bounded
 batches; cached samples are float32 and sums are accumulated in float64. Creating
 a new range sums cached exposures; it never repeats alignment or interpolation.
-Background subtraction is only used for alignment and quality measurement.
-Science images retain the background; Drizzle additionally scales counts by the
+New group FITS files are written through unique temporary files and atomically
+replaced, so failed or concurrent group writes do not expose a partial product.
+Sky-background subtraction is only used for alignment and quality measurement.
+Science images retain the sky background after any requested detector calibration;
+Drizzle additionally scales counts by the
 output/input pixel area ratio, as described above. Output grids use reference
 pixel coordinates and do not copy potentially invalid source sky WCS.
 
@@ -331,8 +794,8 @@ selection. This folder contains alignment diagnostics only, not a complete
 `StackResult` cache. To create an alignment for a new observation, use
 `result = stack(input_file)` and set `ALIGNMENT_RUN = result.output_dir`.
 
-`compare_drizzle.py` is the only remaining diagnostic script. The workspace copy
-launches the repository's `PastraStack/Test_scripts/compare_drizzle.py`.
+`test_stack.py` demonstrates the one-call workflow. The workspace comparison
+script `compare_drizzle.py` launches the repository's `PastraStack/Test_scripts/compare_drizzle.py`.
 The script streams exposures and creates no per-exposure cache. Each new run
 creates a separate `Test_scripts/output/compare_drizzle_*/` folder, with its
 preview at the top and scientific data/settings in `data/`.

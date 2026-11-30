@@ -6,7 +6,7 @@
 | PyPI 0.1.1 | Complete | Published by Trusted Publishing after 234 installed-wheel tests passed on Linux; a fresh pip download was verified. |
 | Matching 0.1.1 desktop downloads | Complete | [Public release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/v0.1.1): Mac DMG and Windows ZIP, packaged processing checks and Windows window checks passed; uploaded checksums and anonymous downloads verified. |
 | Numerical and real-data integration checks | Complete | [Validation evidence](validation/README.md), including independent aberrated-pupil FFTs and bias-calibrated Alopeke exposures. |
-| Comparison with AstraLux | Blocked by pipeline availability | Installation is authorized, but no installable distribution was found. Calar Alto directs offline processing requests to observatory staff; obtain pipeline files or execution access through the project/observatory. |
+| Comparison with AstraLux | Deferred at user request | Comparison and pipeline installation were set aside on 2026-11-30. No external-reduction equivalence is claimed; revisit if pipeline access becomes available. |
 | Calibrated on-sky Strehl validation | Waiting for reference data | Need an instrument profile and independently measured Strehl with uncertainties. |
 | Apple Developer ID signing and notarization | Skipped at user request | Optional helpers remain available; the distributed app is ad-hoc signed and unnotarized. |
 | Windows trusted publisher signing | Skipped at user request | Optional SignTool helper remains available; the distributed executables are unsigned. |

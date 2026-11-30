@@ -54,8 +54,9 @@ profile (pupil geometry, sampling and spectral response) and an independent Stre
 measurement with its aperture, pixel-phase treatment and uncertainty. A synthetic
 FFT pass or an attractive stack cannot substitute for that evidence.
 
-AstraLux installation is authorized, but its distribution has not been obtained.
+The AstraLux comparison and installation are deferred at the project owner’s
+request (2026-11-30). Its distribution was not obtained.
 [Calar Alto's offline instructions](https://www.caha.es/CAHA/Instruments/ASTRALUX/offline.pdf)
 refer users to staff rather than providing public execution instructions. The
-next prerequisite is the actual pipeline package or approved access to a machine
-where it is installed. Installing IDL alone would not provide the pipeline.
+prerequisite for any future comparison is the actual pipeline package or approved
+access to a machine where it is installed. Installing IDL alone would not provide the pipeline.

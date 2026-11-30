@@ -95,3 +95,8 @@ measures local sharpness, feature contrast and noise, tests three centroid
 alternatives, and benchmarks two result-preserving optimization prototypes across
 the same scenes. No production change was made. The saved comparison viewer is
 `Test_scripts/plot_quality_investigation.py`.
+
+The [adaptive centroid-window trial](ADAPTIVE_CENTROID_TRIAL.md) sweeps radii and
+tunes core-FWHM-based rules on separate exposures. It records a small additional
+motion-accuracy gain, mixed final-stack errors and Gaussian width-measurement
+overhead. It produces numerical results only and leaves production unchanged.

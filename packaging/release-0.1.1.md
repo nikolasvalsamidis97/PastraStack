@@ -22,7 +22,6 @@ integration run. These establish numerical/integration behavior, not calibrated
 on-sky Strehl or equivalence to an external AstraLux reduction.
 
 **Research preview:** the Mac app remains ad-hoc signed and unnotarized; Windows
-executables remain unsigned. Publisher signing requires credentials that are not
-yet configured. See [installation instructions](https://github.com/nikolasvalsamidis97/PastraStack/blob/v0.1.1/INSTALL.md)
+executables remain unsigned. Publisher signing is deferred at the project owner’s request. See [installation instructions](https://github.com/nikolasvalsamidis97/PastraStack/blob/v0.1.1/INSTALL.md)
 and the [remaining checklist](https://github.com/nikolasvalsamidis97/PastraStack/blob/main/RELEASE_STATUS.md).
 `SHA256SUMS.txt` is optional download verification; source archives are for developers.

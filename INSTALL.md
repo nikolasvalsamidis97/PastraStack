@@ -48,7 +48,7 @@ apps](https://support.apple.com/en-us/102445); where macOS permits an exception,
 it is under **System Settings → Privacy & Security → Open Anyway** after an
 initial opening attempt. Do not disable Gatekeeper or system-wide security settings.
 
-A signed and notarized release is planned for easier public installation.
+Publisher signing and notarization are currently deferred.
 
 ## Updates and data
 

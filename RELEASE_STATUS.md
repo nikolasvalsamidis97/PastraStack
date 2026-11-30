@@ -3,13 +3,20 @@
 | Item | Status | Evidence / remaining prerequisite |
 |---|---|---|
 | Public repository and downloads | Complete | Repository visibility changed to public on 2026-11-30; source history checked for credential patterns and observation files. |
-| PyPI 0.1.1 and matching desktop builds | In progress | Release workflow tests the installed wheel before Trusted Publishing; Windows and Mac artifacts are tested separately. |
+| PyPI 0.1.1 | Complete | Published by Trusted Publishing after 234 installed-wheel tests passed on Linux; a fresh pip download was verified. |
+| Matching 0.1.1 desktop downloads | Complete | [Public release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/v0.1.1): Mac DMG and Windows ZIP, packaged processing checks and Windows window checks passed; uploaded checksums and anonymous downloads verified. |
 | Numerical and real-data integration checks | Complete | [Validation evidence](validation/README.md), including independent aberrated-pupil FFTs and bias-calibrated Alopeke exposures. |
-| Comparison with an external observatory reduction | Waiting for reference data | No matching raw/calibration/external-reduction set is available locally or was identified in the source search. |
+| Comparison with AstraLux | Blocked by pipeline availability | Installation is authorized, but no installable distribution was found. Calar Alto directs offline processing requests to observatory staff; obtain pipeline files or execution access through the project/observatory. |
 | Calibrated on-sky Strehl validation | Waiting for reference data | Need an instrument profile and independently measured Strehl with uncertainties. |
-| Apple Developer ID signing and notarization | Waiting for credentials | No valid signing identity is installed. Build/sign/notarize commands are prepared; no paid enrollment or identity verification has been performed. |
-| Windows trusted publisher signing | Waiting for credentials | No signing credentials are configured. SignTool helper is prepared; a certificate/private-key provider or signing-service account is required. |
+| Apple Developer ID signing and notarization | Skipped at user request | Optional helpers remain available; the distributed app is ad-hoc signed and unnotarized. |
+| Windows trusted publisher signing | Skipped at user request | Optional SignTool helper remains available; the distributed executables are unsigned. |
 
 The research preview can be distributed while those prerequisites are outstanding.
 Do not describe the preview as notarized, Windows publisher-signed, or externally
 validated. See [signing setup](packaging/SIGNING.md).
+
+AstraLux availability checked 2026-11-30: [Calar Alto offline pipeline instructions](https://www.caha.es/CAHA/Instruments/ASTRALUX/offline.pdf)
+say offline execution details are not public and refer users to staff. Official
+MPIA/Calar Alto pages and GitHub searches did not identify an installable package.
+`astrasens` is analysis of already reduced images, not the raw-cube pipeline.
+No unrelated software was installed as a substitute, and nobody was contacted.

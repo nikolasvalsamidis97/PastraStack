@@ -67,3 +67,8 @@ A separate [1,000-exposure photon reconstruction experiment](PHOTON_RECONSTRUCTI
 tests complex patterns, designated anchors, known motion, detector effects and
 lucky selection with variable blur. It includes VS Code plotting scripts, exact
 photon conservation and quantitative reconstruction errors.
+
+The [strong atmospheric stress case](PHOTON_RECONSTRUCTION.md#strong-atmospheric-stress-test)
+adds phase-screen PSFs, exposure trails, larger jitter and lower signal. Its
+[1,000-frame report](atmosphere-1000-report.json) records substantial rejection
+and missed baseline tolerances. The VS Code viewer now includes a raw-frame slider.

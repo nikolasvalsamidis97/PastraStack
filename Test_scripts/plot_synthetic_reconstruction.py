@@ -1,7 +1,7 @@
 """Run in VS Code to open the latest saved synthetic comparison (no restacking).
 
 Use Previous/Next case to switch scenarios, and the Matplotlib toolbar to pan
-and zoom. The final view shows the best 5% of the variable-seeing experiment.
+and zoom. The final view shows the best 5%. The Raw exposure slider browses input frames.
 """
 from pathlib import Path
 import sys

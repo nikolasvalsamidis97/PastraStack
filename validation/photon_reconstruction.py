@@ -23,11 +23,12 @@ from pastrastack import AlignmentConfig, CoreConfig, DetectionConfig, Processing
 
 SIZE, OVERSAMPLE = 128, 4
 ANCHORS = np.array([[26.2, 26.7], [99.3, 24.6], [29.1, 99.5], [100.2, 100.8]])
-CASES = ('partition', 'translation', 'rotation', 'calibration', 'seeing')
+CASES = ('partition', 'translation', 'rotation', 'calibration', 'seeing', 'atmosphere')
 LABELS = {
     'partition': 'Photon partition only', 'translation': 'Subpixel translations',
     'rotation': 'Translations and rotations', 'calibration': 'Bias, flat response, defects and read noise',
     'seeing': 'Variable seeing + motion + detector effects',
+    'atmosphere': 'Strong atmospheric phase screens + jitter + exposure trails',
 }
 # Declared before examining full-run results. Seeing loses information physically;
 # assess its selection/PSF improvement rather than requiring a sharp all-frame image.
@@ -81,12 +82,12 @@ def bin_photons(xy):
     return values, int((~valid).sum())
 
 
-def generate(root, frames, seed, cases):
+def generate(root, frames, seed, cases, photon_scale=1.):
     streams = np.random.SeedSequence(seed).spawn(8)
     alloc_rng, position_rng, motion_rng, seeing_rng = [np.random.default_rng(s) for s in streams[:4]]
     noise_rngs = {name: np.random.default_rng(streams[4+i]) for i, name in enumerate(('calibration', 'seeing'))}
     blur_rng = np.random.default_rng(streams[6])
-    high_counts = np.rint(scene_density()*frames/OVERSAMPLE**2).astype(np.int64)
+    high_counts = np.rint(scene_density()*photon_scale*frames/OVERSAMPLE**2).astype(np.int64)
     native_counts = high_counts.reshape(SIZE, OVERSAMPLE, SIZE, OVERSAMPLE).sum((1, 3))
     header = fits.Header({'NEXPOSE': frames, 'OVERSAMP': OVERSAMPLE, 'BUNIT': 'photon', 'SEED': seed})
     fits.HDUList([fits.PrimaryHDU(native_counts, header), fits.ImageHDU(high_counts, name='HIRES')]).writeto(root/'truth.fits')
@@ -95,7 +96,18 @@ def generate(root, frames, seed, cases):
     seeing = seeing_rng.uniform(.05, 1.7, frames); seeing[0] = 0
     matrices = {case: forward_matrices(shifts if case != 'partition' else np.zeros_like(shifts),
                 angles if case in ('rotation', 'calibration', 'seeing') else np.zeros_like(angles)) for case in cases}
-    np.savez_compressed(root/'known_movements.npz', **matrices, seeing_sigma=seeing)
+    atmosphere = None
+    if 'atmosphere' in cases:
+        from atmospheric_photons import atmosphere_parameters, atmospheric_psf, sample_displacements, PSF_SCALE
+        atmosphere = atmosphere_parameters(frames, seed)
+        matrices['atmosphere'] = forward_matrices(atmosphere['shifts'], atmosphere['angles'])
+        atmospheric_rng = np.random.default_rng(np.random.SeedSequence([seed, 8762]))
+        scattering_rng = np.random.default_rng(np.random.SeedSequence([seed, 8763]))
+        noise_rngs['atmosphere'] = np.random.default_rng(np.random.SeedSequence([seed, 8764]))
+        psfs = np.empty((frames, 128, 128), dtype='f4')
+        psf_rms = np.empty(frames)
+        psf_peaks = np.empty(frames)
+
     y, x = np.indices((SIZE, SIZE))
     bias = 100 + .025*x + 1.5*np.sin(y/11)
     flat = 1+.09*np.sin(x/15)*np.cos(y/17)+.04*(x-SIZE/2)/SIZE
@@ -134,11 +146,21 @@ def generate(root, frames, seed, cases):
                     points = xy
                     if case == 'seeing':
                         points = xy + blur_rng.normal(0, seeing[i], xy.shape)
+                    if case == 'atmosphere':
+                        psf = atmospheric_psf(atmospheric_rng, atmosphere['phase_rms'][i])
+                        psfs[i] = psf
+                        delta = sample_displacements(scattering_rng, psf, len(xy),
+                            atmosphere['trail_length'][i], atmosphere['trail_angle'][i])
+                        points = xy+delta
+                        py, px = np.indices(psf.shape)
+                        variance = (((px-(px*psf).sum())**2+(py-(py*psf).sum())**2)*psf).sum()*PSF_SCALE**2
+                        psf_rms[i] = np.sqrt(variance+atmosphere['trail_length'][i]**2/12)
+                        psf_peaks[i] = psf.max()
                     m = matrices[case][i]
                     image, lost = bin_photons(points@m[:2, :2].T+m[:2, 2])
                     escaped[case] += lost
                     if case in noise_rngs:
-                        image = image*flat + bias + noise_rngs[case].normal(0, 2., (SIZE, SIZE))
+                        image = image*flat + bias + noise_rngs[case].normal(0, 4. if case == 'atmosphere' else 2., (SIZE, SIZE))
                         image[bad.astype(bool)] = 50000
                     cubes[case][i] = image
                 if i % 100 == 0 or i == frames-1:
@@ -152,10 +174,17 @@ def generate(root, frames, seed, cases):
         finally:
             for cube in cubes.values():
                 cube._mmap.close()
+    extra = {}
+    if atmosphere is not None:
+        extra = {**{'atmosphere_'+k: v for k, v in atmosphere.items()},
+                 'atmosphere_psf_rms': psf_rms, 'atmosphere_psf_peak': psf_peaks}
+        fits.writeto(root/'atmosphere/psfs.fits', psfs,
+                     fits.Header({'PIXSCALE': PSF_SCALE, 'BUNIT': 'fraction', 'MODEL': 'finite von Karman-shaped phase'}))
+    np.savez_compressed(root/'known_movements.npz', **matrices, seeing_sigma=seeing, **extra)
     fits.writeto(root/'partition_sum.fits', reconstructed_partition)
-    return dict(total_photons=int(native_counts.sum()), exact_partition_conservation=True,
+    return dict(total_photons=int(native_counts.sum()), photon_scale=photon_scale, exact_partition_conservation=True,
                 minimum_anchor_core_photons_per_exposure=min_anchor_photons.tolist(),
-                escaped_photons=escaped, read_noise_sigma_counts=2.,
+                escaped_photons=escaped, read_noise_sigma_counts={case: 4. if case == 'atmosphere' else 2. for case in cases},
                 calibration='Exact supplied bias and normalized multiplicative response; known defect mask')
 
 
@@ -247,7 +276,7 @@ def reconstruct(root, frames, cases, reuse=False):
             for name, method in (('mean', 'mean'), ('drizzle', ('drizzle', .8, .5))):
                 operation = 'measure saved reconstruction of' if reuse else 'align, rank and stack'
                 print(f'{LABELS[case]}: {operation} {frames} exposures with {name}', flush=True)
-                calibration = {k: root/'detector_masters'/(k+'.fits') for k in ('bias', 'flat', 'bad_pixels')} if case in ('calibration', 'seeing') else None
+                calibration = {k: root/'detector_masters'/(k+'.fits') for k in ('bias', 'flat', 'bad_pixels')} if case in ('calibration', 'seeing', 'atmosphere') else None
                 with warnings.catch_warnings(record=True) as caught:
                     warnings.simplefilter('always')
                     result = (StackResult.open(folder/name, verbose=False) if reuse else
@@ -275,7 +304,7 @@ def reconstruct(root, frames, cases, reuse=False):
                     checks = dict(accepted_fraction=len(accepted)/frames >= LIMITS['min_accepted_fraction'],
                                   alignment=metrics['alignment_p95_pixels'] < LIMITS['max_alignment_p95_pixels'],
                                   flux=max(abs(x) for x in all_metrics['anchor_flux_relative_errors']) < LIMITS['max_anchor_flux_error'])
-                    if case != 'seeing':
+                    if case not in ('seeing', 'atmosphere'):
                         limit = LIMITS['max_calibrated_relative_l2'] if case == 'calibration' else LIMITS['max_clean_relative_l2']
                         checks['reconstruction_native_grid'] = all_metrics['native_grid_relative_l2'] < limit
                         if case != 'partition':
@@ -284,9 +313,15 @@ def reconstruct(root, frames, cases, reuse=False):
                         lucky = result.lucky_image
                         metrics['lucky'] = image_metrics(lucky, high_counts, frames, folder, name+'_5')
                         ids = np.asarray(accepted['frame_index'], int)
-                        metrics['quality_vs_sharpness_spearman'] = float(spearmanr(accepted['quality'], -seeing[ids]).statistic)
-                        metrics['all_median_seeing_sigma'] = float(np.median(seeing[ids]))
-                        metrics['lucky_median_seeing_sigma'] = float(np.median(seeing[lucky.frame_indices]))
+                        blur = movement['atmosphere_psf_rms'] if case == 'atmosphere' else seeing
+                        metrics['quality_vs_sharpness_spearman'] = float(spearmanr(np.asarray(accepted['quality'], dtype=float), -blur[ids]).statistic)
+                        metrics['blur_measure'] = 'radial PSF RMS including exposure trail' if case == 'atmosphere' else 'Gaussian sigma'
+                        metrics['all_median_seeing_sigma'] = float(np.median(blur[ids]))
+                        metrics['lucky_median_seeing_sigma'] = float(np.median(blur[lucky.frame_indices]))
+                        if case == 'atmosphere':
+                            metrics['all_median_phase_rms'] = float(np.median(movement['atmosphere_phase_rms'][ids]))
+                            metrics['lucky_median_phase_rms'] = float(np.median(movement['atmosphere_phase_rms'][lucky.frame_indices]))
+                            metrics['evaluation_note'] = 'Stress case: baseline tolerances retained as diagnostics, including aperture flux lost to extended atmospheric halos.'
                         metrics['lucky_to_all_fwhm'] = float(np.median(np.array(metrics['lucky']['anchor_moment_fwhm_pixels'])/all_metrics['anchor_moment_fwhm_pixels']))
                         checks['seeing_ranking'] = metrics['quality_vs_sharpness_spearman'] > LIMITS['min_seeing_rank_correlation']
                         checks['lucky_sharpness'] = metrics['lucky_to_all_fwhm'] < LIMITS['max_lucky_to_all_fwhm']
@@ -300,7 +335,7 @@ def reconstruct(root, frames, cases, reuse=False):
     return report
 
 
-def draw_case(figure, root, case, report, lucky=False):
+def draw_case(figure, root, case, report, lucky=False, raw_index=None):
     from matplotlib.colors import PowerNorm, TwoSlopeNorm
     # Leave the navigation buttons outside the cleared figure axes.
     for ax in list(figure.axes):
@@ -317,18 +352,21 @@ def draw_case(figure, root, case, report, lucky=False):
         return (ox-s/2, ox+(data.shape[1]-.5)*s, oy-s/2, oy+(data.shape[0]-.5)*s)
     native_truth = fits.getdata(root/'truth.fits', memmap=False)/report['frames']
     with fits.open(root/case/'exposures.fits', memmap=True) as hdus:
-        exposure = np.array(hdus[0].data[min(37, report['frames']-1)], dtype=float)
+        raw_index = min(37, report['frames']-1) if raw_index is None else int(raw_index)
+        exposure = np.array(hdus[0].data[raw_index], dtype=float)
+    if case == 'atmosphere':
+        exposure -= fits.getdata(root/'detector_masters/bias.fits', memmap=False)
     norm = PowerNorm(.35, vmin=0, vmax=float(native_truth.max()))
     axes[0, 0].imshow(native_truth, origin='lower', cmap='gray', norm=norm)
     axes[0, 0].set_title('Original truth: mean counts / exposure')
     axes[0, 1].imshow(exposure, origin='lower', cmap='gray', norm=norm)
-    axes[0, 1].set_title('One raw exposure (before correction)')
+    axes[0, 1].set_title(f'Raw #{raw_index}' + (' — bias removed for display' if case == 'atmosphere' else ' (before correction)'))
     for method, ax, residual_ax in (('mean', axes[0, 2], axes[1, 1]), ('drizzle', axes[1, 0], axes[1, 2])):
         data, truth, residual, header = products[method]
         area = header['OUTSCALE']**2
         ax.imshow(data/area, origin='lower', extent=extent(data, header), cmap='gray', norm=norm)
         metric = report['cases'][case][method]['lucky' if lucky else 'all']
-        ax.set_title(f"{method.title()} top {suffix}% — relative L2 {metric['relative_l2']:.3f}")
+        ax.set_title(f"{method.title()} top {suffix}% accepted ({metric['selection_count']} frames)\nRelative L2 {metric['relative_l2']:.3f}")
         limit = max(float(native_truth.max())*.08, 1.)
         im = residual_ax.imshow(residual/area, origin='lower', extent=extent(data, header),
             cmap='RdBu_r', norm=TwoSlopeNorm(vmin=-limit, vcenter=0, vmax=limit))
@@ -347,11 +385,10 @@ def plots(root, show=False):
     if not show:
         matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    from matplotlib.widgets import Button
+    from matplotlib.widgets import Button, Slider
     report = json.loads((root/'report.json').read_text())
     views = [(case, False) for case in report['cases']]
-    if 'seeing' in report['cases']:
-        views.append(('seeing', True))
+    views += [(case, True) for case in ('seeing', 'atmosphere') if case in report['cases']]
     figure = plt.figure(figsize=(15, 9))
     for case, lucky in views:
         draw_case(figure, root, case, report, lucky)
@@ -360,13 +397,21 @@ def plots(root, show=False):
     if show:
         index = [0]
         controls = []
+        raw_index = [min(37, report['frames']-1)]
         def move(delta):
             index[0] = (index[0]+delta) % len(views)
-            draw_case(figure, root, views[index[0]][0], report, views[index[0]][1])
+            draw_case(figure, root, views[index[0]][0], report, views[index[0]][1], raw_index[0])
             toolbar = getattr(figure.canvas.manager, 'toolbar', None)
             if toolbar is not None:
                 toolbar.update()
             figure.canvas.draw_idle()
+        slider_ax = figure.add_axes([.18, .08, .65, .018]); slider_ax._navigation = True
+        slider = Slider(slider_ax, 'Raw exposure', 0, report['frames']-1, valinit=raw_index[0], valstep=1)
+        def change_raw(value):
+            raw_index[0] = int(value)
+            move(0)
+        slider.on_changed(change_raw)
+        controls.append(slider)
         for label, x, delta in (('Previous case', .33, -1), ('Next case', .52, 1)):
             ax = figure.add_axes([x, .025, .15, .045]); ax._navigation = True
             button = Button(ax, label); button.on_clicked(lambda event, d=delta: move(d)); controls.append(button)
@@ -382,7 +427,8 @@ def main(argv=None):
     parser.add_argument('--output', type=Path, required=True, help='New run folder, or an existing run with --plot-only')
     parser.add_argument('--frames', type=int, default=1000)
     parser.add_argument('--seed', type=int, default=20261130)
-    parser.add_argument('--cases', nargs='+', choices=CASES, default=list(CASES))
+    parser.add_argument('--photon-scale', type=float, default=1., help='Source photon budget relative to the original benchmark')
+    parser.add_argument('--cases', nargs='+', choices=CASES, default=list(CASES[:-1]))
     parser.add_argument('--show', action='store_true', help='Open interactive Matplotlib comparison window')
     parser.add_argument('--reanalyse', action='store_true', help='Recompute metrics from saved runs, without restacking')
     parser.add_argument('--plot-only', action='store_true', help='Reopen saved products without generating/stacking')
@@ -392,6 +438,8 @@ def main(argv=None):
         plots(root, args.show); return
     if args.frames < 20:
         parser.error('Use at least 20 exposures so the lucky subset is defined')
+    if not np.isfinite(args.photon_scale) or args.photon_scale <= 0:
+        parser.error('--photon-scale must be positive and finite')
     cases = list(dict.fromkeys(args.cases))
     if not args.reanalyse:
         root.mkdir(parents=True, exist_ok=False)
@@ -403,14 +451,28 @@ def main(argv=None):
                                '100% is the reconstruction baseline; photon noise and pixel integration limit recovery.',
                                'Four designated reference stars are selected, like manual GUI anchors; true exposure movements are never passed to PastraStack.',
                                'Without subpixel dithers, fine-grid Drizzle error is reported but acceptance uses the native-grid comparison.',
-                               'Rank metric is peak_fraction, not absolute Strehl; Gaussian blur is not a full atmospheric phase screen.',
+                               'Rank metric is peak_fraction, not absolute Strehl. The seeing case uses Gaussian blur.',
+                               'Atmosphere uses finite von Karman-shaped phase screens with prescribed RMS, a global PSF and independent frames; no physical r0, scintillation, wavelength, temporal flow or field-dependent PSFs are modeled.',
+                               'Atmosphere PSFs include diffraction from a circular pupil, finite support and centered exposure trails. The sharp scene is pre-atmosphere; lost detail cannot be undone by stacking alone.',
+                               'Baseline tolerances are retained for the atmospheric stress case; failures and escaped photons are reported, not hidden.',
                                'All saved outputs retain their union canvas; scalar comparison uses a common interior and >=95% coverage.',
                                'Read noise follows a multiplicative detector response, not a photon-QE/thinning simulation.'])
     if args.reanalyse:
         report = json.loads((root/'report.json').read_text())
         args.frames, args.seed, cases = report['frames'], report['seed'], list(report['cases'])
     else:
-        report['generator'] = generate(root, args.frames, args.seed, cases)
+        report['generator'] = generate(root, args.frames, args.seed, cases, args.photon_scale)
+    if 'atmosphere' in cases:
+        report['atmosphere_model'] = {
+            'phase_spectrum': 'finite von Karman-shaped; normalized residual pupil RMS, piston/tilt removed',
+            'phase_rms_radians': [1.5, 4.5], 'good_frame_fraction_requested': .12,
+            'good_phase_rms_radians': [.25, .8], 'reference_phase_rms_radians': 0.,
+            'image_wander_pixels': [-5., 5.], 'rotation_degrees': [-3., 3.],
+            'exposure_trail_length_pixels': [1., 5.], 'good_trail_length_pixels': [0., .5],
+            'pupil_diameter_samples': 48, 'psf_grid_samples': 128, 'psf_sample_native_pixels': .4,
+            'read_noise_sigma_counts': 4.,
+            'reference': 'https://aotools.readthedocs.io/en/latest/turbulence.html',
+            'checks': 'Original baseline tolerances retained as stress diagnostics, not a regression pass requirement.'}
     report['anchor_selection'] = 'Four designated stars; measured centroids, not true transforms, used for alignment'
     report['native_scale_comparison'] = 'Sum whole output pixels into native-size pixels and integrate truth onto the identical grid'
     report['cases'] = reconstruct(root, args.frames, cases, reuse=args.reanalyse)
@@ -433,7 +495,9 @@ def main(argv=None):
     (root/'REPORT.md').write_text('\n'.join(lines)+'\n')
     plots(root, args.show)
     print(f"Saved comparisons and report: {root}\nOverall checks: {'PASS' if report['passed'] else 'FAIL'}", flush=True)
-    if not report['passed']:
+    if 'atmosphere' in cases and not all(m['passed'] for m in report['cases']['atmosphere'].values()):
+        print('The atmospheric stress case exceeds baseline tolerances; results and failures are saved for inspection.')
+    if any(not m['passed'] for case, methods in report['cases'].items() if case != 'atmosphere' for m in methods.values()):
         raise SystemExit(1)
 
 

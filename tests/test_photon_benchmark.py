@@ -41,3 +41,32 @@ def test_exact_fine_truth_has_zero_error_at_both_comparison_scales(tmp_path):
     metrics = benchmark.image_metrics(image, high, 100, tmp_path, 'exact_truth')
     assert metrics['relative_l2'] == 0
     assert metrics['native_grid_relative_l2'] < 1e-14
+
+
+def test_atmospheric_psf_conserves_flux_and_spreads_the_core(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]/'validation'))
+    from atmospheric_photons import atmospheric_psf, sample_displacements
+    ideal = atmospheric_psf(np.random.default_rng(10), 0.)
+    disturbed = atmospheric_psf(np.random.default_rng(10), 4.)
+    for psf in (ideal, disturbed):
+        assert np.isfinite(psf).all() and (psf >= 0).all()
+        np.testing.assert_allclose(psf.sum(), 1., atol=1e-14)
+    assert disturbed.max() < ideal.max()*.2
+    offsets = sample_displacements(np.random.default_rng(11), disturbed, 100000, 4., .7)
+    assert offsets.shape == (100000, 2)
+    np.testing.assert_allclose(offsets.mean(axis=0), 0., atol=.05)
+
+
+def test_atmospheric_generator_accounts_for_every_source_photon(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]/'validation'))
+    from astropy.io import fits
+    result = benchmark.generate(tmp_path, 20, 1234, ['atmosphere'], photon_scale=.35)
+    assert result['exact_partition_conservation']
+    assert 0 <= result['escaped_photons']['atmosphere'] < result['total_photons']*.01
+    with fits.open(tmp_path/'atmosphere/psfs.fits') as hdus:
+        np.testing.assert_allclose(hdus[0].data.sum(axis=(1, 2)), 1., atol=2e-7)
+    with np.load(tmp_path/'known_movements.npz') as movement:
+        assert movement['atmosphere_phase_rms'].max() > 3
+        assert movement['atmosphere_trail_length'].max() > 3
+        assert movement['atmosphere'].shape == (20, 3, 3)
+    assert fits.getdata(tmp_path/'atmosphere/exposures.fits').shape == (20, 128, 128)

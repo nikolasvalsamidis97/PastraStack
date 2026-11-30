@@ -1,7 +1,7 @@
 """Run in VS Code: create 1,000 exposures per scenario, reconstruct, then plot.
 
-This performs five cases with Mean and Drizzle; allow several minutes and about
-5 GB of free disk space. Each run gets a new folder; previous runs are retained.
+This performs the strong-atmosphere case with Mean and Drizzle; allow several
+minutes and about 1 GB of free disk space. Each run gets a new folder; previous runs are retained.
 To view an existing run without computing again, run plot_synthetic_reconstruction.py.
 """
 from datetime import datetime
@@ -15,7 +15,10 @@ sys.path.insert(0, str(REPO/'validation'))
 from photon_reconstruction import main
 
 FRAMES = 1000
+CASES = ['atmosphere']  # Original controls: partition, translation, rotation, calibration, seeing
+PHOTON_SCALE = 0.35  # 35% of the original photon budget; anchors remain naturally bright
 OUTPUT = Path(__file__).resolve().parent/'Synthetic_reconstruction'/datetime.now().strftime('%Y%m%d_%H%M%S')
 
 if __name__ == '__main__':
-    main(['--output', str(OUTPUT), '--frames', str(FRAMES), '--show'])
+    main(['--output', str(OUTPUT), '--frames', str(FRAMES),
+          '--cases', *CASES, '--photon-scale', str(PHOTON_SCALE), '--show'])

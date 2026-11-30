@@ -129,3 +129,20 @@ are saved under each scene. Large generated data remain local.
 [Full numerical report](multiframe-reference-report.json).
 
 ![Double-galaxy Drizzle comparison](multiframe-reference-example.png)
+
+
+### Same-position visual comparison
+
+The **Blink stacks** button opens the currently selected pair in a single fixed
+plot. **Switch single / multi** changes only the pixel data and title; the colour
+normalization, pixel grid, axes position, interpolation and pan/zoom stay fixed.
+This avoids comparing two differently positioned/resized subplot renderings.
+
+A direct check of all 12 pairs found relative L2 differences between single- and
+multi-reference stack pixels of approximately 0.00010–0.00129%. Background
+standard deviations differed by less than 0.00041%, and their 99th-percentile
+brightness by less than 0.00075%, on the common comparison masks. Both original
+panels already used the same power-law stretch and brightness limits. These
+measurements do not support a meaningful contrast increase in the saved arrays.
+They do not identify the cause of a perceived side-by-side difference on a
+particular screen; the blink view provides a controlled visual check.

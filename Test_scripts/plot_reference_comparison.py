@@ -1,4 +1,8 @@
-"""Run in VS Code: inspect the three-scene single/multiple-reference trial."""
+"""Run in VS Code: inspect the three-scene single/multiple-reference trial.
+
+Click Blink stacks to switch between the final stacks in one fixed plot,
+with identical contrast, pixel rendering and preserved pan/zoom.
+"""
 from pathlib import Path
 import json
 import sys

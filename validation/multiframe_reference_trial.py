@@ -242,6 +242,41 @@ def plots(root,show=False):
         for label,x,delta in [('Previous',.35,-1),('Next',.53,1)]:
             ax=figure.add_axes([x,.03,.12,.04]);ax._navigation=True
             button=Button(ax,label);button.on_clicked(lambda event,d=delta:change(d));controls.append(button)
+        def blink_stacks(event):
+            name,method,group=views[index[0]]
+            folder=root/name
+            with fits.open(folder/(method+'_'+group+'.fits'),memmap=False) as hdus:
+                header=hdus[0].header
+                scale=header['OUTSCALE']
+                data=[hdus[0].data.copy()/scale**2,hdus['MULTI'].data.copy()/scale**2]
+            origin=(header['ORIGINX'],header['ORIGINY'])
+            extent=(origin[0]-scale/2,origin[0]+(data[0].shape[1]-.5)*scale,
+                    origin[1]-scale/2,origin[1]+(data[0].shape[0]-.5)*scale)
+            peak=float(fits.getdata(folder/'truth.fits').max())
+            popup,ax=plt.subplots(figsize=(8,8))
+            popup.subplots_adjust(bottom=.16,top=.88)
+            popup.suptitle(f"{name.replace('_',' ').title()} | {method} | {group} | identical display settings")
+            artist=ax.imshow(data[0],origin='lower',extent=extent,cmap='gray',
+                             norm=PowerNorm(.35,vmin=0,vmax=peak),interpolation='nearest')
+            ax.set_xlim(8,119);ax.set_ylim(8,119)
+            title=ax.set_title('Single-reference stack')
+            button_ax=popup.add_axes([.31,.045,.38,.055])
+            toggle=Button(button_ax,'Switch single / multi')
+            selected=[0]
+            def switch(event):
+                selected[0]=1-selected[0]
+                artist.set_data(data[selected[0]])
+                title.set_text(('Single-reference stack','Multi-reference stack')[selected[0]])
+                popup.canvas.draw_idle()
+            toggle.on_clicked(switch)
+            popup._blink_button=toggle
+            popup._blink_artist=artist
+            popup.canvas.draw_idle()
+            plt.show(block=False)
+        blink_ax=figure.add_axes([.72,.03,.18,.04]);blink_ax._navigation=True
+        blink_button=Button(blink_ax,'Blink stacks')
+        blink_button.on_clicked(blink_stacks)
+        figure._blink_button=blink_button
         figure._reference_controls=controls;draw(0);plt.show()
     else:plt.close(figure)
 

@@ -1,0 +1,55 @@
+# Validation evidence for 0.1.1
+
+These results distinguish numerical verification, real-data integration and
+independent observational validation. The last of those is still outstanding.
+
+## Numerical checks
+
+Run `python -m pastrastack.validation new_report_folder`.
+[Recorded results](numerical-0.1.1.json) use fixed random seeds:
+
+- Translation/rotation recovery: maximum error 0.00191 input pixels.
+- Aperture-flux error: 0.0093% for Mean and 0.0109% for Drizzle.
+- Strehl estimator: 18 independently generated pupil-FFT observations, with
+  obstruction ratios 0, 0.3, 0.5; defocus amplitudes 0, 0.4, 0.8 radians; and
+  pixel widths of 0.25 and 0.5 lambda/D. Maximum absolute error against the
+  detector-sampled, finite-aperture reference is 0.00574 (limit 0.02).
+- Weighted sigma rejection matches an independent Astropy sigma-clip calculation.
+
+The FFT benchmark separately records optical Strehl and finite-aperture Strehl.
+They are different quantities. The benchmark has centred noiseless sources and
+monochromatic light; it does not establish noise, pixel-phase or real-instrument
+accuracy. Existing tests also check annular PSF integrals by independent quadrature.
+
+## Real observation
+
+[Integration results](alopeke-0.1.1.json) use 100 evenly spaced exposures from
+Gemini Alopeke `N20211025A0001r.fits` (V4641 Sgr, 2021-10-25) and the matching
+labelled bias cube `N20211025A0082r.fits`. No matching flat is available.
+Both Mean and Drizzle (0.8, 0.5) accept 100/100 sampled frames, apply bias
+calibration, save 5/30/100% groups and reopen the result to generate 43%.
+The raw science SHA-256 and exact frame indices are recorded in the JSON.
+Data provenance: [Gemini science metadata](https://archive.gemini.edu/jsonsummary/canonical/filename=N20211025A0001r.fits)
+and [bias metadata](https://archive.gemini.edu/jsonsummary/canonical/filename=N20211025A0082r.fits).
+No raw observations are included in this repository.
+
+Reproduce using locally downloaded data:
+
+```sh
+python validation/real_observation.py science.fits calibration_folder new_output_folder
+```
+
+This observation lacks a complete instrument PSF profile. It correctly uses
+`peak_fraction`; these results are **not a measured Strehl validation**.
+
+## Needed for independent observational validation
+
+Supply the same raw science and calibration frames, a trusted external reduction
+(e.g. AstraLux), selected exposure indices, reference star, combination settings,
+pixel scale/orientation and background/flux conventions. Comparison should report
+alignment residuals, PSF shape, aperture flux and uncertainty on matching pixels.
+
+Absolute on-sky Strehl validation additionally needs a calibrated instrument
+profile (pupil geometry, sampling and spectral response) and an independent Strehl
+measurement with its aperture, pixel-phase treatment and uncertainty. A synthetic
+FFT pass or an attractive stack cannot substitute for that evidence.

@@ -18,6 +18,56 @@ from .psf import _annular_psf
 from .core import ideal_peak_fraction
 
 
+def validate_strehl(output_dir):
+    """Compare the full estimator to independent aberrated pupil FFTs.
+
+    This tests detector-sampled, finite-aperture estimates. It separately reports
+    the optical peak ratio, which need not equal that finite-aperture quantity.
+    No on-sky calibration is implied.
+    """
+    n, radius, size, aperture = 2048, 64, 45, 20
+    yy, xx = np.indices((n, n))
+    rho2 = ((xx-n//2)**2+(yy-n//2)**2)/radius**2
+    rows = []
+    for obstruction in (0., .3, .5):
+        pupil = (rho2 <= 1) & (rho2 >= obstruction**2)
+        intensity = []
+        for defocus in (0., .4, .8):
+            field = pupil*np.exp(1j*defocus*(2*rho2-1))
+            psf = np.abs(np.fft.fftshift(np.fft.fft2(field)))**2
+            psf /= psf.sum()
+            intensity.append(psf)
+        optical = [float(im[n//2, n//2]/intensity[0][n//2, n//2]) for im in intensity]
+        for factor in (4, 8):
+            sampled = []
+            start = n//2-(size//2)*factor-factor//2
+            for im in intensity:
+                centred = shift(im, (-.5, -.5), order=1, mode='constant')
+                sampled.append(centred[start:start+size*factor, start:start+size*factor]
+                               .reshape(size, factor, size, factor).sum((1, 3)))
+            y, x = np.indices((size, size))
+            mask = (x-size//2)**2+(y-size//2)**2 <= aperture**2
+            peak_fractions = [float(im.max()/im[mask].sum()) for im in sampled]
+            expected = np.asarray(peak_fractions)/peak_fractions[0]
+            profile = dict(diameter_m=1., obscuration=obstruction, wavelength_nm=600.,
+                           pixel_scale_arcsec=factor*2*radius/n*600e-9*206264.806247)
+            cube = np.stack([np.pad(im, 18) for im in sampled])*1e6+100
+            with stack(cube, output_dir=Path(output_dir)/f'fft_{obstruction}_{factor}',
+                       instrument=profile, config=AlignmentConfig(model='core'), reference_index=0, verbose=False,
+                       processing=ProcessingConfig(bad_pixels=False)) as result:
+                measured = np.asarray(result.diagnostics['quality'], dtype=float)
+                error = float(np.max(np.abs(measured-expected)))
+                rows.append(dict(obscuration=obstruction, pixel_width_lambda_over_d=factor*2*radius/n,
+                                 defocus_radians=[0., .4, .8], optical_strehl=optical,
+                                 expected_finite_aperture_strehl=expected.tolist(),
+                                 measured_strehl=measured.tolist(), max_absolute_error=error,
+                                 passed=bool(len(result.ranked_indices)==3 and
+                                             result.quality_method=='strehl_estimate' and error < .02)))
+    return {'cases': rows, 'absolute_error_limit': .02,
+            'passed': all(row['passed'] for row in rows),
+            'scope': 'Independent noiseless pupil FFTs; no on-sky Strehl calibration'}
+
+
 def validate(output_dir):
     output=Path(output_dir);output.mkdir(parents=True,exist_ok=True)
     rng=np.random.default_rng(843)
@@ -61,6 +111,8 @@ def validate(output_dir):
                         'max_alignment_error_input_pixels':float(max(errors)),
                         'max_aperture_flux_relative_error':float(max(flux_errors)),
                         'passed':bool(len(result.ranked_indices)==16 and max(errors)<.1 and max(flux_errors)<.02)}
+    with tempfile.TemporaryDirectory() as folder:
+        report['checks']['strehl_aberrated_fft'] = validate_strehl(folder)
     # Independent pupil-FFT image versus the package's annular Bessel model.
     n=2048;radius=64;gy,gx=np.indices((n,n));pupil=(gx-n//2)**2+(gy-n//2)**2<=radius**2
     intensity=np.abs(np.fft.fftshift(np.fft.fft2(pupil)))**2
@@ -84,7 +136,7 @@ def validate(output_dir):
     report['checks']['astropy_clipping_reference']={'max_absolute_difference':error,'passed':error<1e-10}
     report['passed']=all(check['passed'] for check in report['checks'].values())
     report['limitations']=['No external AstraLux reduction of the same raw data was available.',
-                          'FFT comparison tests an unobscured monochromatic pupil, not calibrated absolute on-sky Strehl.',
+                          'FFT comparisons test monochromatic clear/obscured pupils and defocus, not calibrated absolute on-sky Strehl.',
                           'No photometric calibration, distortion solution or uncertainty propagation is certified.']
     (output/'validation.json').write_text(json.dumps(report,indent=2)+'\n')
     return report

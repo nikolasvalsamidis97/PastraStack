@@ -3,7 +3,8 @@
 The portable ZIP includes Python, Tk, NumPy, SciPy, Astropy, Matplotlib and Drizzle.
 Users extract the entire folder and launch `PastraStack.exe`. Target: Windows
 10/11 x64 (Intel/AMD); no system Python or administrator install is required.
-The preview has no Authenticode signature. Windows ARM and 32-bit are not built.
+The preview has no Authenticode signature. See [publisher signing](../SIGNING.md)
+for the SignTool helper and credential prerequisites. Windows ARM and 32-bit are not built.
 
 ## Build locally
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pastrastack"
-version = "0.1.1.dev0"
+version = "0.1.1"
 description = "Alignment and ranked lucky-image stacking for astronomical FITS exposure cubes"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,6 +24,11 @@ dependencies = ["numpy>=1.24", "scipy>=1.10", "astropy>=5.3"]
 plot = ["matplotlib>=3.7"]
 drizzle = ["drizzle>=2.2,<4"]
 test = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/nikolasvalsamidis97/PastraStack"
+Documentation = "https://github.com/nikolasvalsamidis97/PastraStack#readme"
+Issues = "https://github.com/nikolasvalsamidis97/PastraStack/issues"
 
 [project.scripts]
 pastrastack-gui = "pastrastack.gui:main"

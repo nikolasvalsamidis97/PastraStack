@@ -11,7 +11,7 @@ The older ZIP is an alternative; the source-code archives are for developers.
 
 This is a development preview with an ad-hoc signature, not Apple notarization.
 macOS may block the download; see the [installation notes](https://github.com/nikolasvalsamidis97/PastraStack/blob/main/INSTALL.md#macos-security-checks).
-Downloads currently require access to this private repository.
+The repository and downloads are public.
 
 <details>
 <summary>Release notes and verification</summary>

@@ -44,7 +44,8 @@ the current Python interpreter. Only TkAgg/Agg plotting backends are bundled.
 This build targets arm64 on macOS 14+, has a local ad-hoc signature, and is not notarized.
 It is tested on the development Mac; Intel Macs need a separate compatible build.
 Public distribution should use a Developer ID signature and Apple notarization.
-No signing credentials are included in the repository.
+No signing credentials are included in the repository. See [publisher signing](../SIGNING.md)
+for the Developer ID build option and notarization helper.
 
 Dependency metadata and the project license are included inside the bundle.
 Folder history is stored separately in the user's Application Support directory;

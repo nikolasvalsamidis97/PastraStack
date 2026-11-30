@@ -23,6 +23,13 @@ jobs:
           architecture: x64
       - name: Build portable app
         run: python packaging/windows/build_windows.py
+      - name: Check signing helper syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path packaging/windows/sign_windows.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { throw ($errors | Out-String) }
       - name: Test source on Windows
         run: |
           .venv-app/Scripts/python -m pip install pytest

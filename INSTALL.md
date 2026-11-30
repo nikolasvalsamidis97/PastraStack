@@ -2,8 +2,8 @@
 
 ## Windows
 
-1. Open the [Windows desktop release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-windows-0.1.1-preview.1).
-2. Download `PastraStack-0.1.1-preview.1-Windows-x64.zip` from **Assets**.
+1. Open the [Windows desktop release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/v0.1.1).
+2. Download `PastraStack-0.1.1-Windows-x64.zip` from **Assets**.
 3. Right-click the ZIP and select **Extract All**.
 4. Open the extracted `PastraStack` folder and double-click **PastraStack.exe**.
 
@@ -29,16 +29,15 @@ No Python installation, VS Code, pip, or Git checkout is required.
 
 ## Download and install on macOS
 
-1. **[Download PastraStack for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/desktop-0.1.1-preview.2/PastraStack-0.1.1-preview.2-macOS-arm64.dmg)**.
+1. **[Download PastraStack for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.1/PastraStack-0.1.1-macOS-arm64.dmg)**.
 2. Double-click the DMG to open it.
 3. Drag **PastraStack.app** onto the **Applications** shortcut inside the disk image.
 4. Eject the PastraStack disk image and open **PastraStack** from Applications.
 
-**Only the DMG is needed.** The older app ZIP is an alternative download;
-source-code archives and checksum files are for developers or optional verification.
+**Only the DMG is needed.** Source-code archives and checksum files are for
+developers or optional verification.
 
-While this repository is private, you must sign in to GitHub with an account that
-has access. Ask the repository owner for access if the release link returns 404.
+The repository and downloads are public; no GitHub account is required.
 
 ## macOS security checks
 
@@ -60,5 +59,5 @@ repository does not update an installed app automatically.
 
 `SHA256SUMS.txt` accompanies the release for optional download-integrity checking.
 Source code and [build instructions](packaging/macos/README.md) are available in
-the same repository. The Python package on PyPI is a separate distribution; this
-desktop preview does not publish a new PyPI package.
+the same repository. The Python package on PyPI is a separate distribution; version
+0.1.1 is also available as the Python package.

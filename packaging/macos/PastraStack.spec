@@ -1,8 +1,12 @@
 # Run from the repository using python -m PyInstaller packaging/macos/PastraStack.spec.
 from pathlib import Path
+import os
+import tomllib
 from PyInstaller.utils.hooks import copy_metadata, collect_data_files
 
 root = Path(SPECPATH).parents[1]
+version = tomllib.loads((root/'pyproject.toml').read_text())['project']['version']
+signing_identity = os.environ.get('PASTRASTACK_SIGNING_IDENTITY')
 datas = [(str(root / 'LICENSE'), 'licenses/pastrastack')]
 for package in ('pastrastack', 'numpy', 'scipy', 'astropy', 'matplotlib', 'drizzle', 'pillow'):
     datas += copy_metadata(package)
@@ -22,15 +26,16 @@ exe = EXE(
     pyz, a.scripts, [], exclude_binaries=True,
     name='PastraStack', debug=False, strip=False, upx=False,
     console=False, argv_emulation=False, target_arch='arm64',
-    codesign_identity=None, entitlements_file=None,
+    codesign_identity=signing_identity, entitlements_file=None,
 )
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='PastraStack')
 app = BUNDLE(
     coll, name='PastraStack.app',
-    bundle_identifier='org.pastrastack.desktop', version='0.1.1b2',
+    bundle_identifier='org.pastrastack.desktop', version=version,
     info_plist={
         'CFBundleDisplayName': 'PastraStack',
-        'CFBundleShortVersionString': '0.1.1',
+        'CFBundleShortVersionString': version,
+        'CFBundleVersion': version,
         'LSMinimumSystemVersion': '14.0',
         'NSHighResolutionCapable': True,
         'NSHumanReadableCopyright': 'PastraStack contributors. BSD 3-Clause License.',

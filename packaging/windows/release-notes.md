@@ -16,7 +16,7 @@ reopening results without the input FITS, and native window startup/shutdown.
 Interactive behavior on every Windows version has not been manually tested.
 
 This is an unsigned development preview; Windows may show an unknown-publisher
-warning. While this repository is private, downloads require repository access.
+warning. The repository and downloads are public.
 See **INSTALL.md** for installation details and **SHA256SUMS.txt** for checksums.
 
 The [Apple Silicon macOS preview](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-0.1.1-preview.2)

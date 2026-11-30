@@ -9,25 +9,15 @@ The lower-level `align()` API remains available.
 
 ## Download the desktop app
 
-**Windows:** get the [Windows desktop preview](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-windows-0.1.1-preview.1).
-Download `PastraStack-0.1.1-preview.1-Windows-x64.zip`, right-click **Extract All**,
-then open `PastraStack.exe` inside the extracted folder. Keep the entire folder
-together, including `_internal` and `PastraStackWorker.exe`. No Python is needed.
-This is an unsigned preview for Windows 10/11 on Intel/AMD 64-bit PCs.
-See [Windows build and test details](packaging/windows/README.md).
+- **[Download for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.1/PastraStack-0.1.1-macOS-arm64.dmg)** — Apple Silicon, macOS 14+. Open it, drag PastraStack to Applications, then eject it.
+- **[Download for Windows (.zip)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.1/PastraStack-0.1.1-Windows-x64.zip)** — Windows 10/11 x64. Extract All and open `PastraStack.exe`; keep the whole extracted folder together.
 
-**macOS:** **[Download PastraStack for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/desktop-0.1.1-preview.2/PastraStack-0.1.1-preview.2-macOS-arm64.dmg)**.
-Open the DMG, drag `PastraStack.app` onto the **Applications** shortcut, then eject
-the disk image and open PastraStack from Applications. This single download
-includes Python and all required libraries; VS Code and pip are unnecessary.
+Python and the scientific libraries are included. The repository and downloads
+are public. These are research previews: the Mac app is ad-hoc signed without
+Apple notarization, and the Windows app is unsigned. Read [installation notes](INSTALL.md).
+See the [release checklist](RELEASE_STATUS.md) for remaining signing and scientific-validation work.
 
-This build requires an **Apple Silicon Mac (M-series), macOS 14 or later**.
-It is a development preview with a local ad-hoc signature, not an Apple-notarized
-release; macOS may block opening the download. Read the
-[installation notes](INSTALL.md) before installing. While the repository is
-private, downloads require a GitHub account with repository access.
-
-## Desktop prototype
+## Desktop interface
 
 A standalone Apple Silicon macOS build is available locally as
 `~/Applications/PastraStack.app`. Double-click it in Finder; Python and the
@@ -104,8 +94,9 @@ Python pipeline and output format are unchanged.
 
 The prototype requires Tkinter (normally bundled with Python) and the `plot`
 extra, plus the `drizzle` extra when using Drizzle. It can also be launched with
-`python -m pastrastack.gui`, or `pastrastack-gui` after reinstalling this development
-version. This is a Python desktop prototype, not a standalone app bundle.
+`python -m pastrastack.gui`, or `pastrastack-gui` after installing the Python
+package with its `plot` and `drizzle` extras. The standalone downloads above
+include these dependencies.
 
 ## Simple workflow and progress
 
@@ -135,8 +126,9 @@ appear. Progress reporting and the output pixel safety limit are internal;
 or use `help(stack)` for descriptions of all
 parameters. No separate alignment call is needed.
 
-Method tuples, progress messages and expanded parameter documentation are local
-development changes (0.1.1.dev0); the published PyPI version is still 0.1.0.
+Version 0.1.1 includes method tuples, progress reporting, automatic calibration,
+PSF estimation and the desktop interface. Upgrade with
+`python -m pip install --upgrade "pastrastack[plot,drizzle]"`.
 
 To reopen an existing run without repeating alignment or Drizzle:
 
@@ -529,7 +521,10 @@ independent pupil FFT, and a weighted-rejection comparison against
 The command exits unsuccessfully if its numerical acceptance limits fail.
 The test suite additionally covers dark/bias bookkeeping, calibration order,
 input grouping, Bayer conversion, persistent defects, weights and saved groups.
-These are controlled numerical checks. No matching external AstraLux reference
+The report also tests the full Strehl estimator against independent clear and
+obscured pupil FFTs with known defocus at two detector samplings. Published
+[validation results](validation/README.md) include a real bias-calibrated Alopeke
+integration check. These are controlled numerical and integration checks. No matching external AstraLux reference
 reduction has yet been available; absolute on-sky Strehl, instrument-specific
 astrometry and calibrated photometry are not certified by this report.
 

@@ -227,3 +227,7 @@ measure of success.
 Local results: `Test_scripts/Synthetic_reconstruction/20261130_atmosphere_moderate_1000`.
 
 ![Moderate atmospheric reconstruction](atmosphere-moderate-example.png)
+
+For attribution of the remaining errors, see the [pipeline error audit](PIPELINE_ERROR_AUDIT.md).
+It holds the frames and output grids fixed and substitutes the known movements,
+with independent interpolation and Drizzle geometry checks.

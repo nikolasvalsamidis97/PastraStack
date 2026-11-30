@@ -78,3 +78,8 @@ is now the VS Code launcher default: a narrower quality range, with all 1,000
 frames accepted in both methods under unchanged alignment rules. The
 [recorded report](atmosphere-moderate-1000-report.json) checks the requested
 90% usability target separately from the original strict image-error tolerances.
+
+The [pipeline error audit](PIPELINE_ERROR_AUDIT.md) replays the exact moderate-run
+photons and separates atmosphere, sampling, read noise, alignment and cached
+combination. It identifies a small single-reference centroid bias and sampling
+redistribution, with no significant normalization/combination defect in this run.

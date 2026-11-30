@@ -528,6 +528,11 @@ integration check. These are controlled numerical and integration checks. No mat
 reduction has yet been available; absolute on-sky Strehl, instrument-specific
 astrometry and calibrated photometry are not certified by this report.
 
+A [complex-scene photon benchmark](validation/PHOTON_RECONSTRUCTION.md) also
+scatters a known image into 1,000 exposures per case, reconstructs it with Mean
+and Drizzle, and records image, alignment and flux errors. Run
+`Test_scripts/plot_synthetic_reconstruction.py` in VS Code to view a saved run.
+
 ### Sharpness versus Strehl
 
 `stack()` now attempts to generate a detector-integrated theoretical PSF from

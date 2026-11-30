@@ -17,3 +17,6 @@ Test_scripts/output/
 *.fit
 *.fts
 *.fits.gz
+
+# Generated photon-reconstruction experiments
+Test_scripts/Synthetic_reconstruction/

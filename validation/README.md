@@ -60,3 +60,10 @@ request (2026-11-30). Its distribution was not obtained.
 refer users to staff rather than providing public execution instructions. The
 prerequisite for any future comparison is the actual pipeline package or approved
 access to a machine where it is installed. Installing IDL alone would not provide the pipeline.
+
+## Complex-scene photon reconstruction
+
+A separate [1,000-exposure photon reconstruction experiment](PHOTON_RECONSTRUCTION.md)
+tests complex patterns, designated anchors, known motion, detector effects and
+lucky selection with variable blur. It includes VS Code plotting scripts, exact
+photon conservation and quantitative reconstruction errors.

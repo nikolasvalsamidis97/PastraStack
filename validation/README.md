@@ -100,3 +100,26 @@ The [adaptive centroid-window trial](ADAPTIVE_CENTROID_TRIAL.md) sweeps radii an
 tunes core-FWHM-based rules on separate exposures. It records a small additional
 motion-accuracy gain, mixed final-stack errors and Gaussian width-measurement
 overhead. It produces numerical results only and leaves production unchanged.
+
+## Signed radius-8 implementation
+
+Following the experiments, the signed radius-8 centroid was adopted for production
+star detection/rigid alignment. The historical reports above describe the code
+at the time of each experiment. To reproduce their pre-change comparisons, use
+commit `c70db43`; running their old baseline-versus-prototype scripts against the
+new detector would apply centroid refinement twice and is not the same experiment.
+
+`signed_centroid_implementation_check.py` compares the production implementation
+with a frozen pre-change detector followed by the original signed-8 refinement.
+It checks every catalogue in the three 1,000-frame simulations and complete Mean
+and Drizzle pipelines. `legacy_centroid_detection.py` is validation-only and is
+not imported by the installed package. The single-star template matcher remains
+a separate alignment method.
+
+[Implementation-check results](signed-centroid-implementation-report.json): all
+3,000 catalogues are bit-for-bit identical to the prototype. All six full-pipeline
+comparisons retain identical acceptance, ranking, transforms, all/lucky pixels,
+origin and all-stack weights; each accepts 1,000/1,000 frames. The full test suite
+passes with 277 tests, including new signed-sample, edge, nonfinite-pixel and
+frozen-prototype regressions. Production processing time in these warm-cache
+checks is comparable to the prototype; this change is not a speed optimization.

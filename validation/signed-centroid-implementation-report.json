@@ -1,0 +1,104 @@
+{
+  "scenes": {
+    "original": {
+      "catalogues_bitwise_equal_all_1000": true,
+      "pipelines": {
+        "mean": {
+          "equivalence": {
+            "ranked": true,
+            "accepted": true,
+            "matrices": true,
+            "all": true,
+            "lucky": true,
+            "origin": true,
+            "weight": true
+          },
+          "prototype_seconds": 7.814361333847046,
+          "production_seconds": 7.636064833030105,
+          "accepted": 1000
+        },
+        "drizzle": {
+          "equivalence": {
+            "ranked": true,
+            "accepted": true,
+            "matrices": true,
+            "all": true,
+            "lucky": true,
+            "origin": true,
+            "weight": true
+          },
+          "prototype_seconds": 9.533923832699656,
+          "production_seconds": 9.377681333106011,
+          "accepted": 1000
+        }
+      }
+    },
+    "double_galaxy": {
+      "catalogues_bitwise_equal_all_1000": true,
+      "pipelines": {
+        "mean": {
+          "equivalence": {
+            "ranked": true,
+            "accepted": true,
+            "matrices": true,
+            "all": true,
+            "lucky": true,
+            "origin": true,
+            "weight": true
+          },
+          "prototype_seconds": 6.93731520883739,
+          "production_seconds": 6.897722375113517,
+          "accepted": 1000
+        },
+        "drizzle": {
+          "equivalence": {
+            "ranked": true,
+            "accepted": true,
+            "matrices": true,
+            "all": true,
+            "lucky": true,
+            "origin": true,
+            "weight": true
+          },
+          "prototype_seconds": 8.66637554205954,
+          "production_seconds": 8.523574041202664,
+          "accepted": 1000
+        }
+      }
+    },
+    "ring_filament": {
+      "catalogues_bitwise_equal_all_1000": true,
+      "pipelines": {
+        "mean": {
+          "equivalence": {
+            "ranked": true,
+            "accepted": true,
+            "matrices": true,
+            "all": true,
+            "lucky": true,
+            "origin": true,
+            "weight": true
+          },
+          "prototype_seconds": 7.596196541097015,
+          "production_seconds": 7.589541541878134,
+          "accepted": 1000
+        },
+        "drizzle": {
+          "equivalence": {
+            "ranked": true,
+            "accepted": true,
+            "matrices": true,
+            "all": true,
+            "lucky": true,
+            "origin": true,
+            "weight": true
+          },
+          "prototype_seconds": 9.367387124802917,
+          "production_seconds": 9.421439874917269,
+          "accepted": 1000
+        }
+      }
+    }
+  },
+  "comparison": "Frozen c70db43 detector with signed-8 prototype versus production; three 1000-frame cubes."
+}

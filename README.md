@@ -730,6 +730,16 @@ do not independently constrain field rotation. Detection smoothing, separation,
 threshold, and optional saturation cutoff are configurable via `DetectionConfig`.
 Defaults are starting values in pixels, not a universal instrument calibration.
 
+Star positions now use the validated **signed radius-8 centroid**: a fixed
+17×17-pixel window that retains negative background-subtracted samples. Initial
+source selection and brightness measurements use a separate radius-5 window.
+`DetectionConfig.centroid_radius` defaults to 8 and controls the final position
+window; existing explicit values override that default. Edge-clipped windows,
+nonpositive signal and centroid shifts exceeding two pixels are rejected.
+This improves the stellar positions used by rigid multi-anchor registration.
+The separate single-star `model="core"` still uses its local template matcher;
+the radius-8 centroid is not a replacement for that algorithm.
+
 For the lower-level `align()` API, request translation explicitly when only
 one usable source exists:
 

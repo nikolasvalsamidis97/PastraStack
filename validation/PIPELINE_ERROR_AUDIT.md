@@ -79,10 +79,11 @@ For the 50-frame lucky selections, the corresponding differences are **0.63% /
 1.19%**. The correction is not applied to the user's actual results and requires
 knowledge of the synthetic truth that real observations would not provide.
 
-The leading alignment improvement opportunity is a reference catalogue estimated
-from multiple good exposures. That would reduce dependence on centroid errors in
-one noisy, aberrated reference. Finite centroid windows and PSF asymmetry can
-still cause systematic errors; a consensus reference would need its own tests.
+This audit suggested testing a reference catalogue estimated from multiple good
+exposures. The [subsequent three-scene trial](MULTIFRAME_REFERENCE_TRIAL.md) found
+no meaningful stacking improvement from a 32-frame coadded reference. Most of
+the common bias changes the coordinate system rather than stack sharpness; the
+individual exposure centroid errors remain. Production alignment was retained.
 
 ### Flux and resampling
 

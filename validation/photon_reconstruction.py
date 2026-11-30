@@ -82,12 +82,19 @@ def bin_photons(xy):
     return values, int((~valid).sum())
 
 
-def generate(root, frames, seed, cases, photon_scale=1., atmosphere_profile='moderate'):
+def generate(root, frames, seed, cases, photon_scale=1., atmosphere_profile='moderate',
+             density=None, anchor_positions=None):
+    density = scene_density() if density is None else np.asarray(density, dtype=float)
+    if density.shape != (SIZE*OVERSAMPLE, SIZE*OVERSAMPLE) or not np.isfinite(density).all() or (density < 0).any():
+        raise ValueError('Synthetic density must be finite, nonnegative and match the high-resolution truth grid')
+    anchor_positions = ANCHORS if anchor_positions is None else np.asarray(anchor_positions, dtype=float)
+    if anchor_positions.ndim != 2 or anchor_positions.shape[1] != 2 or not len(anchor_positions) or not np.isfinite(anchor_positions).all():
+        raise ValueError('Synthetic anchors must be finite (x, y) positions')
     streams = np.random.SeedSequence(seed).spawn(8)
     alloc_rng, position_rng, motion_rng, seeing_rng = [np.random.default_rng(s) for s in streams[:4]]
     noise_rngs = {name: np.random.default_rng(streams[4+i]) for i, name in enumerate(('calibration', 'seeing'))}
     blur_rng = np.random.default_rng(streams[6])
-    high_counts = np.rint(scene_density()*photon_scale*frames/OVERSAMPLE**2).astype(np.int64)
+    high_counts = np.rint(density*photon_scale*frames/OVERSAMPLE**2).astype(np.int64)
     native_counts = high_counts.reshape(SIZE, OVERSAMPLE, SIZE, OVERSAMPLE).sum((1, 3))
     header = fits.Header({'NEXPOSE': frames, 'OVERSAMP': OVERSAMPLE, 'BUNIT': 'photon', 'SEED': seed})
     fits.HDUList([fits.PrimaryHDU(native_counts, header), fits.ImageHDU(high_counts, name='HIRES')]).writeto(root/'truth.fits')
@@ -122,8 +129,8 @@ def generate(root, frames, seed, cases, photon_scale=1., atmosphere_profile='mod
     nonzero = np.flatnonzero(high_counts.ravel())
     remaining = high_counts.ravel()[nonzero].copy()
     reconstructed_partition = np.zeros((SIZE, SIZE), np.int64)
-    min_anchor_photons = np.full(len(ANCHORS), np.iinfo(np.int64).max)
-    anchor_masks = [(x-cx)**2+(y-cy)**2 <= 2.5**2 for cx, cy in ANCHORS]
+    min_anchor_photons = np.full(len(anchor_positions), np.iinfo(np.int64).max)
+    anchor_masks = [(x-cx)**2+(y-cy)**2 <= 2.5**2 for cx, cy in anchor_positions]
     escaped = {case: 0 for case in cases}
     with tempfile.TemporaryDirectory(prefix='photon-cubes-') as temporary:
         cubes = {}
@@ -183,7 +190,8 @@ def generate(root, frames, seed, cases, photon_scale=1., atmosphere_profile='mod
                      fits.Header({'PIXSCALE': PSF_SCALE, 'BUNIT': 'fraction', 'MODEL': 'finite von Karman-shaped phase'}))
     np.savez_compressed(root/'known_movements.npz', **matrices, seeing_sigma=seeing, **extra)
     fits.writeto(root/'partition_sum.fits', reconstructed_partition)
-    return dict(total_photons=int(native_counts.sum()), photon_scale=photon_scale, atmosphere_profile=atmosphere_profile, exact_partition_conservation=True,
+    return dict(total_photons=int(native_counts.sum()), photon_scale=photon_scale, atmosphere_profile=atmosphere_profile,
+                anchor_positions=anchor_positions.tolist(), exact_partition_conservation=True,
                 minimum_anchor_core_photons_per_exposure=min_anchor_photons.tolist(),
                 escaped_photons=escaped, read_noise_sigma_counts={case: atmospheric_noise if case == 'atmosphere' else 2. for case in cases},
                 calibration='Exact supplied bias and normalized multiplicative response; known defect mask')

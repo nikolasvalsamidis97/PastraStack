@@ -20,3 +20,5 @@ Test_scripts/output/
 
 # Generated photon-reconstruction experiments
 Test_scripts/Synthetic_reconstruction/
+
+Test_scripts/Reference_comparison/

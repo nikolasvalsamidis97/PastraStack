@@ -1,0 +1,704 @@
+{
+  "criteria": {
+    "min_alignment_rms_improvement_fraction": 0.01,
+    "require_positive_paired_95ci": true,
+    "maximum_stack_error_regression_fraction": 0.01,
+    "minimum_accepted_fraction": 0.9,
+    "require_no_extra_rejections": true,
+    "reference_frames": 32
+  },
+  "scenes": {
+    "original": {
+      "scene": "original",
+      "seed": 20261130,
+      "frames": 1000,
+      "anchors": [
+        [
+          26.2,
+          26.7
+        ],
+        [
+          99.3,
+          24.6
+        ],
+        [
+          29.1,
+          99.5
+        ],
+        [
+          100.2,
+          100.8
+        ]
+      ],
+      "config": {
+        "model": "rigid",
+        "detection": {
+          "smoothing_sigma": 1.0,
+          "threshold_sigma": 5.0,
+          "min_separation": 10,
+          "centroid_radius": 5,
+          "max_stars": 6,
+          "saturation": null
+        },
+        "min_matches": 3,
+        "match_tolerance": 2.0,
+        "max_rms": 1.0,
+        "max_rotation_deg": 6,
+        "min_correlation": 0.2,
+        "core": {
+          "search_radius": 8.0,
+          "aperture_radius": 8,
+          "template_sigma": 1.0,
+          "min_snr": 5.0,
+          "min_peak_ratio": 1.05,
+          "saturation": null,
+          "reference_xy": [
+            26.2,
+            26.7
+          ]
+        },
+        "reference_anchors": [
+          [
+            26.2,
+            26.7
+          ],
+          [
+            99.3,
+            24.6
+          ],
+          [
+            29.1,
+            99.5
+          ],
+          [
+            100.2,
+            100.8
+          ]
+        ]
+      },
+      "baseline_accepted": 1000,
+      "candidate_accepted": 1000,
+      "candidate_rejections": {},
+      "common_count": 1000,
+      "template_frame_indices": [
+        787,
+        1,
+        380,
+        598,
+        575,
+        972,
+        944,
+        713,
+        129,
+        454,
+        967,
+        749,
+        844,
+        267,
+        403,
+        868,
+        348,
+        214,
+        353,
+        664,
+        273,
+        913,
+        683,
+        585,
+        569,
+        527,
+        796,
+        188,
+        506,
+        300,
+        294,
+        618
+      ],
+      "heldout_count": 967,
+      "heldout_alignment_rms": {
+        "single": 0.13869005194233414,
+        "multi": 0.13868390987246512
+      },
+      "paired_improvement_95ci": [
+        2.277110254935988e-05,
+        6.699654933612075e-05
+      ],
+      "heldout_alignment_p95": {
+        "single": 0.2642114223014089,
+        "multi": 0.2642023406319207
+      },
+      "coordinate_corrections": {
+        "single": [
+          [
+            0.9999997471893987,
+            -0.0007110704168747987,
+            -0.07625776099208537
+          ],
+          [
+            0.0007110704168750155,
+            0.9999997471893991,
+            -0.017706964307670603
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "multi": [
+          [
+            0.9999997885221935,
+            -0.0006503503427633317,
+            -0.055801243384593135
+          ],
+          [
+            0.0006503503427633524,
+            0.9999997885221935,
+            -0.049113956245783186
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      },
+      "alignment_relative_improvement": 4.428630448249926e-05,
+      "stacks": {
+        "mean_all": {
+          "single": 0.003748711259599893,
+          "multi": 0.0037491611143646987,
+          "relative_improvement": -0.0001200025111707248,
+          "selection_count": 1000
+        },
+        "mean_lucky": {
+          "single": 0.006052619537506301,
+          "multi": 0.006052316254349854,
+          "relative_improvement": 5.010775162184178e-05,
+          "selection_count": 50
+        },
+        "drizzle_all": {
+          "single": 0.007147190664242327,
+          "multi": 0.007147360018441598,
+          "relative_improvement": -2.3695212178820313e-05,
+          "selection_count": 1000
+        },
+        "drizzle_lucky": {
+          "single": 0.011749430230706714,
+          "multi": 0.011748556462934613,
+          "relative_improvement": 7.436682076866763e-05,
+          "selection_count": 50
+        }
+      },
+      "gates": {
+        "alignment_improves_at_least_one_percent": false,
+        "positive_paired_95ci": true,
+        "at_least_90_percent_accepted": true,
+        "no_extra_rejections": true,
+        "no_stack_error_regression_over_one_percent": true,
+        "all_frame_stack_error_improves_both_methods": false
+      },
+      "passed": false,
+      "single_reference_xy": [
+        [
+          26.277735218272056,
+          26.712647514276842
+        ],
+        [
+          99.28079282202077,
+          24.589932239078625
+        ],
+        [
+          29.090142121457305,
+          99.35001477835384
+        ],
+        [
+          100.63071681256342,
+          100.85055813548006
+        ]
+      ],
+      "multi_reference_xy": [
+        [
+          26.264582076534158,
+          26.721706754527066
+        ],
+        [
+          99.37479540721816,
+          24.602204311114534
+        ],
+        [
+          29.228013980783167,
+          99.54490897573764
+        ],
+        [
+          100.31497931913636,
+          100.77551387609279
+        ]
+      ]
+    },
+    "double_galaxy": {
+      "scene": "double_galaxy",
+      "seed": 20261131,
+      "frames": 1000,
+      "anchors": [
+        [
+          22.5,
+          28.4
+        ],
+        [
+          96.8,
+          35.2
+        ],
+        [
+          38.7,
+          105.1
+        ],
+        [
+          108.2,
+          94.6
+        ]
+      ],
+      "config": {
+        "model": "rigid",
+        "detection": {
+          "smoothing_sigma": 1.0,
+          "threshold_sigma": 5.0,
+          "min_separation": 10,
+          "centroid_radius": 5,
+          "max_stars": 6,
+          "saturation": null
+        },
+        "min_matches": 3,
+        "match_tolerance": 2.0,
+        "max_rms": 1.0,
+        "max_rotation_deg": 6,
+        "min_correlation": 0.2,
+        "core": {
+          "search_radius": 8.0,
+          "aperture_radius": 8,
+          "template_sigma": 1.0,
+          "min_snr": 5.0,
+          "min_peak_ratio": 1.05,
+          "saturation": null,
+          "reference_xy": [
+            22.5,
+            28.4
+          ]
+        },
+        "reference_anchors": [
+          [
+            22.5,
+            28.4
+          ],
+          [
+            96.8,
+            35.2
+          ],
+          [
+            38.7,
+            105.1
+          ],
+          [
+            108.2,
+            94.6
+          ]
+        ]
+      },
+      "baseline_accepted": 1000,
+      "candidate_accepted": 1000,
+      "candidate_rejections": {},
+      "common_count": 1000,
+      "template_frame_indices": [
+        110,
+        31,
+        215,
+        507,
+        280,
+        326,
+        375,
+        850,
+        258,
+        619,
+        95,
+        553,
+        202,
+        656,
+        927,
+        915,
+        529,
+        39,
+        143,
+        590,
+        717,
+        509,
+        510,
+        652,
+        780,
+        556,
+        357,
+        303,
+        350,
+        707,
+        446,
+        191
+      ],
+      "heldout_count": 967,
+      "heldout_alignment_rms": {
+        "single": 0.1349581072701098,
+        "multi": 0.13496125010633744
+      },
+      "paired_improvement_95ci": [
+        -3.798759471700386e-05,
+        -8.817808929484362e-06
+      ],
+      "heldout_alignment_p95": {
+        "single": 0.2590431528329221,
+        "multi": 0.25905214503077206
+      },
+      "coordinate_corrections": {
+        "single": [
+          [
+            0.9999995650745277,
+            0.0009326578984560317,
+            -0.06173883043980766
+          ],
+          [
+            -0.0009326578984561831,
+            0.9999995650745279,
+            0.15180748878361783
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "multi": [
+          [
+            0.9999991972141136,
+            0.001267111332437473,
+            -0.09922217369040709
+          ],
+          [
+            -0.0012671113324376352,
+            0.9999991972141138,
+            0.17443145173703556
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      },
+      "alignment_relative_improvement": -2.328749484736825e-05,
+      "stacks": {
+        "mean_all": {
+          "single": 0.0030114638831137703,
+          "multi": 0.003011492101038329,
+          "relative_improvement": -9.37016868007845e-06,
+          "selection_count": 1000
+        },
+        "mean_lucky": {
+          "single": 0.00836667819502486,
+          "multi": 0.008366557704412705,
+          "relative_improvement": 1.440124854157343e-05,
+          "selection_count": 50
+        },
+        "drizzle_all": {
+          "single": 0.005581266098749869,
+          "multi": 0.005580444537526637,
+          "relative_improvement": 0.00014719979457988863,
+          "selection_count": 1000
+        },
+        "drizzle_lucky": {
+          "single": 0.012510596175177711,
+          "multi": 0.012510791341365747,
+          "relative_improvement": -1.560007095613436e-05,
+          "selection_count": 50
+        }
+      },
+      "gates": {
+        "alignment_improves_at_least_one_percent": false,
+        "positive_paired_95ci": false,
+        "at_least_90_percent_accepted": true,
+        "no_extra_rejections": true,
+        "no_stack_error_regression_over_one_percent": true,
+        "all_frame_stack_error_improves_both_methods": false
+      },
+      "passed": false,
+      "single_reference_xy": [
+        [
+          22.40257752860001,
+          28.244203568235324
+        ],
+        [
+          96.89158292227161,
+          35.13959134318184
+        ],
+        [
+          38.8147289217134,
+          104.91825939234553
+        ],
+        [
+          108.08891320727552,
+          94.63717123976863
+        ]
+      ],
+      "multi_reference_xy": [
+        [
+          22.57704030041734,
+          28.25422213526591
+        ],
+        [
+          96.85042662977078,
+          35.12897578762503
+        ],
+        [
+          38.693027214900106,
+          104.98212338112593
+        ],
+        [
+          108.13940049046585,
+          94.57261455466094
+        ]
+      ]
+    },
+    "ring_filament": {
+      "scene": "ring_filament",
+      "seed": 20261132,
+      "frames": 1000,
+      "anchors": [
+        [
+          25.4,
+          24.7
+        ],
+        [
+          103.2,
+          27.8
+        ],
+        [
+          21.7,
+          99.2
+        ],
+        [
+          99.8,
+          106.1
+        ]
+      ],
+      "config": {
+        "model": "rigid",
+        "detection": {
+          "smoothing_sigma": 1.0,
+          "threshold_sigma": 5.0,
+          "min_separation": 10,
+          "centroid_radius": 5,
+          "max_stars": 6,
+          "saturation": null
+        },
+        "min_matches": 3,
+        "match_tolerance": 2.0,
+        "max_rms": 1.0,
+        "max_rotation_deg": 6,
+        "min_correlation": 0.2,
+        "core": {
+          "search_radius": 8.0,
+          "aperture_radius": 8,
+          "template_sigma": 1.0,
+          "min_snr": 5.0,
+          "min_peak_ratio": 1.05,
+          "saturation": null,
+          "reference_xy": [
+            25.4,
+            24.7
+          ]
+        },
+        "reference_anchors": [
+          [
+            25.4,
+            24.7
+          ],
+          [
+            103.2,
+            27.8
+          ],
+          [
+            21.7,
+            99.2
+          ],
+          [
+            99.8,
+            106.1
+          ]
+        ]
+      },
+      "baseline_accepted": 1000,
+      "candidate_accepted": 1000,
+      "candidate_rejections": {},
+      "common_count": 1000,
+      "template_frame_indices": [
+        826,
+        68,
+        480,
+        144,
+        390,
+        113,
+        879,
+        755,
+        911,
+        177,
+        838,
+        556,
+        670,
+        96,
+        315,
+        510,
+        294,
+        136,
+        934,
+        363,
+        460,
+        257,
+        267,
+        162,
+        982,
+        218,
+        657,
+        289,
+        51,
+        812,
+        896,
+        585
+      ],
+      "heldout_count": 967,
+      "heldout_alignment_rms": {
+        "single": 0.13970247970104135,
+        "multi": 0.13969898073905826
+      },
+      "paired_improvement_95ci": [
+        1.3857098104383403e-05,
+        3.741876392060749e-05
+      ],
+      "heldout_alignment_p95": {
+        "single": 0.25565024570353667,
+        "multi": 0.25563580213579423
+      },
+      "coordinate_corrections": {
+        "single": [
+          [
+            0.9999997462849773,
+            0.0007123411970540325,
+            0.04686573165652419
+          ],
+          [
+            -0.0007123411970539475,
+            0.9999997462849771,
+            0.1578916307640128
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "multi": [
+          [
+            0.9999999502478637,
+            0.00031544297428956654,
+            0.06647842471696919
+          ],
+          [
+            -0.00031544297428951526,
+            0.9999999502478635,
+            0.11564057323616339
+          ],
+          [
+            0.0,
+            0.0,
+            1.0
+          ]
+        ]
+      },
+      "alignment_relative_improvement": 2.504581157458663e-05,
+      "stacks": {
+        "mean_all": {
+          "single": 0.0039460105805012346,
+          "multi": 0.003946043767117491,
+          "relative_improvement": -8.410169100914189e-06,
+          "selection_count": 1000
+        },
+        "mean_lucky": {
+          "single": 0.008015926484348393,
+          "multi": 0.008015904786677647,
+          "relative_improvement": 2.706820077191807e-06,
+          "selection_count": 50
+        },
+        "drizzle_all": {
+          "single": 0.006825660645829551,
+          "multi": 0.006824962085439759,
+          "relative_improvement": 0.00010234326405000882,
+          "selection_count": 1000
+        },
+        "drizzle_lucky": {
+          "single": 0.013087276374567138,
+          "multi": 0.013086465262862888,
+          "relative_improvement": 6.19771204516395e-05,
+          "selection_count": 50
+        }
+      },
+      "gates": {
+        "alignment_improves_at_least_one_percent": false,
+        "positive_paired_95ci": true,
+        "at_least_90_percent_accepted": true,
+        "no_extra_rejections": true,
+        "no_stack_error_regression_over_one_percent": true,
+        "all_frame_stack_error_improves_both_methods": false
+      },
+      "passed": false,
+      "single_reference_xy": [
+        [
+          25.302929978319458,
+          24.51054479811281
+        ],
+        [
+          103.18875437927336,
+          27.761013667299693
+        ],
+        [
+          21.458131994990524,
+          99.12948108982893
+        ],
+        [
+          99.77597836585848,
+          105.97759542416706
+        ]
+      ],
+      "multi_reference_xy": [
+        [
+          25.29639499143173,
+          24.6182553356993
+        ],
+        [
+          103.13050213688813,
+          27.753231578091818
+        ],
+        [
+          21.628498581796183,
+          99.05801543949124
+        ],
+        [
+          99.6940284498959,
+          106.01897609590378
+        ]
+      ]
+    }
+  },
+  "decision": "retain_single_reference",
+  "versions": {
+    "pastrastack": "0.1.1.dev0",
+    "numpy": "2.1.3",
+    "scipy": "1.14.1",
+    "astropy": "6.1.4",
+    "drizzle": "3.1.0"
+  }
+}

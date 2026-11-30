@@ -83,3 +83,9 @@ The [pipeline error audit](PIPELINE_ERROR_AUDIT.md) replays the exact moderate-r
 photons and separates atmosphere, sampling, read noise, alignment and cached
 combination. It identifies a small single-reference centroid bias and sampling
 redistribution, with no significant normalization/combination defect in this run.
+
+The [three-scene reference trial](MULTIFRAME_REFERENCE_TRIAL.md) tests a reference
+built from the best 32 exposures against a single-frame reference, using three
+different 1,000-exposure images. It found no meaningful stacking benefit, so
+production alignment remains unchanged. The comparison viewer is
+`Test_scripts/plot_reference_comparison.py`.

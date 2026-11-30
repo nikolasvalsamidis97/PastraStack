@@ -89,3 +89,9 @@ built from the best 32 exposures against a single-frame reference, using three
 different 1,000-exposure images. It found no meaningful stacking benefit, so
 production alignment remains unchanged. The comparison viewer is
 `Test_scripts/plot_reference_comparison.py`.
+
+The [quality and processing-time investigation](QUALITY_OPTIMIZATION_REPORT.md)
+measures local sharpness, feature contrast and noise, tests three centroid
+alternatives, and benchmarks two result-preserving optimization prototypes across
+the same scenes. No production change was made. The saved comparison viewer is
+`Test_scripts/plot_quality_investigation.py`.

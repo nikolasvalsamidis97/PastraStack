@@ -10,6 +10,17 @@ from __future__ import annotations
 
 import numpy as np
 
+PROFILES = {
+    'moderate': dict(phase_range=(.8, 1.4), trail_range=(.6, 1.8),
+                     wander=3., rotation=2., read_noise=2.5,
+                     reference_phase=1.1, reference_trail=1.2,
+                     good_fraction=0.),
+    'severe': dict(phase_range=(1.5, 4.5), trail_range=(1., 5.),
+                   wander=5., rotation=3., read_noise=4.,
+                   reference_phase=0., reference_trail=0.,
+                   good_fraction=.12),
+}
+
 PSF_SIZE = 128
 PSF_SCALE = .4  # native detector pixels per PSF sample
 
@@ -52,18 +63,23 @@ def sample_displacements(rng, psf, count, trail_length=0., trail_angle=0.):
     return offsets
 
 
-def atmosphere_parameters(frames, seed):
+def atmosphere_parameters(frames, seed, profile='moderate'):
+    settings = PROFILES[profile]
     rng = np.random.default_rng(np.random.SeedSequence([seed, 8761]))
-    phase = rng.uniform(1.5, 4.5, frames)
-    trail = rng.uniform(1., 5., frames)
-    # A few genuinely good exposures permit lucky selection; no cores are
-    # patched or copied back into the degraded images.
-    good = rng.random(frames) < .12
-    phase[good] = rng.uniform(.25, .8, good.sum())
-    trail[good] = rng.uniform(0., .5, good.sum())
-    shifts = rng.uniform(-5., 5., (frames, 2))
-    angles = rng.uniform(-3., 3., frames)
+    phase = rng.uniform(*settings['phase_range'], frames)
+    trail = rng.uniform(*settings['trail_range'], frames)
+    if settings['good_fraction']:
+        # Preserve the original severe experiment exactly, including its small
+        # separate population of much better exposures.
+        good = rng.random(frames) < settings['good_fraction']
+        phase[good] = rng.uniform(.25, .8, good.sum())
+        trail[good] = rng.uniform(0., .5, good.sum())
+    # Moderate has one narrow population, including an ordinary reference;
+    # there is no exceptional pristine reference or privileged lucky subset.
+    shifts = rng.uniform(-settings['wander'], settings['wander'], (frames, 2))
+    angles = rng.uniform(-settings['rotation'], settings['rotation'], frames)
     orientation = rng.uniform(0., 2*np.pi, frames)
-    phase[0], trail[0], shifts[0], angles[0] = 0., 0., 0., 0.
+    phase[0], trail[0] = settings['reference_phase'], settings['reference_trail']
+    shifts[0], angles[0] = 0., 0.
     return dict(phase_rms=phase, trail_length=trail, trail_angle=orientation,
                 shifts=shifts, angles=angles)

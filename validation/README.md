@@ -72,3 +72,9 @@ The [strong atmospheric stress case](PHOTON_RECONSTRUCTION.md#strong-atmospheric
 adds phase-screen PSFs, exposure trails, larger jitter and lower signal. Its
 [1,000-frame report](atmosphere-1000-report.json) records substantial rejection
 and missed baseline tolerances. The VS Code viewer now includes a raw-frame slider.
+
+The [moderate atmospheric profile](PHOTON_RECONSTRUCTION.md#narrower-atmospheric-quality-range-current-launcher-default)
+is now the VS Code launcher default: a narrower quality range, with all 1,000
+frames accepted in both methods under unchanged alignment rules. The
+[recorded report](atmosphere-moderate-1000-report.json) checks the requested
+90% usability target separately from the original strict image-error tolerances.

@@ -60,7 +60,7 @@ def test_atmospheric_psf_conserves_flux_and_spreads_the_core(monkeypatch):
 def test_atmospheric_generator_accounts_for_every_source_photon(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1]/'validation'))
     from astropy.io import fits
-    result = benchmark.generate(tmp_path, 20, 1234, ['atmosphere'], photon_scale=.35)
+    result = benchmark.generate(tmp_path, 20, 1234, ['atmosphere'], photon_scale=.35, atmosphere_profile='severe')
     assert result['exact_partition_conservation']
     assert 0 <= result['escaped_photons']['atmosphere'] < result['total_photons']*.01
     with fits.open(tmp_path/'atmosphere/psfs.fits') as hdus:
@@ -70,3 +70,18 @@ def test_atmospheric_generator_accounts_for_every_source_photon(tmp_path, monkey
         assert movement['atmosphere_trail_length'].max() > 3
         assert movement['atmosphere'].shape == (20, 3, 3)
     assert fits.getdata(tmp_path/'atmosphere/exposures.fits').shape == (20, 128, 128)
+
+
+def test_moderate_atmosphere_has_one_narrow_population_including_reference(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]/'validation'))
+    from atmospheric_photons import atmosphere_parameters
+    moderate = atmosphere_parameters(1000, 20261130, 'moderate')
+    severe = atmosphere_parameters(1000, 20261130, 'severe')
+    for key in ('phase_rms', 'trail_length'):
+        values = moderate[key]
+        assert values.min() > 0  # No pristine reference outlier.
+        assert np.ptp(values) < np.ptp(severe[key])/3
+        assert np.percentile(values, 25) < values[0] < np.percentile(values, 75)
+    repeat = atmosphere_parameters(1000, 20261130, 'moderate')
+    for key in moderate:
+        np.testing.assert_array_equal(moderate[key], repeat[key])

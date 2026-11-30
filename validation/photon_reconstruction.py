@@ -28,7 +28,7 @@ LABELS = {
     'partition': 'Photon partition only', 'translation': 'Subpixel translations',
     'rotation': 'Translations and rotations', 'calibration': 'Bias, flat response, defects and read noise',
     'seeing': 'Variable seeing + motion + detector effects',
-    'atmosphere': 'Strong atmospheric phase screens + jitter + exposure trails',
+    'atmosphere': 'Atmospheric phase screens + jitter + exposure trails',
 }
 # Declared before examining full-run results. Seeing loses information physically;
 # assess its selection/PSF improvement rather than requiring a sharp all-frame image.
@@ -82,7 +82,7 @@ def bin_photons(xy):
     return values, int((~valid).sum())
 
 
-def generate(root, frames, seed, cases, photon_scale=1.):
+def generate(root, frames, seed, cases, photon_scale=1., atmosphere_profile='moderate'):
     streams = np.random.SeedSequence(seed).spawn(8)
     alloc_rng, position_rng, motion_rng, seeing_rng = [np.random.default_rng(s) for s in streams[:4]]
     noise_rngs = {name: np.random.default_rng(streams[4+i]) for i, name in enumerate(('calibration', 'seeing'))}
@@ -98,8 +98,9 @@ def generate(root, frames, seed, cases, photon_scale=1.):
                 angles if case in ('rotation', 'calibration', 'seeing') else np.zeros_like(angles)) for case in cases}
     atmosphere = None
     if 'atmosphere' in cases:
-        from atmospheric_photons import atmosphere_parameters, atmospheric_psf, sample_displacements, PSF_SCALE
-        atmosphere = atmosphere_parameters(frames, seed)
+        from atmospheric_photons import atmosphere_parameters, atmospheric_psf, sample_displacements, PSF_SCALE, PROFILES
+        atmosphere = atmosphere_parameters(frames, seed, atmosphere_profile)
+        atmospheric_noise = PROFILES[atmosphere_profile]['read_noise']
         matrices['atmosphere'] = forward_matrices(atmosphere['shifts'], atmosphere['angles'])
         atmospheric_rng = np.random.default_rng(np.random.SeedSequence([seed, 8762]))
         scattering_rng = np.random.default_rng(np.random.SeedSequence([seed, 8763]))
@@ -160,7 +161,7 @@ def generate(root, frames, seed, cases, photon_scale=1.):
                     image, lost = bin_photons(points@m[:2, :2].T+m[:2, 2])
                     escaped[case] += lost
                     if case in noise_rngs:
-                        image = image*flat + bias + noise_rngs[case].normal(0, 4. if case == 'atmosphere' else 2., (SIZE, SIZE))
+                        image = image*flat + bias + noise_rngs[case].normal(0, atmospheric_noise if case == 'atmosphere' else 2., (SIZE, SIZE))
                         image[bad.astype(bool)] = 50000
                     cubes[case][i] = image
                 if i % 100 == 0 or i == frames-1:
@@ -182,9 +183,9 @@ def generate(root, frames, seed, cases, photon_scale=1.):
                      fits.Header({'PIXSCALE': PSF_SCALE, 'BUNIT': 'fraction', 'MODEL': 'finite von Karman-shaped phase'}))
     np.savez_compressed(root/'known_movements.npz', **matrices, seeing_sigma=seeing, **extra)
     fits.writeto(root/'partition_sum.fits', reconstructed_partition)
-    return dict(total_photons=int(native_counts.sum()), photon_scale=photon_scale, exact_partition_conservation=True,
+    return dict(total_photons=int(native_counts.sum()), photon_scale=photon_scale, atmosphere_profile=atmosphere_profile, exact_partition_conservation=True,
                 minimum_anchor_core_photons_per_exposure=min_anchor_photons.tolist(),
-                escaped_photons=escaped, read_noise_sigma_counts={case: 4. if case == 'atmosphere' else 2. for case in cases},
+                escaped_photons=escaped, read_noise_sigma_counts={case: atmospheric_noise if case == 'atmosphere' else 2. for case in cases},
                 calibration='Exact supplied bias and normalized multiplicative response; known defect mask')
 
 
@@ -375,7 +376,8 @@ def draw_case(figure, root, case, report, lucky=False, raw_index=None):
     for ax in axes.flat:
         ax.set_xlim(8, 119); ax.set_ylim(8, 119)
         ax.set_xlabel('Reference x [native pixels]'); ax.set_ylabel('Reference y [native pixels]')
-    figure.suptitle(f"{LABELS[case]} | {report['frames']} exposures | "
+    case_label = LABELS[case] + (' ('+report.get('atmosphere_model', {}).get('profile', 'severe')+')' if case == 'atmosphere' else '')
+    figure.suptitle(f"{case_label} | {report['frames']} exposures | "
                    'display brightness corrected for output pixel area', fontsize=13)
     figure.subplots_adjust(left=.06, right=.97, bottom=.14, top=.90, wspace=.33, hspace=.32)
 
@@ -428,6 +430,7 @@ def main(argv=None):
     parser.add_argument('--frames', type=int, default=1000)
     parser.add_argument('--seed', type=int, default=20261130)
     parser.add_argument('--photon-scale', type=float, default=1., help='Source photon budget relative to the original benchmark')
+    parser.add_argument('--atmosphere-profile', choices=('moderate', 'severe'), default='moderate')
     parser.add_argument('--cases', nargs='+', choices=CASES, default=list(CASES[:-1]))
     parser.add_argument('--show', action='store_true', help='Open interactive Matplotlib comparison window')
     parser.add_argument('--reanalyse', action='store_true', help='Recompute metrics from saved runs, without restacking')
@@ -460,22 +463,35 @@ def main(argv=None):
     if args.reanalyse:
         report = json.loads((root/'report.json').read_text())
         args.frames, args.seed, cases = report['frames'], report['seed'], list(report['cases'])
+        args.atmosphere_profile = report['generator'].get('atmosphere_profile', 'severe')
     else:
-        report['generator'] = generate(root, args.frames, args.seed, cases, args.photon_scale)
+        report['generator'] = generate(root, args.frames, args.seed, cases, args.photon_scale, args.atmosphere_profile)
     if 'atmosphere' in cases:
+        from atmospheric_photons import PROFILES
+        settings = PROFILES[args.atmosphere_profile]
         report['atmosphere_model'] = {
+            'profile': args.atmosphere_profile,
             'phase_spectrum': 'finite von Karman-shaped; normalized residual pupil RMS, piston/tilt removed',
-            'phase_rms_radians': [1.5, 4.5], 'good_frame_fraction_requested': .12,
-            'good_phase_rms_radians': [.25, .8], 'reference_phase_rms_radians': 0.,
-            'image_wander_pixels': [-5., 5.], 'rotation_degrees': [-3., 3.],
-            'exposure_trail_length_pixels': [1., 5.], 'good_trail_length_pixels': [0., .5],
+            'phase_rms_radians': settings['phase_range'], 'good_frame_fraction_requested': settings['good_fraction'],
+            'reference_phase_rms_radians': settings['reference_phase'],
+            'reference_trail_length_pixels': settings['reference_trail'],
+            'image_wander_pixels': [-settings['wander'], settings['wander']],
+            'rotation_degrees': [-settings['rotation'], settings['rotation']],
+            'exposure_trail_length_pixels': settings['trail_range'],
             'pupil_diameter_samples': 48, 'psf_grid_samples': 128, 'psf_sample_native_pixels': .4,
-            'read_noise_sigma_counts': 4.,
+            'read_noise_sigma_counts': settings['read_noise'],
             'reference': 'https://aotools.readthedocs.io/en/latest/turbulence.html',
-            'checks': 'Original baseline tolerances retained as stress diagnostics, not a regression pass requirement.'}
+            'checks': 'Original baseline tolerances retained as stress diagnostics; moderate additionally requires at least 90% accepted.'}
+        if args.atmosphere_profile == 'severe':
+            report['atmosphere_model'].update(good_phase_rms_radians=[.25, .8], good_trail_length_pixels=[0., .5])
     report['anchor_selection'] = 'Four designated stars; measured centroids, not true transforms, used for alignment'
     report['native_scale_comparison'] = 'Sum whole output pixels into native-size pixels and integrate truth onto the identical grid'
     report['cases'] = reconstruct(root, args.frames, cases, reuse=args.reanalyse)
+    if 'atmosphere' in cases and args.atmosphere_profile == 'moderate':
+        report['usability_target'] = {
+            'minimum_accepted_fraction': .9,
+            'passed': all(m['accepted']/args.frames >= .9 for m in report['cases']['atmosphere'].values()),
+            'definition': 'Frames passing unchanged PastraStack detection, matching and alignment checks.'}
     report['passed'] = all(method['passed'] for case in report['cases'].values() for method in case.values())
     (root/'report.json').write_text(json.dumps(report, indent=2)+'\n')
     (root/'partial_results.json').unlink(missing_ok=True)
@@ -497,6 +513,8 @@ def main(argv=None):
     print(f"Saved comparisons and report: {root}\nOverall checks: {'PASS' if report['passed'] else 'FAIL'}", flush=True)
     if 'atmosphere' in cases and not all(m['passed'] for m in report['cases']['atmosphere'].values()):
         print('The atmospheric stress case exceeds baseline tolerances; results and failures are saved for inspection.')
+    if not report.get('usability_target', {}).get('passed', True):
+        raise SystemExit('Fewer than 90% of moderate-profile frames passed alignment.')
     if any(not m['passed'] for case, methods in report['cases'].items() if case != 'atmosphere' for m in methods.values()):
         raise SystemExit(1)
 

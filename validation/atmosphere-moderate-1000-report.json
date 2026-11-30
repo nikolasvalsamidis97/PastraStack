@@ -1,0 +1,309 @@
+{
+  "frames": 1000,
+  "seed": 20261130,
+  "native_shape": [
+    128,
+    128
+  ],
+  "truth_oversampling": 4,
+  "anchors": [
+    [
+      26.2,
+      26.7
+    ],
+    [
+      99.3,
+      24.6
+    ],
+    [
+      29.1,
+      99.5
+    ],
+    [
+      100.2,
+      100.8
+    ]
+  ],
+  "thresholds": {
+    "min_accepted_fraction": 0.95,
+    "max_alignment_p95_pixels": 0.2,
+    "max_clean_relative_l2": 0.15,
+    "max_calibrated_relative_l2": 0.2,
+    "max_anchor_flux_error": 0.03,
+    "min_seeing_rank_correlation": 0.8,
+    "max_lucky_to_all_fwhm": 0.9
+  },
+  "created": "2026-11-30T12:59:32.667809",
+  "versions": {
+    "pastrastack": "0.1.1",
+    "numpy": "2.1.3",
+    "scipy": "1.14.1",
+    "astropy": "6.1.4",
+    "drizzle": "3.1.0"
+  },
+  "python": "3.13.0",
+  "limitations": [
+    "Controlled simulation with exact calibration masters, not an external observational reference.",
+    "100% is the reconstruction baseline; photon noise and pixel integration limit recovery.",
+    "Four designated reference stars are selected, like manual GUI anchors; true exposure movements are never passed to PastraStack.",
+    "Without subpixel dithers, fine-grid Drizzle error is reported but acceptance uses the native-grid comparison.",
+    "Rank metric is peak_fraction, not absolute Strehl. The seeing case uses Gaussian blur.",
+    "Atmosphere uses finite von Karman-shaped phase screens with prescribed RMS, a global PSF and independent frames; no physical r0, scintillation, wavelength, temporal flow or field-dependent PSFs are modeled.",
+    "Atmosphere PSFs include diffraction from a circular pupil, finite support and centered exposure trails. The sharp scene is pre-atmosphere; lost detail cannot be undone by stacking alone.",
+    "Baseline tolerances are retained for the atmospheric stress case; failures and escaped photons are reported, not hidden.",
+    "All saved outputs retain their union canvas; scalar comparison uses a common interior and >=95% coverage.",
+    "Read noise follows a multiplicative detector response, not a photon-QE/thinning simulation."
+  ],
+  "generator": {
+    "total_photons": 16845107,
+    "photon_scale": 0.65,
+    "atmosphere_profile": "moderate",
+    "exact_partition_conservation": true,
+    "minimum_anchor_core_photons_per_exposure": [
+      2903,
+      2130,
+      1771,
+      1490
+    ],
+    "escaped_photons": {
+      "atmosphere": 3029
+    },
+    "read_noise_sigma_counts": {
+      "atmosphere": 2.5
+    },
+    "calibration": "Exact supplied bias and normalized multiplicative response; known defect mask"
+  },
+  "atmosphere_model": {
+    "profile": "moderate",
+    "phase_spectrum": "finite von Karman-shaped; normalized residual pupil RMS, piston/tilt removed",
+    "phase_rms_radians": [
+      0.8,
+      1.4
+    ],
+    "good_frame_fraction_requested": 0.0,
+    "reference_phase_rms_radians": 1.1,
+    "reference_trail_length_pixels": 1.2,
+    "image_wander_pixels": [
+      -3.0,
+      3.0
+    ],
+    "rotation_degrees": [
+      -2.0,
+      2.0
+    ],
+    "exposure_trail_length_pixels": [
+      0.6,
+      1.8
+    ],
+    "pupil_diameter_samples": 48,
+    "psf_grid_samples": 128,
+    "psf_sample_native_pixels": 0.4,
+    "read_noise_sigma_counts": 2.5,
+    "reference": "https://aotools.readthedocs.io/en/latest/turbulence.html",
+    "checks": "Original baseline tolerances retained as stress diagnostics; moderate additionally requires at least 90% accepted."
+  },
+  "anchor_selection": "Four designated stars; measured centroids, not true transforms, used for alignment",
+  "native_scale_comparison": "Sum whole output pixels into native-size pixels and integrate truth onto the identical grid",
+  "cases": {
+    "atmosphere": {
+      "mean": {
+        "accepted": 1000,
+        "rejected": 0,
+        "alignment_rms_pixels": 0.18674593504641812,
+        "alignment_p95_pixels": 0.32410153735361524,
+        "rotation_error_rms_degrees": 0.06286457347016576,
+        "quality_method": "peak_fraction",
+        "all": {
+          "relative_l2": 0.5406838703992931,
+          "native_grid_relative_l2": 0.5406838703992931,
+          "native_grid_diffuse_relative_l2": 0.3205147097768841,
+          "diffuse_relative_l2": 0.3205147097768841,
+          "total_flux_relative_error": -0.00592248418985164,
+          "anchor_flux_relative_errors": [
+            -0.10109306227951942,
+            -0.10258088717875713,
+            -0.10094915993630016,
+            -0.10393849338284489
+          ],
+          "anchor_centroid_errors_pixels": [
+            0.09591013256268711,
+            0.0977158316631147,
+            0.14083990905212965,
+            0.1450001293070782
+          ],
+          "anchor_moment_fwhm_pixels": [
+            5.1766666337387575,
+            5.2826668333245275,
+            5.2229436309426625,
+            5.32117740360833
+          ],
+          "truth_anchor_moment_fwhm_pixels": [
+            3.018145401952973,
+            3.2479988703814087,
+            3.1354930095551587,
+            3.364424885931282
+          ],
+          "compared_pixels": 10816,
+          "selection_count": 1000,
+          "fits": "mean_100.fits"
+        },
+        "warnings": [
+          "Ranking by flux-normalized peak fraction, not Strehl. Missing PSF information: diameter_m, obscuration, pixel_scale_arcsec, wavelength_nm (or wavelengths_nm with photon_weights)"
+        ],
+        "rejection_reasons": {},
+        "lucky": {
+          "relative_l2": 0.42376202024021525,
+          "native_grid_relative_l2": 0.42376202024021525,
+          "native_grid_diffuse_relative_l2": 0.2801615615135901,
+          "diffuse_relative_l2": 0.2801615615135901,
+          "total_flux_relative_error": -0.00579233591124817,
+          "anchor_flux_relative_errors": [
+            -0.063949957626108,
+            -0.06808662296726475,
+            -0.06224518881794838,
+            -0.06819192967087906
+          ],
+          "anchor_centroid_errors_pixels": [
+            0.0963839973160468,
+            0.10426762241377033,
+            0.1465602187639296,
+            0.1510476455864661
+          ],
+          "anchor_moment_fwhm_pixels": [
+            4.601617453838419,
+            4.746443370362117,
+            4.718224162640773,
+            4.812939659307411
+          ],
+          "truth_anchor_moment_fwhm_pixels": [
+            3.018145401952973,
+            3.2479988703814087,
+            3.1354930095551587,
+            3.364424885931282
+          ],
+          "compared_pixels": 10816,
+          "selection_count": 50,
+          "fits": "mean_5.fits"
+        },
+        "quality_vs_sharpness_spearman": 0.8404766164766165,
+        "blur_measure": "radial PSF RMS including exposure trail",
+        "all_median_seeing_sigma": 4.601900399234243,
+        "lucky_median_seeing_sigma": 4.001006150457204,
+        "all_median_phase_rms": 1.106591704221021,
+        "lucky_median_phase_rms": 0.8398776087946791,
+        "evaluation_note": "Stress case: baseline tolerances retained as diagnostics, including aperture flux lost to extended atmospheric halos.",
+        "lucky_to_all_fwhm": 0.9009293677320043,
+        "checks": {
+          "accepted_fraction": true,
+          "alignment": false,
+          "flux": false,
+          "seeing_ranking": true,
+          "lucky_sharpness": false
+        },
+        "passed": false
+      },
+      "drizzle": {
+        "accepted": 1000,
+        "rejected": 0,
+        "alignment_rms_pixels": 0.18674593504641812,
+        "alignment_p95_pixels": 0.32410153735361524,
+        "rotation_error_rms_degrees": 0.06286457347016576,
+        "quality_method": "peak_fraction",
+        "all": {
+          "relative_l2": 0.5439981587904287,
+          "native_grid_relative_l2": 0.5377094277128679,
+          "native_grid_diffuse_relative_l2": 0.31890300666804827,
+          "diffuse_relative_l2": 0.33579906745300814,
+          "total_flux_relative_error": -0.006348651930842553,
+          "anchor_flux_relative_errors": [
+            -0.10060935825230688,
+            -0.10294906586698105,
+            -0.10006891350946823,
+            -0.10404262397015052
+          ],
+          "anchor_centroid_errors_pixels": [
+            0.08506050611683265,
+            0.09604643566365194,
+            0.13064076787082965,
+            0.13951968714911467
+          ],
+          "anchor_moment_fwhm_pixels": [
+            5.136594681519485,
+            5.23284849235557,
+            5.186718401529233,
+            5.276827204325844
+          ],
+          "truth_anchor_moment_fwhm_pixels": [
+            2.960076479708295,
+            3.1941603654312964,
+            3.0795962662520315,
+            3.31265237894043
+          ],
+          "compared_pixels": 42436,
+          "selection_count": 1000,
+          "fits": "drizzle_100.fits"
+        },
+        "warnings": [
+          "Ranking by flux-normalized peak fraction, not Strehl. Missing PSF information: diameter_m, obscuration, pixel_scale_arcsec, wavelength_nm (or wavelengths_nm with photon_weights)"
+        ],
+        "rejection_reasons": {},
+        "lucky": {
+          "relative_l2": 0.42624731405178307,
+          "native_grid_relative_l2": 0.41958475217872904,
+          "native_grid_diffuse_relative_l2": 0.28173370686726645,
+          "diffuse_relative_l2": 0.31275176696942,
+          "total_flux_relative_error": -0.006329720311211484,
+          "anchor_flux_relative_errors": [
+            -0.06378254697561037,
+            -0.0684495432926342,
+            -0.061599004027004245,
+            -0.0684143334453221
+          ],
+          "anchor_centroid_errors_pixels": [
+            0.08579505325021611,
+            0.10000666145860218,
+            0.13821288308152488,
+            0.14925685943873643
+          ],
+          "anchor_moment_fwhm_pixels": [
+            4.548507368586637,
+            4.695518522058518,
+            4.677922992967553,
+            4.757726057851667
+          ],
+          "truth_anchor_moment_fwhm_pixels": [
+            2.960076479708295,
+            3.1941603654312964,
+            3.0795962662520315,
+            3.31265237894043
+          ],
+          "compared_pixels": 42418,
+          "selection_count": 50,
+          "fits": "drizzle_5.fits"
+        },
+        "quality_vs_sharpness_spearman": 0.8404766164766165,
+        "blur_measure": "radial PSF RMS including exposure trail",
+        "all_median_seeing_sigma": 4.601900399234243,
+        "lucky_median_seeing_sigma": 4.001006150457204,
+        "all_median_phase_rms": 1.106591704221021,
+        "lucky_median_phase_rms": 0.8398776087946791,
+        "evaluation_note": "Stress case: baseline tolerances retained as diagnostics, including aperture flux lost to extended atmospheric halos.",
+        "lucky_to_all_fwhm": 0.8994711227923036,
+        "checks": {
+          "accepted_fraction": true,
+          "alignment": false,
+          "flux": false,
+          "seeing_ranking": true,
+          "lucky_sharpness": true
+        },
+        "passed": false
+      }
+    }
+  },
+  "usability_target": {
+    "minimum_accepted_fraction": 0.9,
+    "passed": true,
+    "definition": "Frames passing unchanged PastraStack detection, matching and alignment checks."
+  },
+  "passed": false
+}

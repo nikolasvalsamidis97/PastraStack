@@ -17,7 +17,7 @@ exactly, with zero escaped photons in the recorded run.
 
 - Run `Test_scripts/test_synthetic_reconstruction.py` to generate and process a
   new experiment, then open its comparison window. The launcher now defaults to
-  the stronger atmospheric case: 1,000 exposures and 35% of the original photon
+  the moderate atmospheric case: 1,000 exposures and 65% of the original photon
   budget, about 1 GB. Edit `CASES` and `PHOTON_SCALE` for the original controls
   (all five original cases need approximately 4–5 GB).
 - Run `Test_scripts/plot_synthetic_reconstruction.py` to open the latest saved
@@ -174,7 +174,7 @@ brightness mapping per native-pixel area. Use the raw-frame slider to inspect
 both good and poor exposures.
 
 ```sh
-python validation/photon_reconstruction.py --output atmosphere_run --frames 1000 --cases atmosphere --photon-scale 0.35 --show
+python validation/photon_reconstruction.py --output atmosphere_run --frames 1000 --cases atmosphere --photon-scale 0.35 --atmosphere-profile severe --show
 ```
 
 `atmosphere/psfs.fits` stores every injected PSF. Phase strength, trails, motions
@@ -182,3 +182,48 @@ and PSF statistics are saved in `known_movements.npz`. The local completed run
 is `Test_scripts/Synthetic_reconstruction/20261130_atmosphere_1000`.
 
 ![Strong atmospheric reconstruction](atmosphere-reconstruction-example.png)
+
+
+## Narrower atmospheric quality range (current launcher default)
+
+The `moderate` profile retains phase-screen PSFs but uses one continuous quality
+population. Residual phase RMS is **0.8–1.4 rad** and exposure trails are
+**0.6–1.8 native pixels**. The reference has ordinary conditions (1.1 rad,
+1.2-pixel trail), rather than zero aberration. There is no special excellent
+subset. Frame wander is ±3 pixels and rotation ±2 degrees. Source counts are
+65% of the original benchmark, and read noise is 2.5 counts.
+
+The original detection, matching and alignment acceptance rules are unchanged.
+The requested usability target is checked separately: **at least 90% of input
+frames must pass those pipeline rules**, for both Mean and Drizzle. This does
+not imply that every sharp-image reconstruction-error tolerance passes;
+atmospheric blur and centroid errors are still measured and reported.
+
+```sh
+python validation/photon_reconstruction.py --output moderate_run --frames 1000 --cases atmosphere --photon-scale 0.65 --atmosphere-profile moderate --show
+```
+
+Use `ATMOSPHERE_PROFILE = 'moderate'` in the VS Code generation launcher. To
+reproduce the previous severe simulation, choose `'severe'` and set
+`PHOTON_SCALE = 0.35`. Both previous datasets are retained. The plotting launcher
+opens the most recently saved completed run automatically.
+
+
+The completed 1,000-frame moderate run accepted **1,000/1,000 frames** in both
+methods; the top 5% combines **50 frames**. The injected PSF-peak P90/P10 ratio
+narrows from **35.85** in the severe run to **2.73** here. This describes the
+injected PSF peak distribution, before detector noise and exposure trails.
+Alignment p95 is **0.324 pixels**, still above the original 0.20-pixel diagnostic
+limit. Fixed-aperture flux and some sharpness diagnostics also remain outside
+original baseline tolerances; the 90% usability target itself passes.
+
+The all-frame reconstruction now includes moderately blurred exposures that
+would have been excluded from the previous severe dataset. The earlier accepted
+subset was dominated by its specially good exposures. Consequently, acceptance
+rate and proximity to the sharp original should not be treated as the same
+measure of success.
+
+[Moderate run report](atmosphere-moderate-1000-report.json).
+Local results: `Test_scripts/Synthetic_reconstruction/20261130_atmosphere_moderate_1000`.
+
+![Moderate atmospheric reconstruction](atmosphere-moderate-example.png)

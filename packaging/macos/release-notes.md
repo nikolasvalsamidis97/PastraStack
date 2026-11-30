@@ -1,8 +1,23 @@
-PastraStack Desktop 0.1.1 — preview 2
+# [Download PastraStack for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/desktop-0.1.1-preview.2/PastraStack-0.1.1-preview.2-macOS-arm64.dmg)
 
-Download **PastraStack-0.1.1-preview.2-macOS-arm64.zip** under Assets, unzip it,
-and drag **PastraStack.app** into Applications. No Python, pip or VS Code needed.
-The automatically generated source-code archives are not the desktop installer.
+**Apple Silicon Mac (M-series) · macOS 14 or later**
+
+1. Download and open the DMG.
+2. Drag **PastraStack.app** onto **Applications**.
+3. Eject the disk image, then open PastraStack from Applications.
+
+**That is the only file you need.** Python and the scientific libraries are included.
+The older ZIP is an alternative; the source-code archives are for developers.
+
+This is a development preview with an ad-hoc signature, not Apple notarization.
+macOS may block the download; see the [installation notes](https://github.com/nikolasvalsamidis97/PastraStack/blob/main/INSTALL.md#macos-security-checks).
+Downloads currently require access to this private repository.
+
+<details>
+<summary>Release notes and verification</summary>
+
+PastraStack Desktop 0.1.1 preview 2. The DMG contains the same application as the
+original preview 2 ZIP; only the installation packaging changed.
 
 Fix: stacking now continues without calibration when the selected calibration
 folder contains no labelled bias/dark/flat files. Automatic discovery also skips
@@ -11,26 +26,15 @@ setup. The log and preview make this explicit. Mean and Drizzle outputs match
 runs made without calibration. Explicit overrides still reject incompatible data;
 invalid data and ambiguous matches continue to raise errors.
 
-Requires an **Apple Silicon Mac (M-series), macOS 14 or later**. Tested on macOS
-27.0.1. Intel, Windows and Linux app builds are not included.
+Includes FITS preview and manual anchor selection, Mean and Drizzle stacking,
+quality ranking, arbitrary percentile groups, automatic calibration discovery,
+visualization controls, progress and cancellation, and reopening saved results.
 
-Included features:
-- FITS cube/folder preview, manual reference-star selection, and alignment.
-- Mean and Drizzle stacking, quality ranking, and selectable percentile groups.
-- Automatic calibration discovery, persistent bad-pixel masking and optional rejection.
-- Reopen saved results, pan/zoom, display sliders, progress and cancellation.
-- Python, Tk and the scientific dependencies bundled inside the app.
+Original app validation: 231 automated tests and packaged-app processing checks.
+The DMG is additionally verified for integrity, preserved app signature, bundled
+processing and saved-result reopening. `SHA256SUMS.txt` provides optional checksums.
 
-**Development preview:** the app has an ad-hoc signature and is not Apple-notarized;
-macOS may block it after downloading. Read the attached **INSTALL.md** and
-[Apple's downloaded-app guidance](https://support.apple.com/en-us/102445).
+The application source is at this release tag. Current [DMG build instructions](https://github.com/nikolasvalsamidis97/PastraStack/blob/main/packaging/macos/README.md)
+are on main. This packaging update does not publish a new PyPI version.
 
-Validation: 231 automated tests; packaged-app FITS preview, mean/Drizzle processing
-with an empty calibration folder,
-skipping unrelated incompatible bias data, and reopening results with a new
-percentage selection after removing the input FITS.
-`SHA256SUMS.txt` provides the archive checksum. Source and reproducible macOS build
-instructions are included at this tag. No new PyPI package is published by this release.
-
-The repository is currently private, so only accounts with repository access can
-download the assets.
+</details>

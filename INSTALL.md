@@ -29,12 +29,13 @@ No Python installation, VS Code, pip, or Git checkout is required.
 
 ## Download and install on macOS
 
-1. Open the [desktop release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-0.1.1-preview.2).
-2. Under **Assets**, download `PastraStack-0.1.1-preview.2-macOS-arm64.zip`.
-   The **Source code** archives are for developers and do not contain a ready-to-run app.
-3. Double-click the ZIP in Finder to extract `PastraStack.app`.
-4. Drag the app into your **Applications** folder (or `~/Applications`).
-5. Double-click **PastraStack**. Choose a FITS cube or observation folder to begin.
+1. **[Download PastraStack for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/desktop-0.1.1-preview.2/PastraStack-0.1.1-preview.2-macOS-arm64.dmg)**.
+2. Double-click the DMG to open it.
+3. Drag **PastraStack.app** onto the **Applications** shortcut inside the disk image.
+4. Eject the PastraStack disk image and open **PastraStack** from Applications.
+
+**Only the DMG is needed.** The older app ZIP is an alternative download;
+source-code archives and checksum files are for developers or optional verification.
 
 While this repository is private, you must sign in to GitHub with an account that
 has access. Ask the repository owner for access if the release link returns 404.

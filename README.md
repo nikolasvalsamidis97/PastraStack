@@ -16,11 +16,10 @@ together, including `_internal` and `PastraStackWorker.exe`. No Python is needed
 This is an unsigned preview for Windows 10/11 on Intel/AMD 64-bit PCs.
 See [Windows build and test details](packaging/windows/README.md).
 
-**macOS:** get the **[macOS desktop preview from GitHub Releases](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/desktop-0.1.1-preview.2)**.
-Download `PastraStack-0.1.1-preview.2-macOS-arm64.zip`, unzip it, and drag
-`PastraStack.app` into Applications. Double-click the app to start; Python,
-VS Code and pip are not required. Use the app ZIP under **Assets**, rather than
-GitHub's automatically generated source-code archives.
+**macOS:** **[Download PastraStack for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/desktop-0.1.1-preview.2/PastraStack-0.1.1-preview.2-macOS-arm64.dmg)**.
+Open the DMG, drag `PastraStack.app` onto the **Applications** shortcut, then eject
+the disk image and open PastraStack from Applications. This single download
+includes Python and all required libraries; VS Code and pip are unnecessary.
 
 This build requires an **Apple Silicon Mac (M-series), macOS 14 or later**.
 It is a development preview with a local ad-hoc signature, not an Apple-notarized

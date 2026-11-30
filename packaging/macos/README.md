@@ -15,6 +15,17 @@ The script creates `.venv-app`, installs the pinned build dependencies and write
 to `~/Applications`. Do not copy just the executable from inside the bundle.
 Rebuild after Python source changes; an installed app does not load the checkout.
 
+Create the single-file drag-to-Applications download from that bundle:
+
+```sh
+python3 packaging/macos/create_dmg.py dist/PastraStack.app dist/PastraStack-macOS-arm64.dmg
+```
+
+The destination must not already exist. This preserves the app bundle and its
+signature, adds an Applications shortcut, and verifies the compressed disk image.
+Wrapping an existing release app does not change the app's version or code.
+The DMG does not add Developer ID signing or Apple notarization.
+
 Verify the actual bundled executable (the test driver needs NumPy and Astropy):
 
 ```sh

@@ -86,5 +86,3 @@ def match_rigid(moving, reference, *, min_matches, tolerance, max_rms, max_rotat
         raise ValueError("No consistent rotation/translation fit within matching tolerances")
     _, matrix, si, ri, rms = best
     return matrix, si, ri, rms
-
-

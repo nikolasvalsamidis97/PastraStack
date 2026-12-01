@@ -15,7 +15,7 @@ The lower-level `align()` API remains available.
 Python and the scientific libraries are included. The repository and downloads
 are public. These are research previews: the Mac app is ad-hoc signed without
 Apple notarization, and the Windows app is unsigned. Read [installation notes](INSTALL.md).
-See the [release checklist](RELEASE_STATUS.md) for remaining signing and scientific-validation work.
+See the [release checklist](RELEASE_STATUS.md) for publication status and deferred validation.
 
 ## Desktop interface
 

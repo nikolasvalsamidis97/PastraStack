@@ -1,0 +1,63 @@
+{
+  "version": "0.1.3",
+  "date": "2026-12-01",
+  "source_commit": "e298dffe5f2fce2270a1b94ead2e23870a35932b",
+  "release_url": "https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/v0.1.3",
+  "research_preview": true,
+  "pypi": {
+    "version": "0.1.3",
+    "wheel": "pastrastack-0.1.3-py3-none-any.whl",
+    "sha256": "dc8d8224025ca5cc6afaa20ee26658972f9f100e5234605290865e994f89a7e7",
+    "release_sources_match": true,
+    "modules_verified": 32
+  },
+  "workflows": {
+    "pypi": {
+      "url": "https://github.com/nikolasvalsamidis97/PastraStack/actions/runs/46668108824",
+      "conclusion": "success",
+      "installed_wheel_tests_passed": 285
+    },
+    "windows": {
+      "url": "https://github.com/nikolasvalsamidis97/PastraStack/actions/runs/46667175008",
+      "conclusion": "success",
+      "tests_passed": 285,
+      "bundled_processing_and_window_checks": "passed",
+      "workbench_and_repeated_theme_switching": "passed"
+    }
+  },
+  "mac": {
+    "source_tests_passed": 285,
+    "bundle_version": "0.1.3",
+    "bundled_core_mean_drizzle_and_reopen": "passed",
+    "bundled_rigid_mean_drizzle": "passed",
+    "workbench_and_repeated_theme_switching": "passed",
+    "signature": "ad-hoc; verified deep/strict",
+    "dmg_checksum_verification": "passed"
+  },
+  "desktop_assets": [
+    {
+      "name": "PastraStack-0.1.3-macOS-arm64.dmg",
+      "size": 61535995,
+      "digest": "sha256:77cb0cde812f6a2b3fa22511c2aa308875ca5b372c7c6719835ff97ee85f8775",
+      "url": "https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/PastraStack-0.1.3-macOS-arm64.dmg"
+    },
+    {
+      "name": "PastraStack-0.1.3-Windows-x64.zip",
+      "size": 110148653,
+      "digest": "sha256:5b8cfb2d4b013acf08928e48ac82033a56187bd0d832c78a6fc139a0fabc2c35",
+      "url": "https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/PastraStack-0.1.3-Windows-x64.zip"
+    },
+    {
+      "name": "SHA256SUMS.txt",
+      "size": 200,
+      "digest": "sha256:08bcd98ca0396a5fa012b00e16fac2dff306f93122de7327b371840565bfc0b5",
+      "url": "https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/SHA256SUMS.txt"
+    }
+  ],
+  "public_download_checks": {
+    "desktop_assets": "Unauthenticated HEAD requests followed redirects and returned HTTP 200",
+    "checksums": "Unauthenticated GET matched local SHA256SUMS.txt; uploaded asset digests also matched local files"
+  },
+  "on_sky_strehl_validation": "Deferred at user request",
+  "astralux_comparison": "Deferred at user request"
+}

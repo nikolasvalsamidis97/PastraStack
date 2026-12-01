@@ -74,7 +74,7 @@ def discover_science(folder, *, output=None, hdu=0):
         if not path.is_file() or path.suffix.lower() not in ('.fits','.fit','.fts'):
             continue
         rel=path.relative_to(root)
-        if any(p.lower() in ('results','pastrastack_masters','headers','calibration','diagnostics') for p in rel.parts):
+        if any(p.lower() in ('results','pastrastack_results','pastrastack_masters','headers','calibration','diagnostics') for p in rel.parts):
             continue
         if path.resolve().is_relative_to(output) or path.name.upper().startswith(('TELHDR_','CAMHDR_')):
             continue
@@ -112,14 +112,46 @@ def discover_science(folder, *, output=None, hdu=0):
     return jobs
 
 
-def stack_folder(folder, options, *, _job_overrides=None):
+def _new_result_folder(output, name):
+    """Reserve a fresh child folder without replacing previous or partial results."""
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    name = re.sub(r'[^A-Za-z0-9_-]+', '_', str(name)).strip('_') or 'observation'
+    number = 1
+    while True:
+        candidate = output / (name if number == 1 else f'{name}_{number:03d}')
+        try:
+            candidate.mkdir()
+            return candidate
+        except FileExistsError:
+            number += 1
+
+
+def _index_result_collection(output):
+    """Refresh the index from saved children, including results from earlier runs."""
+    import tempfile
+    output = Path(output)
+    jobs = {p.name: str(p.resolve()) for p in sorted(output.iterdir())
+            if p.is_dir() and (p/'data/processing.json').is_file()}
+    with tempfile.NamedTemporaryFile(mode='w', dir=output, prefix='.batch-', suffix='.tmp',
+                                     delete=False) as handle:
+        temporary = Path(handle.name)
+        json.dump(jobs, handle, indent=2)
+        handle.write('\n')
+    try:
+        temporary.replace(output/'batch.json')
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def stack_folder(folder, options, *, _job_overrides=None, _append=False):
     from .auto_calibration import _discover, _OptionalCalibrationFolder
     from .pipeline import stack
     from ._progress import _progress_reporter
     root=Path(folder).expanduser().resolve()
     options=dict(options)
     output=Path(options.pop('output_dir') or root/'results').expanduser().resolve()
-    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+    if output.exists() and (not output.is_dir() or (not _append and any(output.iterdir()))):
         raise FileExistsError(f'Batch output is not empty: {output}')
     jobs=discover_science(root, output=output, hdu=options.get('hdu',0))
     calibrations=_discover(root, None)
@@ -131,7 +163,8 @@ def stack_folder(folder, options, *, _job_overrides=None):
         job.update((_job_overrides or {}).get(name, {}))
         if job.get('calibration') is None and calibrations:
             job['calibration']=_OptionalCalibrationFolder(root)
-        results[name]=stack(source,output_dir=output/name,**job)
+        destination = _new_result_folder(output, name) if _append else output/name
+        results[destination.name]=stack(source,output_dir=destination,**job)
         output.mkdir(parents=True,exist_ok=True)
-        (output/'batch.json').write_text(json.dumps({k:str(v.output_dir) for k,v in results.items()},indent=2)+'\n')
+        _index_result_collection(output)
     return results

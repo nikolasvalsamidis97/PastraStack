@@ -78,6 +78,51 @@ def test_batch_reopens_after_move(tmp_path):
     assert load_jobs(tmp_path) == {'target': str(job.parent)}
 
 
+def test_automatic_collection_appends_without_overwriting_or_reprocessing_outputs(tmp_path):
+    from pastrastack.inputs import discover_science
+    root = tmp_path/'Alopeke'
+    science = root/'2021-10-25'/'science'
+    science.mkdir(parents=True)
+    yy, xx = np.indices((48, 48))
+    cube = np.stack([100+2000*np.exp(-((xx-24-i*.1)**2+(yy-24)**2)/5)
+                     for i in range(3)])
+    source = science/'target.fits'
+    fits.writeto(source, cube)
+    collection = root/'PastraStack_results'
+    job = {'action': 'stack', 'source': str(root), 'groups': '100',
+           'automatic_output': True,
+           'options': {'output_dir': str(collection), 'method': 'mean',
+                       'alignment': 'core', 'core': {}, 'reference_index': 0,
+                       'processing': {'bad_pixels': False}}}
+    planned = discover_science(root)
+    first, _ = worker(job)
+    first_path = Path(first['jobs'][first['selected']])
+    original = (first_path/'data/processing.json').read_bytes()
+    # Also leave a partial output: it must never become science input.
+    partial = collection/'interrupted'
+    partial.mkdir()
+    fits.writeto(partial/'partial.fits', cube)
+    second, _ = worker(job)
+    second_path = Path(second['jobs'][second['selected']])
+    assert first_path.parent == second_path.parent == collection
+    assert second_path.name == first_path.name+'_002'
+    assert (first_path/'data/processing.json').read_bytes() == original
+    assert discover_science(root) == planned
+    assert set(load_jobs(collection)) == {first_path.name, second_path.name}
+    # Single-cube input can append to the same collection and keeps the index.
+    job['source'] = str(source)
+    third, _ = worker(job)
+    third_path = Path(third['jobs'][third['selected']])
+    assert third_path == collection/'target'
+    assert len(load_jobs(collection)) == 3
+    reopened, _ = worker({'action': 'open', 'path': str(second_path), 'groups': 'lucky,100'})
+    assert [image['frames'] for image in reopened['images']] == [1, 3]
+    # Custom destinations retain their existing nonempty-folder protection.
+    job.update(source=str(root), automatic_output=False)
+    failed = worker(job, expect_success=False)
+    assert 'Batch output is not empty' in failed.stdout
+
+
 def test_worker_errors_are_reported(tmp_path):
     completed = worker({'action': 'open', 'path': str(tmp_path), 'groups': '5'}, expect_success=False)
     assert 'Choose a saved result folder' in completed.stdout

@@ -125,6 +125,8 @@ def _discover(directory, source):
             continue  # Metadata companions are never calibration images.
         if _CACHE_DIR in path.relative_to(directory).parts or path.resolve() == source_path:
             continue
+        if 'pastrastack_results' in {p.lower() for p in path.relative_to(directory).parts}:
+            continue
         # Never discover calibration snapshots inside an existing stack result.
         if any((parent/'processing.json').exists() or (parent/'data'/'processing.json').exists()
                for parent in path.parents if parent != directory and directory in parent.parents):

@@ -40,11 +40,15 @@ Drizzle defaults to footprint 0.8 and output pixel width 0.5. Choose single-star
 translation or multiple-star rotation and translation for alignment. Calibration
 and advanced processing settings are available in the same column.
 
-**Save here** is checked by default. It hides the output selector and uses a new
-result folder beside a selected input folder, or in the same directory as a
-selected FITS file (the first file for a multi-file selection). For example,
-selecting `/data/night_1` saves into `/data/pastrastack_<timestamp>/`; selecting
-`/data/night_1/cube.fits` saves into `/data/night_1/pastrastack_<timestamp>/`.
+**Save here** is checked by default. It hides the output selector and collects
+processed observations in **PastraStack_results** inside the selected input
+folder, or alongside a selected FITS file (the first file for a multi-file
+selection). Selecting `/data/Alopeke` therefore saves into
+`/data/Alopeke/PastraStack_results/<observation>/`, even when the science files
+are inside `Alopeke/2021-10-25/`. Each observation gets its own result folder.
+Later runs use the same collection; repeated observations get a numbered suffix
+such as `_002`, preserving earlier results. Saved outputs are excluded from
+science and calibration discovery.
 
 Uncheck **Save here** to reveal an independent **Save results to** folder browser
 and **Result name** field. Select a destination folder, or double-click to enter
@@ -110,7 +114,9 @@ with `config=AlignmentConfig(model='core', core=CoreConfig(optics_filter=True))`
 `ideal_psf=` or the existing `instrument=` metadata can supply the optical model.
 
 Choosing input automatically previews one exposure. **Previous/Next** browse
-exposures; the input dropdown switches between observations in a folder. The
+exposures within the previewed cube. Use the left file browser to choose another
+cube or open an individual saved observation; the viewer has no observation
+dropdowns. Selecting a folder still processes all its discovered observations. The
 preview applies Bayer handling, crop and saturation settings, but calibration
 and persistent-defect masking are performed during stacking. Axes are prepared
 image pixels, matching alignment coordinates.

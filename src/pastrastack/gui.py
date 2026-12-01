@@ -1,6 +1,5 @@
 """Tk desktop prototype; computation is isolated from the GUI process."""
 
-from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -206,12 +205,7 @@ class PastraStackApp:
         top.grid(row=0, column=0, sticky='ew', pady=(0, 8))
         row = ttk.Frame(top)
         row.pack(fill='x')
-        help_tip(ttk.Label(row, text='Observation'), lambda: 'Switch between processed cubes without rerunning the pipeline.\n'+self.summary.get()).pack(side='left')
         self.selected = tk.StringVar()
-        self.observations = ttk.Combobox(row, textvariable=self.selected, state='disabled', width=28)
-        self.observations.pack(side='left', padx=6)
-        help_tip(self.observations, lambda: 'Select a processed observation.\n'+self.summary.get())
-        self.observations.bind('<<ComboboxSelected>>', lambda _: self.show_groups())
         help_tip(ttk.Label(row, text='Groups (%)'), 'Percentage selections, separated by commas. For example: 5, 30, 100 or 10-20. Top 5% is the lucky image.').pack(side='left', padx=(10, 2))
         self.groups = tk.StringVar(value='5, 30, 100')
         entry(row, textvariable=self.groups, width=16).pack(side='left', padx=4, ipady=4)
@@ -222,14 +216,11 @@ class PastraStackApp:
         self.preview_bar = preview_bar
         preview_bar.grid(row=1, column=0, sticky='ew', pady=(0, 6))
         self.preview_selected = tk.StringVar()
-        self.preview_combo = ttk.Combobox(preview_bar, textvariable=self.preview_selected, width=24, state='disabled')
-        self.preview_combo.grid(row=0, column=0, columnspan=2, sticky='w')
-        self.preview_combo.bind('<<ComboboxSelected>>', lambda _: self.load_preview(0))
         self.preview_buttons = []
-        for col, text, command in [(2, 'Previous', lambda: self.move_preview(-1)),
-                                   (3, 'Next', lambda: self.move_preview(1)),
-                                   (4, 'Input preview', lambda: self.load_preview()),
-                                   (5, 'Use as reference', self.use_reference)]:
+        for col, text, command in [(0, 'Previous', lambda: self.move_preview(-1)),
+                                   (1, 'Next', lambda: self.move_preview(1)),
+                                   (2, 'Input preview', lambda: self.load_preview()),
+                                   (3, 'Use as reference', self.use_reference)]:
             button = ttk.Button(preview_bar, text=text, command=command, state='disabled')
             button.grid(row=0, column=col, padx=2)
             self.preview_buttons.append(button)
@@ -241,7 +232,6 @@ class PastraStackApp:
                         command=self.select_mode), lambda: self.anchor_hint.get()+'\nClick stars to add or remove anchors; three or more are recommended for rotation.').grid(row=1, column=2, columnspan=3, sticky='w')
         ttk.Button(preview_bar, text='Clear anchors', command=self.clear_anchors).grid(row=1, column=5, padx=2)
         self.anchor_hint = tk.StringVar(value='Preview an exposure to choose reference stars; three or more are recommended for rotation.')
-        help_tip(self.preview_combo, lambda: 'Browse input cubes before processing.\n'+self.anchor_hint.get())
         for button in self.preview_buttons:
             help_tip(button, lambda: self.anchor_hint.get())
         self.figure = Figure(figsize=(10, 6), dpi=100, facecolor='#f8fafc')
@@ -429,7 +419,7 @@ class PastraStackApp:
             canvas.draw_idle()
         self.current_path.set('Selected input: '+label.replace('\n', ' · '))
         self.browser.navigate(parent)
-        self.browser.set_default_output(first.parent / ('pastrastack_' + datetime.now().strftime('%Y%m%d_%H%M%S')))
+        self.browser.set_default_output(parent / 'PastraStack_results')
         self.load_preview(0)
 
     def load_preview(self, index=None):
@@ -539,7 +529,6 @@ class PastraStackApp:
         choice = self.selections.get(info['preview_selected'], {})
         if choice.get('anchors'):
             self.alignment.set('Multiple stars · rotation + shift' if len(choice['anchors']) >= 2 else 'Single star · translation')
-        self.preview_combo.configure(values=list(self.preview_jobs))
         self.view_mode = 'preview'
         self.figure.clear()
         self.overlay_artists = []
@@ -665,7 +654,8 @@ class PastraStackApp:
         output = Path(self.output.get()).expanduser()
         if not self.output.get().strip():
             raise ValueError('Choose an output folder.')
-        if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        automatic_output = self.browser.save_here.get()
+        if output.exists() and (not output.is_dir() or (not automatic_output and any(output.iterdir()))):
             raise ValueError('The output folder is not empty. Choose a new folder, or open it as a saved result.')
         method = ('drizzle', float(self.pixfrac.get()), float(self.scale.get())) if self.method.get() == 'Drizzle' else 'mean'
         resolve_method(method)
@@ -688,6 +678,7 @@ class PastraStackApp:
                                   'clip_sigma': advanced['clip_sigma'] if self.clipping.get() else None,
                                   **{key: advanced[key] for key in ('bayer', 'crop', 'saturation')}}}
         return {'action': 'stack', 'source': self.source, 'options': options,
+                        'automatic_output': automatic_output,
                         'automatic_calibration': not bool(self.calibration.get().strip()),
                         'selections': self.selections, 'groups': self.groups.get()}
 
@@ -750,7 +741,8 @@ class PastraStackApp:
         if job['automatic_calibration']:
             options['calibration'] = None
         suffix = hashlib.sha256(source.encode()).hexdigest()[:8]
-        options['output_dir'] = str(self.watch_output/(Path(source).stem+'_'+suffix))
+        options['output_dir'] = str(self.watch_output if job.get('automatic_output') else
+                                   self.watch_output/(Path(source).stem+'_'+suffix))
         self.watch_status.set(f'Processing {Path(source).name} · {len(self.watch_queue)} queued')
         self.start_job(job)
 
@@ -767,8 +759,6 @@ class PastraStackApp:
         self.cancel_button.configure(state='normal' if busy else 'disabled')
         self.browser.set_busy(busy or self.watching)
         self.show_button.configure(state='normal' if self.jobs and not busy else 'disabled')
-        self.observations.configure(state='readonly' if self.jobs and not busy else 'disabled')
-        self.preview_combo.configure(state='readonly' if self.preview_jobs and not busy else 'disabled')
         for button in self.preview_buttons:
             button.configure(state='normal' if self.source is not None and not busy else 'disabled')
 
@@ -884,9 +874,10 @@ class PastraStackApp:
                             if not self.keep_batch:
                                 self.jobs = result['jobs']
                             self.history.remember('result', Path(result['jobs'][result['selected']]).parent)
-                            self.observations.configure(values=list(self.jobs))
                             self.selected.set(result['selected'])
                             self.render(result)
+                            if self.job_action == 'stack':
+                                self.browser.navigate(self.browser.directory, remember=False)
                     except Exception as exc:
                         self.job_failed = True
                         self.status.set('Unable to display images. See the log.')

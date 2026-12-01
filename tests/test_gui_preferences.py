@@ -5,20 +5,20 @@ from pastrastack.gui_preferences import DialogHistory
 from pastrastack.gui_preview import calibration_context
 
 
-def test_dialog_history_survives_restart_and_save_starts_beside_data(tmp_path):
+def test_dialog_history_survives_restart_and_save_starts_inside_data(tmp_path):
     data = tmp_path/'Test_files'/'Zorro'
     data.mkdir(parents=True)
     settings = tmp_path/'preferences.json'
     history = DialogHistory(settings)
     history.source(data)
-    assert history.start('output') == str(data.parent)
+    assert history.start('output') == str(data)
     assert history.start('input') == str(data.parent)
     saved = tmp_path/'my_results'
     saved.mkdir()
     history.remember('result', saved)
     reopened = DialogHistory(settings)
     assert reopened.start('result') == str(saved)
-    assert reopened.start('output') == str(data.parent)
+    assert reopened.start('output') == str(data)
     reopened.source(data/'cube.fits')
     assert reopened.start('input') == str(data)
     assert reopened.start('output') == str(data)

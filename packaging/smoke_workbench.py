@@ -53,6 +53,8 @@ def main():
             if state == 0:
                 assert app.preview_info['count'] == 12
                 assert Path(app.output.get()).parent == folder
+                assert Path(app.output.get()).name == 'PastraStack_results'
+                assert not hasattr(app, 'observations') and not hasattr(app, 'preview_combo')
                 if not app.browser.tree.exists(str(folder/'science.fits')):
                     root.after(100, step)
                     return
@@ -106,7 +108,7 @@ def main():
                 app.browser.toggle_save_here()
                 assert app.output.get() == app.browser.default_output
                 assert 'Empty observing folder' in app.summary.get()
-                assert Path(app.output.get()).parent == incoming.parent
+                assert Path(app.output.get()) == incoming/'PastraStack_results'
                 app.output.set(str(folder/'watched_results'))
                 app.toggle_watch()
                 assert app.watching

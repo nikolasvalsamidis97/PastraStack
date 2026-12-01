@@ -74,7 +74,7 @@ class FileBrowser(ttk.Frame):
         self.save_here = tk.BooleanVar(value=True)
         self.save_here_check = help_tip(ttk.Checkbutton(actions, text='Save here', variable=self.save_here,
                                               command=self.toggle_save_here),
-            lambda: 'Checked: save automatically beside the input. Uncheck to choose a destination and result name.\n'+self.default_output)
+            lambda: 'Checked: collect results in PastraStack_results inside the selected folder, or alongside a selected FITS file. Uncheck to choose a destination and result name.\n'+self.default_output)
         self.save_here_check.pack(anchor='w', pady=4)
         self.output_selector = FolderSelector(actions, app, self.apply_custom_output)
         app.output.trace_add('write', self.output_edited)

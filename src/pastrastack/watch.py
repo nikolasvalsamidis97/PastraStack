@@ -7,7 +7,7 @@ import warnings
 
 from astropy.io import fits
 
-EXCLUDED = {'results', 'pastrastack_masters', 'headers', 'calibration', 'diagnostics'}
+EXCLUDED = {'results', 'pastrastack_results', 'pastrastack_masters', 'headers', 'calibration', 'diagnostics'}
 
 
 def cube_candidates(root, output):

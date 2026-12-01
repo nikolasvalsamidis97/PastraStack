@@ -140,11 +140,22 @@ def run_job(job, progress=None):
         if isinstance(job['source'], str) and Path(job['source']).is_dir():
             from .inputs import stack_folder
             overrides = {name: selected_options(options, value) for name, value in selections.items()}
-            result = stack_folder(job['source'], options, _job_overrides=overrides)
+            result = stack_folder(job['source'], options, _job_overrides=overrides,
+                                  _append=job.get('automatic_output', False))
         else:
             if 'input' in selections:
                 options.update(selected_options(options, selections['input']))
+            collection = None
+            if job.get('automatic_output'):
+                from .inputs import _new_result_folder
+                collection = Path(options['output_dir'])
+                source = job['source']
+                name = Path(source[0]).parent.name if isinstance(source, list) else Path(source).stem
+                options['output_dir'] = _new_result_folder(collection, name)
             result = stack(job['source'], **options)
+            if collection is not None:
+                from .inputs import _index_result_collection
+                _index_result_collection(collection)
         jobs = ({name: str(value.output_dir) for name, value in result.items()}
                 if isinstance(result, dict) else {result.output_dir.name: str(result.output_dir)})
         for value in (result.values() if isinstance(result, dict) else [result]):

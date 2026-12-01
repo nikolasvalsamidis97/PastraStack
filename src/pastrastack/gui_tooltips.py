@@ -32,8 +32,10 @@ class Tooltip:
         except tk.TclError:
             pass  # The nonactivating help style is specific to macOS.
         popup.attributes('-topmost', True)
-        tk.Label(popup, text=text, justify='left', wraplength=350, background='#fff9dc',
-                 foreground='#172536', relief='solid', borderwidth=1,
+        colors = getattr(self.widget._root(), 'observation_colors', None)
+        tk.Label(popup, text=text, justify='left', wraplength=350,
+                 background=colors['field'] if colors else '#fff9dc',
+                 foreground=colors['fg'] if colors else '#172536', relief='solid', borderwidth=1,
                  padx=9, pady=7, font=('Helvetica', 10)).pack()
         popup.update_idletasks()
         x = self.widget.winfo_rootx()

@@ -83,6 +83,13 @@ class PastraStackApp:
         header.grid(row=0, column=0, sticky='ew')
         ttk.Label(header, text='PastraStack', style='Header.TLabel').pack(side='left')
         ttk.Label(header, text='  /  Imaging workbench', style='Small.TLabel').pack(side='left', pady=8)
+        from .gui_theme import ObservationTheme
+        self.theme = ObservationTheme(root)
+        self.observation_mode = tk.BooleanVar(value=self.history.locations.get('appearance') == 'observation')
+        self.theme_switch = help_tip(ttk.Checkbutton(header, text='Observation mode  ',
+            variable=self.observation_mode, command=self.change_theme, style='ObservationSwitch.TCheckbutton'),
+            'Use a dark red interface and red image display. This changes visualization only; saved image data stays unchanged.')
+        self.theme_switch.pack(side='right')
         body = ttk.Panedwindow(root, orient='horizontal')
         body.grid(row=1, column=0, sticky='nsew')
         from .gui_browser import FileBrowser
@@ -96,11 +103,28 @@ class PastraStackApp:
         self._build_setup(sidebar)
         self._build_viewer(viewer)
         self._build_status(root)
+        self.change_theme(save=False)
         root.after(200, lambda: (body.sashpos(0, 240), body.sashpos(1, 560)))
         root.after(100, self.poll)
         if initial_result and Path(initial_result).is_dir():
             root.after(300, lambda: self.start_job({'action': 'open', 'path': str(initial_result),
                                                   'groups': self.groups.get()}))
+
+    def change_theme(self, *, save=True):
+        self.theme.apply(self.observation_mode.get())
+        self.theme_plots()
+        self.update_display()
+        if save:
+            self.history.locations['appearance'] = 'observation' if self.observation_mode.get() else 'standard'
+            self.history.save()
+
+    def theme_plots(self):
+        if not hasattr(self, 'theme'):
+            return
+        for figure, canvas in ((self.figure, self.canvas), (self.quality_figure, self.quality_canvas),
+                               (self.comparison_figure, self.comparison_canvas)):
+            self.theme.figure(figure)
+            canvas.draw_idle()
 
     def _build_setup(self, parent):
         actions = ttk.Frame(parent)
@@ -420,6 +444,7 @@ class PastraStackApp:
         self.current_path.set('Selected input: '+label.replace('\n', ' · '))
         self.browser.navigate(parent)
         self.browser.set_default_output(parent / 'PastraStack_results')
+        self.theme_plots()
         self.load_preview(0)
 
     def load_preview(self, index=None):
@@ -515,6 +540,7 @@ class PastraStackApp:
                 label = ax.text(point[0]+self.advanced['search_radius'], point[1], str(index+1), color='#48e5a4', fontsize=9,
                                 visible=self.show_reference.get())
                 self.overlay_artists.extend([circle, label])
+        self.theme_plots()
         self.canvas.draw_idle()
 
     def render_preview(self, info):
@@ -636,6 +662,7 @@ class PastraStackApp:
                 self.load_preview(0)
 
         ttk.Button(form, text='Save settings', command=save, style='Primary.TButton').grid(row=len(rows)*2, column=1, sticky='e')
+        self.theme.apply_widgets(window)
 
     def start_stack(self):
         if self.busy or self.watching:
@@ -878,6 +905,7 @@ class PastraStackApp:
                             self.render(result)
                             if self.job_action == 'stack':
                                 self.browser.navigate(self.browser.directory, remember=False)
+                        self.theme_plots()
                     except Exception as exc:
                         self.job_failed = True
                         self.status.set('Unable to display images. See the log.')
@@ -1001,6 +1029,8 @@ class PastraStackApp:
         for artist in self.artists:
             artist.set_norm(norm)
             artist.set_cmap(self.palette.get())
+        if hasattr(self, 'theme'):
+            self.theme.figure(self.figure)
         self.canvas.draw_idle()
 
     def reset_display(self):

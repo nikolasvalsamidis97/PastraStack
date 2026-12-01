@@ -118,6 +118,23 @@ def main():
                 assert '0.5 gives twice' in tooltip.text
                 tooltip.hide()
                 assert tooltip.window is None
+                original_pixels = app.arrays[0].copy()
+                original_limits = app.figure.axes[0].get_xlim()
+                original_field = app.browser.result_name_entry.cget('background')
+                app.theme_switch.invoke()
+                assert app.observation_mode.get()
+                assert app.history.locations['appearance'] == 'observation'
+                assert app.browser.result_name_entry.cget('background') == '#200606'
+                assert app.artists[0].get_cmap().name == 'pastrastack_observation'
+                tooltip.show()
+                assert tooltip.window.winfo_children()[0].cget('background') == '#200606'
+                tooltip.hide()
+                app.theme_switch.invoke()
+                assert app.browser.result_name_entry.cget('background') == original_field
+                assert app.artists[0].get_cmap().name == app.palette.get()
+                np.testing.assert_array_equal(app.arrays[0], original_pixels)
+                assert app.figure.axes[0].get_xlim() == original_limits
+                app.theme_switch.invoke()  # New plots and worker results must remain red.
                 app.method.set('Mean')
                 app.output.set(str(folder/'result'))
                 app.start_stack()
@@ -125,6 +142,13 @@ def main():
             elif state == 1:
                 assert app.jobs and len(app.quality_figure.axes) == 4
                 assert len(app.comparison_figure.axes) == 2
+                assert app.artists[0].get_cmap().name == 'pastrastack_observation'
+                assert all(image.get_cmap().name == 'pastrastack_observation'
+                           for axis in app.comparison_figure.axes for image in axis.images)
+                app.theme_switch.invoke()
+                assert app.artists[0].get_cmap().name == app.palette.get()
+                assert all(image.get_cmap().name == 'gray'
+                           for axis in app.comparison_figure.axes for image in axis.images)
                 app.tabs.select(2)
                 app.set_source(str(incoming))
                 state = 2

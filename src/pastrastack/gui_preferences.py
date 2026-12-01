@@ -1,4 +1,4 @@
-"""Local dialog locations; never stores image data or processing settings."""
+"""Local dialog locations and appearance; never stores image data or processing settings."""
 import json
 import os
 from pathlib import Path

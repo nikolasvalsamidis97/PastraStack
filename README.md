@@ -68,6 +68,12 @@ available when tabbing into controls. Calibration details, reference-selection
 hints, display explanations and diagnostic notes are provided as tooltips rather
 than permanent help paragraphs. Live progress and error messages remain visible.
 
+The **Observation mode** switch in the top-right corner applies a dark red theme
+to the interface, plots, image display, reference markers and hover help. Switch
+it off to restore normal colors. It preserves display levels, zoom and scientific
+pixel values, and remembers the appearance for the next launch. Native operating
+system dialogs and window decorations retain their system appearance.
+
 The **Files** column is an embedded browser. **Choose working folder…** opens a
 folder chooser at the currently displayed location. **Working folder** shows
 the folder name; hover over it to see the full path. Choosing a working folder

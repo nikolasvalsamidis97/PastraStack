@@ -13,7 +13,8 @@ class ObservationTheme:
         self.root = root
         self.enabled = False
         self.style = ttk.Style(root)
-        self.styles, self.maps = {}, {}
+        self.normal_theme = self.style.theme_use()
+        self.red_theme = f'pastrastack_observation_{id(self)}'
         self.widgets, self.artists = WeakKeyDictionary(), WeakKeyDictionary()
         from matplotlib.colors import LinearSegmentedColormap
         self.cmap = LinearSegmentedColormap.from_list('pastrastack_observation', ['#000000', '#d53b3b'])
@@ -39,20 +40,32 @@ class ObservationTheme:
                 ('Checkbutton.focus', {'side': 'left', 'sticky': 'w', 'children': [
                     ('Checkbutton.label', {'sticky': 'nswe'})]})]})])
         self.style.configure('ObservationSwitch.TCheckbutton', padding=(8, 4))
+        # A separate child theme preserves absent/inherited options in the normal
+        # theme. Setting them to '' on restoration is not equivalent to inheritance
+        # in ttk and can leave controls blank or shrink their requested dimensions.
+        # ttk inherits element layouts from the parent, but not its style settings.
+        # Copy the normal defaults so fonts, padding and control sizes stay intact.
+        names = ('.', 'TFrame', 'TLabel', 'TLabelframe', 'TLabelframe.Label', 'TButton',
+                 'TCheckbutton', 'TEntry', 'TCombobox', 'Treeview', 'Treeview.Heading',
+                 'TNotebook', 'TNotebook.Tab', 'TPanedwindow', 'Horizontal.TPanedwindow',
+                 'TScrollbar', 'Horizontal.TScrollbar', 'Vertical.TScrollbar',
+                 'TScale', 'Horizontal.TScale', 'Vertical.TScale',
+                 'TProgressbar', 'Horizontal.TProgressbar', 'Primary.TButton',
+                 'Active.TButton', 'Small.TLabel', 'Header.TLabel', 'ObservationSwitch.TCheckbutton')
+        settings = {name: {'configure': self.style.configure(name) or {}, 'map': self.style.map(name)}
+                    for name in names}
+        self.style.theme_create(self.red_theme, parent=self.normal_theme, settings=settings)
 
     def configure(self, name, **options):
-        for key in options:
-            self.styles.setdefault((name, key), self.style.configure(name, key) or '')
         self.style.configure(name, **options)
 
     def map(self, name, **options):
-        for key in options:
-            self.maps.setdefault((name, key), self.style.map(name, key))
         self.style.map(name, **options)
 
     def apply(self, enabled):
         self.enabled = bool(enabled)
         self.root.observation_colors = RED if enabled else None
+        self.style.theme_use(self.red_theme if enabled else self.normal_theme)
         if enabled:
             p = RED
             self.configure('.', background=p['bg'], foreground=p['fg'],
@@ -87,11 +100,6 @@ class ObservationTheme:
                          foreground=[('disabled', p['disabled']), ('selected', p['fg']), ('readonly', p['fg'])],
                          selectbackground=[('!disabled', p['selected'])], selectforeground=[('!disabled', p['fg'])])
             self.configure('Horizontal.TProgressbar', background=p['selected'], troughcolor=p['field'])
-        else:
-            for (name, key), value in self.styles.items():
-                self.style.configure(name, **{key: value})
-            for (name, key), value in self.maps.items():
-                self.style.map(name, **{key: value})
         self.apply_widgets(self.root)
 
     def apply_widgets(self, widget):

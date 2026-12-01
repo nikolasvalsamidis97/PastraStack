@@ -121,7 +121,23 @@ def main():
                 original_pixels = app.arrays[0].copy()
                 original_limits = app.figure.axes[0].get_xlim()
                 original_field = app.browser.result_name_entry.cget('background')
+                root.update_idletasks()
+                style = app.theme.style
+                normal_theme = style.theme_use()
+                names = ['.', 'TButton', 'Primary.TButton', 'TCheckbutton', 'TNotebook.Tab',
+                         'TCombobox', 'Treeview', 'Horizontal.TScale', 'Vertical.TScrollbar']
+                def configuration(name):
+                    # Tk can return equivalent padding as either 2 or [2] after drawing.
+                    return {key: ' '.join(map(str, value)) if isinstance(value, (list, tuple)) else str(value)
+                            for key, value in (style.configure(name) or {}).items()}
+                normal_styles = {name: (configuration(name), style.map(name), style.layout(name))
+                                 for name in names if name != '.'}
+                normal_defaults = style.configure('.')
+                normal_button_size = (app.browser.choose_folder_button.winfo_reqwidth(),
+                                      app.browser.choose_folder_button.winfo_reqheight())
                 app.theme_switch.invoke()
+                root.update()
+                assert style.theme_use() != normal_theme
                 assert app.observation_mode.get()
                 assert app.history.locations['appearance'] == 'observation'
                 assert app.browser.result_name_entry.cget('background') == '#200606'
@@ -130,10 +146,26 @@ def main():
                 assert tooltip.window.winfo_children()[0].cget('background') == '#200606'
                 tooltip.hide()
                 app.theme_switch.invoke()
+                root.update()
+                assert style.theme_use() == normal_theme
+                assert style.configure('.') == normal_defaults
+                restored = {name: (configuration(name), style.map(name), style.layout(name))
+                            for name in normal_styles}
+                assert restored == normal_styles, {name: (normal_styles[name], restored[name])
+                                                    for name in normal_styles if normal_styles[name] != restored[name]}
+                assert (app.browser.choose_folder_button.winfo_reqwidth(),
+                        app.browser.choose_folder_button.winfo_reqheight()) == normal_button_size
                 assert app.browser.result_name_entry.cget('background') == original_field
                 assert app.artists[0].get_cmap().name == app.palette.get()
                 np.testing.assert_array_equal(app.arrays[0], original_pixels)
                 assert app.figure.axes[0].get_xlim() == original_limits
+                for _ in range(3):
+                    app.theme_switch.invoke()
+                    root.update()
+                    app.theme_switch.invoke()
+                    root.update()
+                    assert style.theme_use() == normal_theme
+                    assert style.configure('.') == normal_defaults
                 app.theme_switch.invoke()  # New plots and worker results must remain red.
                 app.method.set('Mean')
                 app.output.set(str(folder/'result'))

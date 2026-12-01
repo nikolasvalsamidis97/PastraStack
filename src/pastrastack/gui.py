@@ -17,6 +17,7 @@ import numpy as np
 from .gui_worker import ERROR_PREFIX, RESULT_PREFIX, PROGRESS_PREFIX, SOURCE_PREFIX, parse_groups
 from .gui_preferences import DialogHistory
 from .desktop import worker_command
+from .gui_tooltips import help_tip
 
 
 def entry(parent, **options):
@@ -122,48 +123,54 @@ class PastraStackApp:
         settings = ttk.LabelFrame(parent, text='Stack settings', padding=12)
         settings.pack(fill='x', pady=(0, 10))
         self.method = tk.StringVar(value='Drizzle')
-        ttk.Label(settings, text='Method').grid(row=0, column=0, sticky='w')
-        method = ttk.Combobox(settings, textvariable=self.method, values=['Mean', 'Drizzle'], state='readonly', width=17)
+        method_help = 'Mean combines aligned images at native resolution. Drizzle projects original pixels onto an output grid using the footprint and pixel width below.'
+        help_tip(ttk.Label(settings, text='Method'), method_help).grid(row=0, column=0, sticky='w')
+        method = help_tip(ttk.Combobox(settings, textvariable=self.method, values=['Mean', 'Drizzle'], state='readonly', width=17), method_help)
         method.grid(row=0, column=1, sticky='ew', pady=3)
         method.bind('<<ComboboxSelected>>', self.method_changed)
         self.pixfrac, self.scale = tk.StringVar(value='0.8'), tk.StringVar(value='0.5')
         self.drizzle_inputs = []
-        for row, label, var in [(1, 'Footprint', self.pixfrac), (2, 'Output pixel width', self.scale)]:
-            ttk.Label(settings, text=label).grid(row=row, column=0, sticky='w')
-            field = entry(settings, textvariable=var, width=10)
+        for row, text, var, help_text in [
+                (1, 'Footprint', self.pixfrac, 'Drizzle only. Width of each input pixel footprint relative to its original width. A value of 0.8 shrinks the footprint to 80%.'),
+                (2, 'Output pixel width', self.scale, 'Drizzle only. 0.5 gives twice as many pixels per axis. Widths are relative to the prepared input.')]:
+            label = help_tip(ttk.Label(settings, text=text), help_text)
+            label.grid(row=row, column=0, sticky='w')
+            if row == 2:
+                self.output_scale_label = label
+            field = help_tip(entry(settings, textvariable=var, width=10), help_text)
             field.grid(row=row, column=1, sticky='ew', pady=3)
             self.drizzle_inputs.append(field)
-        ttk.Label(settings, text='0.5 gives twice as many pixels per axis.\nWidths are relative to the prepared input.', style='Small.TLabel').grid(row=3, column=0, columnspan=2, sticky='w', pady=(3, 9))
         self.alignment = tk.StringVar(value='Single star · translation')
-        ttk.Label(settings, text='Alignment').grid(row=4, column=0, columnspan=2, sticky='w')
-        alignment = ttk.Combobox(settings, textvariable=self.alignment, state='readonly', width=29,
-                                values=['Single star · translation', 'Multiple stars · rotation + shift'])
-        alignment.grid(row=5, column=0, columnspan=2, sticky='ew', pady=3)
+        alignment_help = 'Single-star alignment corrects translation. Multiple-star alignment also estimates rotation; three or more reference stars are recommended.'
+        help_tip(ttk.Label(settings, text='Alignment'), alignment_help).grid(row=3, column=0, columnspan=2, sticky='w', pady=(8, 0))
+        alignment = help_tip(ttk.Combobox(settings, textvariable=self.alignment, state='readonly', width=29,
+                                values=['Single star · translation', 'Multiple stars · rotation + shift']), alignment_help)
+        alignment.grid(row=4, column=0, columnspan=2, sticky='ew', pady=3)
         alignment.bind('<<ComboboxSelected>>', self.alignment_changed)
         self.bad_pixels = tk.BooleanVar(value=True)
         self.clipping = tk.BooleanVar(value=False)
-        ttk.Checkbutton(settings, text='Mask persistent bad pixels', variable=self.bad_pixels).grid(row=6, column=0, columnspan=2, sticky='w', pady=(6, 2))
-        ttk.Checkbutton(settings, text='Reject outliers when stacking', variable=self.clipping).grid(row=7, column=0, columnspan=2, sticky='w')
-        ttk.Label(settings, text='Outlier rejection needs enough exposures\nand can affect changing stellar cores.', style='Small.TLabel').grid(row=8, column=0, columnspan=2, sticky='w', pady=5)
-        ttk.Button(settings, text='Advanced settings…', command=self.edit_advanced).grid(row=9, column=0, columnspan=2, sticky='w')
+        help_tip(ttk.Checkbutton(settings, text='Mask persistent bad pixels', variable=self.bad_pixels),
+                 'Detect and mask persistent isolated detector defects before measuring and aligning exposures.').grid(row=5, column=0, columnspan=2, sticky='w', pady=(6, 2))
+        help_tip(ttk.Checkbutton(settings, text='Reject outliers when stacking', variable=self.clipping),
+                 'Sigma clipping rejects outlier pixels when combining enough exposures. It can affect changing stellar cores. Set the threshold in Advanced settings.').grid(row=6, column=0, columnspan=2, sticky='w')
+        ttk.Button(settings, text='Advanced settings…', command=self.edit_advanced).grid(row=7, column=0, columnspan=2, sticky='w', pady=(6, 0))
 
-        calibration = ttk.LabelFrame(parent, text='Calibration · automatic', padding=12)
+        self.calibration = tk.StringVar()
+        self.calibration_status = tk.StringVar(value='Choose data to discover nearby calibration files automatically.')
+        calibration_help = lambda: self.calibration_status.get()+'\nLeave the override blank to discover bias, dark and flat files automatically.'
+        calibration = help_tip(ttk.LabelFrame(parent, text='Calibration', padding=12), calibration_help)
         calibration.pack(fill='x', pady=(0, 10))
+        help_tip(entry(calibration, textvariable=self.calibration), calibration_help).pack(fill='x', ipady=4)
+        help_tip(ttk.Button(calibration, text='Override folder…', command=self.choose_calibration),
+                 'Select a folder containing labelled calibration files.').pack(anchor='w', pady=5)
+        help_tip(ttk.Button(calibration, text='Use automatic discovery', command=self.reset_calibration),
+                 calibration_help).pack(anchor='w')
+        self.calibration.trace_add('write', lambda *_: self.update_calibration_status())
         experiment = ttk.LabelFrame(parent, text='Experimental measurements', padding=12)
         experiment.pack(fill='x', pady=(0, 10))
         self.optics_filter = tk.BooleanVar(value=False)
-        ttk.Checkbutton(experiment, text='PSF Fourier filter + 4× peak sampling', variable=self.optics_filter).pack(anchor='w')
-        ttk.Label(experiment, text='Single-star alignment only. Needs an optical PSF from metadata; otherwise uses normal measurements. Science pixels remain unfiltered. Not validated on sky.',
-                  wraplength=265, style='Small.TLabel').pack(fill='x', pady=4)
-        self.calibration = tk.StringVar()
-        self.calibration_status = tk.StringVar(value='Choose data to discover nearby calibration files automatically.')
-        ttk.Label(calibration, textvariable=self.calibration_status, wraplength=265,
-                  style='Small.TLabel').pack(anchor='w', pady=(0,5))
-        entry(calibration, textvariable=self.calibration).pack(fill='x', ipady=4)
-        ttk.Button(calibration, text='Override folder…', command=self.choose_calibration).pack(anchor='w', pady=5)
-        ttk.Button(calibration, text='Use automatic discovery', command=self.reset_calibration).pack(anchor='w')
-        ttk.Label(calibration, text='Leave the override blank to use detected\nbias, dark and flat calibration files.', style='Small.TLabel').pack(anchor='w', pady=5)
-        self.calibration.trace_add('write', lambda *_: self.update_calibration_status())
+        help_tip(ttk.Checkbutton(experiment, text='PSF Fourier filter + 4× peak sampling', variable=self.optics_filter),
+                 'Single-star alignment only. Needs an optical PSF from metadata; otherwise uses normal measurements. Science pixels remain unfiltered. Not validated on sky.').pack(anchor='w')
         self.bind_sidebar_wheel(scroller)
 
     def bind_sidebar_wheel(self, scroller):
@@ -199,12 +206,13 @@ class PastraStackApp:
         top.grid(row=0, column=0, sticky='ew', pady=(0, 8))
         row = ttk.Frame(top)
         row.pack(fill='x')
-        ttk.Label(row, text='Observation').pack(side='left')
+        help_tip(ttk.Label(row, text='Observation'), lambda: 'Switch between processed cubes without rerunning the pipeline.\n'+self.summary.get()).pack(side='left')
         self.selected = tk.StringVar()
         self.observations = ttk.Combobox(row, textvariable=self.selected, state='disabled', width=28)
         self.observations.pack(side='left', padx=6)
+        help_tip(self.observations, lambda: 'Select a processed observation.\n'+self.summary.get())
         self.observations.bind('<<ComboboxSelected>>', lambda _: self.show_groups())
-        ttk.Label(row, text='Groups (%)').pack(side='left', padx=(10, 2))
+        help_tip(ttk.Label(row, text='Groups (%)'), 'Percentage selections, separated by commas. For example: 5, 30, 100 or 10-20. Top 5% is the lucky image.').pack(side='left', padx=(10, 2))
         self.groups = tk.StringVar(value='5, 30, 100')
         entry(row, textvariable=self.groups, width=16).pack(side='left', padx=4, ipady=4)
         self.show_button = ttk.Button(row, text='Show', command=self.show_groups, state='disabled')
@@ -226,22 +234,21 @@ class PastraStackApp:
             button.grid(row=0, column=col, padx=2)
             self.preview_buttons.append(button)
         self.show_reference = tk.BooleanVar(value=True)
-        ttk.Checkbutton(preview_bar, text='Circle reference stars', variable=self.show_reference,
-                        command=self.draw_anchors).grid(row=1, column=0, columnspan=2, sticky='w')
+        help_tip(ttk.Checkbutton(preview_bar, text='Circle reference stars', variable=self.show_reference,
+                        command=self.draw_anchors), 'Show numbered circles around the alignment reference stars.').grid(row=1, column=0, columnspan=2, sticky='w')
         self.pick_anchors = tk.BooleanVar(value=False)
-        ttk.Checkbutton(preview_bar, text='Select anchors by clicking', variable=self.pick_anchors,
-                        command=self.select_mode).grid(row=1, column=2, columnspan=3, sticky='w')
+        help_tip(ttk.Checkbutton(preview_bar, text='Select anchors by clicking', variable=self.pick_anchors,
+                        command=self.select_mode), lambda: self.anchor_hint.get()+'\nClick stars to add or remove anchors; three or more are recommended for rotation.').grid(row=1, column=2, columnspan=3, sticky='w')
         ttk.Button(preview_bar, text='Clear anchors', command=self.clear_anchors).grid(row=1, column=5, padx=2)
         self.anchor_hint = tk.StringVar(value='Preview an exposure to choose reference stars; three or more are recommended for rotation.')
-        ttk.Label(preview_bar, textvariable=self.anchor_hint, style='Small.TLabel', wraplength=680).grid(row=2, column=0, columnspan=6, sticky='w')
-        ttk.Label(parent, textvariable=self.summary, style='Small.TLabel', wraplength=680).grid(row=2, column=0, sticky='ew', pady=(0, 6))
+        help_tip(self.preview_combo, lambda: 'Browse input cubes before processing.\n'+self.anchor_hint.get())
+        for button in self.preview_buttons:
+            help_tip(button, lambda: self.anchor_hint.get())
         self.figure = Figure(figsize=(10, 6), dpi=100, facecolor='#f8fafc')
         ax = self.figure.add_subplot()
         ax.set_axis_off()
-        ax.text(.5, .55, 'Your stacked images will appear here', ha='center', va='center',
+        ax.text(.5, .5, 'No image loaded', ha='center', va='center',
                 transform=ax.transAxes, color='#63758a', fontsize=17)
-        ax.text(.5, .45, 'Choose data to start, or open an existing result.', ha='center',
-                transform=ax.transAxes, color='#63758a', fontsize=11)
         self.tabs = ttk.Notebook(parent)
         self.tabs.grid(row=3, column=0, sticky='nsew')
         self.image_tab = ttk.Frame(self.tabs)
@@ -260,7 +267,7 @@ class PastraStackApp:
             setattr(self, name+'_canvas', canvas)
             ax = figure.add_subplot()
             ax.axis('off')
-            ax.text(.5, .5, 'Open or process an observation to see diagnostics.', ha='center', transform=ax.transAxes)
+            ax.text(.5, .5, 'No result loaded', ha='center', transform=ax.transAxes)
         self.canvas.mpl_connect('button_press_event', self.select_anchor)
         toolbar_frame = ttk.Frame(parent)
         self.image_toolbar_frame = toolbar_frame
@@ -277,39 +284,55 @@ class PastraStackApp:
             button.pack(side='left', padx=(0,4))
             self.navigation_buttons[name] = button
         self.navigation_hint = tk.StringVar(value='Pan: left-drag · Zoom: draw a box')
-        ttk.Label(toolbar_frame, textvariable=self.navigation_hint, style='Small.TLabel', wraplength=180).pack(side='left', padx=5)
-        controls = ttk.LabelFrame(parent, text='Display only · saved pixel values stay unchanged', padding=10)
+        for name, button in self.navigation_buttons.items():
+            help_tip(button, {'Pan': 'Drag with the left mouse button to pan.', 'Zoom': 'Drag a rectangle to zoom.',
+                             'Home': 'Reset the image view.', 'Back': 'Previous view.', 'Forward': 'Next view.',
+                             'Save figure': 'Export the displayed figure.'}[name])
+        controls = help_tip(ttk.LabelFrame(parent, text='Display', padding=10), 'Display settings change the visualization only; saved pixel values stay unchanged.')
         self.display_controls = controls
         controls.grid(row=5, column=0, sticky='ew', pady=(6, 0))
         self.stretch = tk.StringVar(value='Asinh')
         self.palette = tk.StringVar(value='gray')
         self.black, self.white = tk.StringVar(value='5'), tk.StringVar(value='99.9')
-        ttk.Label(controls, text='Scale').grid(row=0, column=0, sticky='w')
+        help_tip(ttk.Label(controls, text='Scale'), 'Choose a linear, logarithmic, asinh or square-root display stretch.').grid(row=0, column=0, sticky='w')
         for col, variable, values in [(1, self.stretch, ['Linear', 'Log', 'Asinh', 'Sqrt']),
                                       (2, self.palette, ['gray', 'magma', 'viridis'])]:
             field = ttk.Combobox(controls, textvariable=variable, values=values, state='readonly', width=10)
             field.grid(row=0, column=col, padx=5)
             field.bind('<<ComboboxSelected>>', self.update_display)
-        ttk.Label(controls, text='Black / white percentiles').grid(row=0, column=3, padx=(10, 4))
+        help_tip(ttk.Label(controls, text='Black / white percentiles'), 'Set the pixel-value percentiles mapped to black and white. This changes visualization only.').grid(row=0, column=3, padx=(10, 4))
         for col, variable in [(4, self.black), (5, self.white)]:
             field = entry(controls, textvariable=variable, width=7)
             field.grid(row=0, column=col, padx=2)
             field.bind('<Return>', self.apply_levels)
         ttk.Button(controls, text='Apply', command=self.apply_levels).grid(row=0, column=6, padx=4)
         self.brightness, self.contrast = tk.DoubleVar(value=0), tk.DoubleVar(value=1)
-        ttk.Label(controls, text='Brightness').grid(row=1, column=0, sticky='w', pady=7)
+        help_tip(ttk.Label(controls, text='Brightness'), 'Shift the display brightness without changing saved pixels.').grid(row=1, column=0, sticky='w', pady=7)
         ttk.Scale(controls, variable=self.brightness, from_=-1, to=1, command=self.update_display).grid(row=1, column=1, columnspan=2, sticky='ew', padx=5)
-        ttk.Label(controls, text='Contrast').grid(row=1, column=3, sticky='e')
+        help_tip(ttk.Label(controls, text='Contrast'), 'Expand or narrow the displayed intensity range.').grid(row=1, column=3, sticky='e')
         ttk.Scale(controls, variable=self.contrast, from_=.25, to=4, command=self.update_display).grid(row=1, column=4, columnspan=2, sticky='ew', padx=5)
         ttk.Button(controls, text='Reset display', command=self.reset_display).grid(row=1, column=6, padx=4)
         self.black_slider, self.white_slider = tk.DoubleVar(value=5), tk.DoubleVar(value=99.9)
-        ttk.Label(controls, text='Black %').grid(row=2, column=0, sticky='w', pady=4)
+        help_tip(ttk.Label(controls, text='Black %'), 'Pixels below this percentile are displayed as black.').grid(row=2, column=0, sticky='w', pady=4)
         ttk.Scale(controls, variable=self.black_slider, from_=0, to=99.99,
                   command=lambda value: self.slide_percentile('black', value)).grid(row=2, column=1, columnspan=2, sticky='ew', padx=5)
-        ttk.Label(controls, text='White %').grid(row=2, column=3, sticky='e')
+        help_tip(ttk.Label(controls, text='White %'), 'Pixels above this percentile are displayed as white.').grid(row=2, column=3, sticky='e')
         ttk.Scale(controls, variable=self.white_slider, from_=.01, to=100,
                   command=lambda value: self.slide_percentile('white', value)).grid(row=2, column=4, columnspan=3, sticky='ew', padx=5)
+        self.comparison_help = 'Compare the unaligned mean with the aligned stack of the same accepted exposures. Widths are descriptive Gaussian fits, not atmospheric seeing.'
+        help_tip(self.tabs, self.tab_help)
         self.tabs.bind('<<NotebookTabChanged>>', self.change_view_tab)
+
+    def tab_help(self):
+        x = self.tabs.winfo_pointerx()-self.tabs.winfo_rootx()
+        y = self.tabs.winfo_pointery()-self.tabs.winfo_rooty()
+        try:
+            index = self.tabs.index(f'@{x},{y}')
+        except tk.TclError:
+            return ''
+        return [self.summary.get(),
+                'Quality, cutoffs and reference positions. Scatter panels show at most 5,000 samples; histograms use all exposures. Tied scores are ordered by original exposure index.',
+                self.comparison_help][index]
 
     def change_view_tab(self, _=None):
         images = self.tabs.select() == str(self.image_tab)
@@ -401,7 +424,7 @@ class PastraStackApp:
             figure.clear()
             ax = figure.add_subplot()
             ax.axis('off')
-            ax.text(.5, .5, 'Process this observation or open a saved result to see diagnostics.',
+            ax.text(.5, .5, 'No result loaded',
                     ha='center', va='center', transform=ax.transAxes, fontsize=9, wrap=True)
             canvas.draw_idle()
         self.current_path.set('Selected input: '+label.replace('\n', ' · '))
@@ -532,7 +555,7 @@ class PastraStackApp:
         self.toolbar.update()
         self.reset_display()
         self.draw_anchors()
-        self.status.set('Preview ready · Previous/Next browse exposures; selecting anchors pins this exposure as the reference.')
+        self.status.set('Preview ready')
 
     def choose_calibration(self):
         if self.busy:
@@ -585,13 +608,13 @@ class PastraStackApp:
         for row, (key, label, help_text) in enumerate(rows):
             value = self.advanced[key]
             fields[key] = tk.StringVar(value='' if value is None else ', '.join(map(str, value)) if isinstance(value, tuple) else str(value))
-            ttk.Label(form, text=label).grid(row=row*2, column=0, sticky='w', padx=(0, 12))
+            help_tip(ttk.Label(form, text=label), help_text).grid(row=row*2, column=0, sticky='w', padx=(0, 12))
             if key == 'bayer':
                 field = ttk.Combobox(form, textvariable=fields[key], values=['auto', 'green', 'none'], state='readonly')
             else:
                 field = entry(form, textvariable=fields[key], width=26)
             field.grid(row=row*2, column=1, sticky='ew')
-            ttk.Label(form, text=help_text, style='Small.TLabel').grid(row=row*2+1, column=0, columnspan=2, sticky='w', pady=(1, 10))
+            help_tip(field, help_text)
 
         def save():
             from . import CoreConfig, ProcessingConfig
@@ -638,6 +661,7 @@ class PastraStackApp:
         if not self.source:
             raise ValueError('Choose input data first.')
         parse_groups(self.groups.get())
+        self.browser.validate_output()
         output = Path(self.output.get()).expanduser()
         if not self.output.get().strip():
             raise ValueError('Choose an output folder.')
@@ -741,8 +765,7 @@ class PastraStackApp:
         for button in (self.start_button, self.open_button):
             button.configure(state='disabled' if busy or self.watching else 'normal')
         self.cancel_button.configure(state='normal' if busy else 'disabled')
-        for widget in (self.output_entry, self.browser.save_here_check):
-            widget.configure(state='disabled' if busy or self.watching else 'normal')
+        self.browser.set_busy(busy or self.watching)
         self.show_button.configure(state='normal' if self.jobs and not busy else 'disabled')
         self.observations.configure(state='readonly' if self.jobs and not busy else 'disabled')
         self.preview_combo.configure(state='readonly' if self.preview_jobs and not busy else 'disabled')
@@ -797,6 +820,8 @@ class PastraStackApp:
                 kind, value = self.events.get_nowait()
                 if kind == 'browser':
                     self.browser.display(value)
+                elif kind == 'output_browser':
+                    self.browser.output_selector.display(value)
                 elif kind == 'watch':
                     generation, ready, messages, pending, error = value
                     if generation != self.watch_generation or not self.watching:
@@ -849,7 +874,7 @@ class PastraStackApp:
                             self.arrays, self.artists, self.overlay_artists = [], [], []
                             ax = self.figure.add_subplot()
                             ax.axis('off')
-                            ax.text(.5, .5, 'No science exposures yet.\nUse “Watch selected folder” to wait for incoming data.',
+                            ax.text(.5, .5, 'No science exposures found',
                                     ha='center', va='center', transform=ax.transAxes)
                             self.tabs.select(self.image_tab)
                             self.canvas.draw_idle()
@@ -914,7 +939,7 @@ class PastraStackApp:
         self.anchor_hint.set(f"Reference exposure {result.get('reference_index', 0)+1} · circles mark alignment reference stars."
                              if self.result_anchors else 'This older result did not save reference-star coordinates; no circles can be shown.')
         self.draw_anchors()
-        self.status.set('Ready · use the toolbar to pan and zoom, or enter other percentage groups.')
+        self.status.set('Ready')
 
     def render_diagnostics(self, result):
         from .diagnostics import draw_quality
@@ -943,9 +968,12 @@ class PastraStackApp:
                 ax.set_title(image['title']+'\n'+label, fontsize=9)
                 ax.set_xlabel('Prepared-input pixels')
                 ax.tick_params(labelsize=8)
-            self.comparison_figure.subplots_adjust(left=.08, right=.98, bottom=.24, top=.86, wspace=.25)
-        import textwrap
-        self.comparison_figure.text(.04, .03, textwrap.fill(info['note'], 95), fontsize=9, va='bottom')
+            self.comparison_figure.subplots_adjust(left=.08, right=.98, bottom=.14, top=.86, wspace=.25)
+        self.comparison_help = info['note']
+        if not images:
+            ax = self.comparison_figure.add_subplot()
+            ax.axis('off')
+            ax.text(.5, .5, 'No comparison saved', ha='center', va='center', transform=ax.transAxes)
         self.comparison_canvas.draw_idle()
 
     def apply_levels(self, _=None):

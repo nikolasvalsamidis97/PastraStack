@@ -40,16 +40,24 @@ Drizzle defaults to footprint 0.8 and output pixel width 0.5. Choose single-star
 translation or multiple-star rotation and translation for alignment. Calibration
 and advanced processing settings are available in the same column.
 
-The **Save results to** field below **Open result** in the file browser shows
-the new result folder. By default, it is created beside a selected input folder, or in
-the same directory as a selected FITS file (the first file for a multi-file
-selection). For example, selecting `/data/night_1` saves into
-`/data/pastrastack_<timestamp>/`; selecting `/data/night_1/cube.fits` saves into
-`/data/night_1/pastrastack_<timestamp>/`. Tick **Save here** to pin the selected
-browser folder (or the displayed folder when nothing is selected) as the save
-location. Browsing elsewhere does not change that pinned destination. Unticking
-restores the automatic location beside the input. Editing the path also enables
-the override.
+**Save here** is checked by default. It hides the output selector and uses a new
+result folder beside a selected input folder, or in the same directory as a
+selected FITS file (the first file for a multi-file selection). For example,
+selecting `/data/night_1` saves into `/data/pastrastack_<timestamp>/`; selecting
+`/data/night_1/cube.fits` saves into `/data/night_1/pastrastack_<timestamp>/`.
+
+Uncheck **Save here** to reveal an independent **Save results to** folder browser
+and **Result name** field. Select a destination folder, or double-click to enter
+it; with no selection, the displayed folder is used. Change the name to name the
+new result directory. Existing results are never overwritten. Switching back to
+**Save here** restores the automatic location; unchecking again restores your
+custom destination and name. Output browsing does not change the input preview.
+
+Hover over a label or control for its explanation—for example, **Output pixel
+width** explains that 0.5 gives twice as many pixels per axis. The same help is
+available when tabbing into controls. Calibration details, reference-selection
+hints, display explanations and diagnostic notes are provided as tooltips rather
+than permanent help paragraphs. Live progress and error messages remain visible.
 
 The **Files** column is an embedded browser: double-click folders to navigate,
 select a cube (or several 2-D FITS files) and click **Use as input**. With nothing

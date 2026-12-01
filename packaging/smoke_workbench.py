@@ -59,15 +59,37 @@ def main():
                 automatic = app.output.get()
                 custom = folder/'custom_output'
                 custom.mkdir()
-                app.browser.navigate(custom)
-                app.browser.save_here.set(True)
-                app.browser.toggle_save_here()
-                assert Path(app.output.get()).parent == custom
-                app.browser.navigate(folder)
-                assert Path(app.output.get()).parent == custom  # Navigation does not move a pinned destination.
+                assert app.browser.save_here.get()
+                assert not app.browser.output_selector.winfo_manager()
                 app.browser.save_here.set(False)
                 app.browser.toggle_save_here()
+                assert app.browser.output_selector.winfo_manager() == 'pack'
+                app.browser.output_selector.navigate(custom)
+                app.browser.output_selector.name.set('my_stack')
+                assert Path(app.output.get()) == custom/'my_stack'
+                assert app.browser.directory == folder  # Output browsing is independent.
+                app.browser.output_selector.name.set('../invalid')
+                try:
+                    app.browser.validate_output()
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError('Invalid result name accepted')
+                app.browser.output_selector.name.set('my_stack')
+                app.browser.save_here.set(True)
+                app.browser.toggle_save_here()
+                assert not app.browser.output_selector.winfo_manager()
                 assert app.output.get() == automatic
+                app.browser.save_here.set(False)
+                app.browser.toggle_save_here()
+                assert Path(app.output.get()) == custom/'my_stack'
+                tooltip = app.output_scale_label.help_tip
+                tooltip.show()
+                root.update_idletasks()
+                assert tooltip.window is not None
+                assert '0.5 gives twice' in tooltip.text
+                tooltip.hide()
+                assert tooltip.window is None
                 app.method.set('Mean')
                 app.output.set(str(folder/'result'))
                 app.start_stack()
@@ -79,8 +101,8 @@ def main():
                 app.set_source(str(incoming))
                 state = 2
             elif state == 2:
-                assert app.browser.save_here.get()  # Explicit output edits persist across input changes.
-                app.browser.save_here.set(False)
+                assert not app.browser.save_here.get()  # Explicit output edits persist across input changes.
+                app.browser.save_here.set(True)
                 app.browser.toggle_save_here()
                 assert app.output.get() == app.browser.default_output
                 assert 'Empty observing folder' in app.summary.get()

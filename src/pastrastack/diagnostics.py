@@ -143,8 +143,6 @@ def draw_quality(figure, info):
     lines += [f'{count} × {reason}' for reason, count in sorted(info['rejections'].items(), key=lambda p: -p[1])[:5]] or ['None']
     if len(info['rejections']) > 5:
         lines.append('More reasons are recorded in data/ranking.fits.')
-    lines += ['','Scatter panels show at most 5,000 samples; histogram uses all exposures.',
-              'Tied quality values are ordered by original exposure index.']
     import textwrap
     rejected.text(0, 1, '\n'.join(textwrap.fill(line, 43) for line in lines), va='top', fontsize=8)
     for ax in (hist, scatter, sequence):

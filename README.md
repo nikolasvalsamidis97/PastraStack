@@ -9,8 +9,8 @@ The lower-level `align()` API remains available.
 
 ## Download the desktop app
 
-- **[Download for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.2/PastraStack-0.1.2-macOS-arm64.dmg)** — Apple Silicon, macOS 14+. Open it, drag PastraStack to Applications, then eject it.
-- **[Download for Windows (.zip)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.2/PastraStack-0.1.2-Windows-x64.zip)** — Windows 10/11 x64. Extract All and open `PastraStack.exe`; keep the whole extracted folder together.
+- **[Download for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/PastraStack-0.1.3-macOS-arm64.dmg)** — Apple Silicon, macOS 14+. Open it, drag PastraStack to Applications, then eject it.
+- **[Download for Windows (.zip)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/PastraStack-0.1.3-Windows-x64.zip)** — Windows 10/11 x64. Extract All and open `PastraStack.exe`; keep the whole extracted folder together.
 
 Python and the scientific libraries are included. The repository and downloads
 are public. These are research previews: the Mac app is ad-hoc signed without
@@ -19,9 +19,8 @@ See the [release checklist](RELEASE_STATUS.md) for publication status and deferr
 
 ## Desktop interface
 
-The embedded browser, diagnostics, folder watching and experimental filtering
-described below are available in the current source/local development app. The
-published 0.1.2 downloads do not yet include these additions.
+Version 0.1.3 includes the embedded browser, diagnostics, folder watching,
+experimental filtering and the reversible red observation theme described below.
 
 A standalone Apple Silicon macOS build is available locally as
 `~/Applications/PastraStack.app`. Double-click it in Finder; Python and the

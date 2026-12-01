@@ -97,7 +97,7 @@ def comparison_summary(result, quality):
     path = result.output_dir/'data/unaligned.fits'
     if not path.is_file():
         return {'images': [], 'note': 'This older result has no unaligned comparison. New runs save it automatically.'}
-    raw = fits.getdata(path)
+    raw = fits.getdata(path, memmap=False)
     aligned = result.all_image
     xy = np.asarray(result._metadata['reference_xy'])
     origin = np.asarray(result._metadata['origin_xy'])

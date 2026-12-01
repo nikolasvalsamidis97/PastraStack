@@ -26,9 +26,9 @@ def test_unaligned_mean_uses_same_accepted_frames_and_opens_without_source(tmp_p
         result = stack(cube, output_dir=tmp_path/'out', method=method, verbose=False,
                        reference_index=3, processing=ProcessingConfig(bad_pixels=False))
     assert len(result.ranked_indices) == 7
-    saved = fits.getdata(result.output_dir/'data/unaligned.fits')
+    saved = fits.getdata(result.output_dir/'data/unaligned.fits', memmap=False)
     np.testing.assert_allclose(saved, cube[result.ranked_indices].mean(axis=0), rtol=1e-7)
-    assert np.all(fits.getdata(result.output_dir/'data/unaligned.fits', 'COVERAGE') == 7)
+    assert np.all(fits.getdata(result.output_dir/'data/unaligned.fits', 'COVERAGE', memmap=False) == 7)
     info = quality_summary(result, '5,43,50-100')
     assert sum(info['histogram']) == 7
     assert [row['count'] for row in info['thresholds']] == [1,4,3]

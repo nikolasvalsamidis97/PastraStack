@@ -951,7 +951,7 @@ class PastraStackApp:
         rows = (len(images) + cols - 1) // cols
         first = None
         for i, info in enumerate(images):
-            data, header = fits.getdata(info['path'], header=True)
+            data, header = fits.getdata(info['path'], header=True, memmap=False)
             ax = self.figure.add_subplot(rows, cols, i+1, sharex=first, sharey=first)
             first = ax if first is None else first
             scale = header.get('OUTSCALE', 1.)
@@ -984,7 +984,7 @@ class PastraStackApp:
         self.comparison_figure.clear()
         images = info['images']
         if images:
-            arrays = [fits.getdata(image['path'])/image['scale']**2 for image in images]
+            arrays = [fits.getdata(image['path'], memmap=False)/image['scale']**2 for image in images]
             finite = arrays[-1][np.isfinite(arrays[-1])]
             lo, hi = np.percentile(finite, [5, 99.9])
             norm = ImageNormalize(vmin=lo, vmax=max(hi, lo+1e-10), stretch=AsinhStretch())

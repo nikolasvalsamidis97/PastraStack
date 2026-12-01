@@ -40,18 +40,21 @@ Drizzle defaults to footprint 0.8 and output pixel width 0.5. Choose single-star
 translation or multiple-star rotation and translation for alignment. Calibration
 and advanced processing settings are available in the same column.
 
-The compact **Save results to** row above the right-hand viewer shows the new
-result folder. By default, it is created beside a selected input folder, or in
+The **Save results to** field below **Open result** in the file browser shows
+the new result folder. By default, it is created beside a selected input folder, or in
 the same directory as a selected FITS file (the first file for a multi-file
 selection). For example, selecting `/data/night_1` saves into
 `/data/pastrastack_<timestamp>/`; selecting `/data/night_1/cube.fits` saves into
-`/data/night_1/pastrastack_<timestamp>/`. Use **Change…** to override it.
+`/data/night_1/pastrastack_<timestamp>/`. Tick **Save here** to pin the selected
+browser folder (or the displayed folder when nothing is selected) as the save
+location. Browsing elsewhere does not change that pinned destination. Unticking
+restores the automatic location beside the input. Editing the path also enables
+the override.
 
 The **Files** column is an embedded browser: double-click folders to navigate,
 select a cube (or several 2-D FITS files) and click **Use as input**. With nothing
 selected, that button uses the displayed folder. **Open result** opens a saved
-run; **Save here** chooses a parent for a new output folder. Back, Up, Home and
-Refresh stay inside the app. Drag the column dividers or use **Show / hide files**
+run. Back, Up, Home and Refresh stay inside the app. Drag the column dividers
 to make more room for plots. The footer shows the full input path currently being
 searched/read, and matching visible files are highlighted blue.
 

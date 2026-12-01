@@ -56,6 +56,18 @@ def main():
                 if not app.browser.tree.exists(str(folder/'science.fits')):
                     root.after(100, step)
                     return
+                automatic = app.output.get()
+                custom = folder/'custom_output'
+                custom.mkdir()
+                app.browser.navigate(custom)
+                app.browser.save_here.set(True)
+                app.browser.toggle_save_here()
+                assert Path(app.output.get()).parent == custom
+                app.browser.navigate(folder)
+                assert Path(app.output.get()).parent == custom  # Navigation does not move a pinned destination.
+                app.browser.save_here.set(False)
+                app.browser.toggle_save_here()
+                assert app.output.get() == automatic
                 app.method.set('Mean')
                 app.output.set(str(folder/'result'))
                 app.start_stack()
@@ -67,6 +79,10 @@ def main():
                 app.set_source(str(incoming))
                 state = 2
             elif state == 2:
+                assert app.browser.save_here.get()  # Explicit output edits persist across input changes.
+                app.browser.save_here.set(False)
+                app.browser.toggle_save_here()
+                assert app.output.get() == app.browser.default_output
                 assert 'Empty observing folder' in app.summary.get()
                 assert Path(app.output.get()).parent == incoming.parent
                 app.output.set(str(folder/'watched_results'))

@@ -83,21 +83,11 @@ class PastraStackApp:
         header.grid(row=0, column=0, sticky='ew')
         ttk.Label(header, text='PastraStack', style='Header.TLabel').pack(side='left')
         ttk.Label(header, text='  /  Imaging workbench', style='Small.TLabel').pack(side='left', pady=8)
-        self.open_button = ttk.Button(header, text='Open saved result…', command=self.open_result)
-        self.open_button.pack(side='right')
-
         body = ttk.Panedwindow(root, orient='horizontal')
         body.grid(row=1, column=0, sticky='nsew')
         from .gui_browser import FileBrowser
         self.browser = FileBrowser(body, self)
         body.add(self.browser, weight=0)
-        def toggle_browser():
-            if str(self.browser) in body.panes():
-                body.forget(self.browser)
-            else:
-                body.insert(0, self.browser, weight=0)
-                body.sashpos(0, 240)
-        ttk.Button(header, text='Show / hide files', command=toggle_browser).pack(side='right', padx=8)
         sidebar = ttk.Frame(body, width=320)
         body.add(sidebar, weight=0)
         sidebar.pack_propagate(False)
@@ -207,14 +197,6 @@ class PastraStackApp:
         parent.rowconfigure(3, weight=1)
         top = ttk.Frame(parent)
         top.grid(row=0, column=0, sticky='ew', pady=(0, 8))
-        output = ttk.Frame(top)
-        output.pack(fill='x', pady=(0, 8))
-        ttk.Label(output, text='Save results to').pack(side='left', padx=(0, 6))
-        self.output = tk.StringVar()
-        self.output_entry = entry(output, textvariable=self.output)
-        self.output_entry.pack(side='left', fill='x', expand=True, ipady=4)
-        self.output_button = ttk.Button(output, text='Change…', command=self.choose_output)
-        self.output_button.pack(side='left', padx=(6, 0))
         row = ttk.Frame(top)
         row.pack(fill='x')
         ttk.Label(row, text='Observation').pack(side='left')
@@ -424,7 +406,7 @@ class PastraStackApp:
             canvas.draw_idle()
         self.current_path.set('Selected input: '+label.replace('\n', ' · '))
         self.browser.navigate(parent)
-        self.output.set(str(first.parent / ('pastrastack_' + datetime.now().strftime('%Y%m%d_%H%M%S'))))
+        self.browser.set_default_output(first.parent / ('pastrastack_' + datetime.now().strftime('%Y%m%d_%H%M%S')))
         self.load_preview(0)
 
     def load_preview(self, index=None):
@@ -551,14 +533,6 @@ class PastraStackApp:
         self.reset_display()
         self.draw_anchors()
         self.status.set('Preview ready · Previous/Next browse exposures; selecting anchors pins this exposure as the reference.')
-
-    def choose_output(self):
-        if not self.busy and not self.watching:
-            path = filedialog.askdirectory(parent=self.root, title='Choose where to create the new result folder', initialdir=self.history.start('output'))
-            if path:
-                self.history.remember('output', path)
-                self.history.remember('result', path)
-                self.output.set(str(Path(path) / ('pastrastack_' + datetime.now().strftime('%Y%m%d_%H%M%S'))))
 
     def choose_calibration(self):
         if self.busy:
@@ -693,14 +667,6 @@ class PastraStackApp:
                         'automatic_calibration': not bool(self.calibration.get().strip()),
                         'selections': self.selections, 'groups': self.groups.get()}
 
-    def open_result(self):
-        if self.busy or self.watching:
-            return
-        path = filedialog.askdirectory(parent=self.root, title='Open saved result or batch folder', initialdir=self.history.start('result'))
-        if path:
-            self.history.remember('result', Path(path).parent)
-            self.start_job({'action': 'open', 'path': path, 'groups': self.groups.get()})
-
     def toggle_watch(self):
         if self.watching:
             self.stop_watch()
@@ -775,7 +741,7 @@ class PastraStackApp:
         for button in (self.start_button, self.open_button):
             button.configure(state='disabled' if busy or self.watching else 'normal')
         self.cancel_button.configure(state='normal' if busy else 'disabled')
-        for widget in (self.output_entry, self.output_button):
+        for widget in (self.output_entry, self.browser.save_here_check):
             widget.configure(state='disabled' if busy or self.watching else 'normal')
         self.show_button.configure(state='normal' if self.jobs and not busy else 'disabled')
         self.observations.configure(state='readonly' if self.jobs and not busy else 'disabled')

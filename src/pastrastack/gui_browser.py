@@ -62,9 +62,21 @@ class FileBrowser(ttk.Frame):
         self.tree.bind('<Return>', self.activate)
         actions = ttk.Frame(self)
         actions.grid(row=4, column=0, sticky='ew')
-        for label, command in [('Use as input', self.use_input), ('Open result', self.open_result),
-                               ('Save here', self.use_output)]:
-            ttk.Button(actions, text=label, command=command, padding=4).pack(fill='x', pady=2)
+        ttk.Button(actions, text='Use as input', command=self.use_input, padding=4).pack(fill='x', pady=2)
+        app.open_button = ttk.Button(actions, text='Open result', command=self.open_result, padding=4)
+        app.open_button.pack(fill='x', pady=2)
+        ttk.Label(actions, text='Save results to', style='Small.TLabel').pack(anchor='w', pady=(6, 2))
+        from .gui import entry
+        app.output = tk.StringVar()
+        app.output_entry = entry(actions, textvariable=app.output, width=20)
+        app.output_entry.pack(fill='x', ipady=4)
+        self.default_output = ''
+        self.setting_output = False
+        self.save_here = tk.BooleanVar(value=False)
+        self.save_here_check = ttk.Checkbutton(actions, text='Save here', variable=self.save_here,
+                                              command=self.toggle_save_here)
+        self.save_here_check.pack(anchor='w', pady=4)
+        app.output.trace_add('write', self.output_edited)
         self.message = tk.StringVar(value='Folders, FITS files and saved results')
         ttk.Label(self, textvariable=self.message, wraplength=230, style='Small.TLabel').grid(row=5, column=0, sticky='ew', pady=6)
         app.watch_button = ttk.Button(self, text='Watch selected folder', command=app.toggle_watch)
@@ -132,6 +144,29 @@ class FileBrowser(ttk.Frame):
             path = next(iter(self.chosen()), self.directory)
             self.app.start_job({'action': 'open', 'path': str(path), 'groups': self.app.groups.get()})
 
+    def set_output(self, path):
+        self.setting_output = True
+        try:
+            self.app.output.set(str(path))
+        finally:
+            self.setting_output = False
+
+    def set_default_output(self, path):
+        self.default_output = str(path)
+        if not self.save_here.get():
+            self.set_output(path)
+
+    def output_edited(self, *_):
+        # Typing a destination is an explicit override too.
+        if not self.setting_output:
+            self.save_here.set(True)
+
+    def toggle_save_here(self):
+        if self.save_here.get():
+            self.use_output()
+        else:
+            self.set_output(self.default_output)
+
     def use_output(self):
         from datetime import datetime
         if self.app.busy or self.app.watching:
@@ -139,7 +174,7 @@ class FileBrowser(ttk.Frame):
         path = next(iter(self.chosen()), self.directory)
         if not path.is_dir():
             path = path.parent
-        self.app.output.set(str(path / ('pastrastack_'+datetime.now().strftime('%Y%m%d_%H%M%S'))))
+        self.set_output(path / ('pastrastack_'+datetime.now().strftime('%Y%m%d_%H%M%S')))
         self.app.history.remember('output', path)
 
     def highlight(self, path):

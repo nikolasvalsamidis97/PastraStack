@@ -15,6 +15,19 @@ The script creates `.venv-app`, installs the pinned build dependencies and write
 to `~/Applications`. Do not copy just the executable from inside the bundle.
 Rebuild after Python source changes; an installed app does not load the checkout.
 
+For local development updates, close the installed app and run:
+
+```sh
+python3 packaging/macos/install_local.py
+```
+
+This verifies the build, archives the previous version, updates
+`~/Applications/PastraStack.app` while preserving its outer folder identity, and
+registers it as the launch target. Legacy development backups are moved into
+`.noindex` folders so Spotlight does not offer older builds under the same name.
+Avoid moving the installed `.app` into a backup directory: macOS launchers can
+follow the moved bundle and keep opening that old version.
+
 Create the single-file drag-to-Applications download from that bundle:
 
 ```sh

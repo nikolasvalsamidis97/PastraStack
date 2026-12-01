@@ -52,6 +52,7 @@ def main():
                 return
             if state == 0:
                 assert app.preview_info['count'] == 12
+                assert Path(app.output.get()).parent == folder
                 if not app.browser.tree.exists(str(folder/'science.fits')):
                     root.after(100, step)
                     return
@@ -67,6 +68,7 @@ def main():
                 state = 2
             elif state == 2:
                 assert 'Empty observing folder' in app.summary.get()
+                assert Path(app.output.get()).parent == incoming.parent
                 app.output.set(str(folder/'watched_results'))
                 app.toggle_watch()
                 assert app.watching

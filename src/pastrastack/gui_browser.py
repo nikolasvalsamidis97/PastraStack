@@ -67,6 +67,11 @@ class FileBrowser(ttk.Frame):
             ttk.Button(actions, text=label, command=command, padding=4).pack(fill='x', pady=2)
         self.message = tk.StringVar(value='Folders, FITS files and saved results')
         ttk.Label(self, textvariable=self.message, wraplength=230, style='Small.TLabel').grid(row=5, column=0, sticky='ew', pady=6)
+        app.watch_button = ttk.Button(self, text='Watch selected folder', command=app.toggle_watch)
+        app.watch_button.grid(row=6, column=0, sticky='ew', pady=(4, 0))
+        app.watch_status = tk.StringVar(value='New cubes only · 20 seconds stable · automatic reference')
+        ttk.Label(self, textvariable=app.watch_status, wraplength=230, style='Small.TLabel').grid(
+            row=7, column=0, sticky='ew', pady=4)
         self.navigate(self.directory, remember=False)
 
     def navigate(self, path, *, remember=True):

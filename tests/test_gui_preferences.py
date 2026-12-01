@@ -21,7 +21,7 @@ def test_dialog_history_survives_restart_and_save_starts_beside_data(tmp_path):
     assert reopened.start('output') == str(data.parent)
     reopened.source(data/'cube.fits')
     assert reopened.start('input') == str(data)
-    assert reopened.start('output') == str(data.parent)
+    assert reopened.start('output') == str(data)
     assert reopened.start('result') == str(saved)
 
 

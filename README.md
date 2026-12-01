@@ -33,11 +33,19 @@ See [macOS build instructions](packaging/macos/README.md) for reproducible packa
 In the research workspace, open `Test_scripts/open_interface.py` in VS Code and
 choose **Run Python File**. The desktop window opens without starting processing.
 
-Choose a FITS cube, multiple 2-D FITS exposures, or an observing folder; choose a
-new output folder; then select Mean or Drizzle and click **Align & stack**.
+Choose a FITS cube, multiple 2-D FITS exposures, or an observing folder in the
+**Files** browser. The middle column holds stacking settings; select Mean or
+Drizzle and click **Align & stack**.
 Drizzle defaults to footprint 0.8 and output pixel width 0.5. Choose single-star
 translation or multiple-star rotation and translation for alignment. Calibration
-and advanced processing settings are available in the same window.
+and advanced processing settings are available in the same column.
+
+The compact **Save results to** row above the right-hand viewer shows the new
+result folder. By default, it is created beside a selected input folder, or in
+the same directory as a selected FITS file (the first file for a multi-file
+selection). For example, selecting `/data/night_1` saves into
+`/data/pastrastack_<timestamp>/`; selecting `/data/night_1/cube.fits` saves into
+`/data/night_1/pastrastack_<timestamp>/`. Use **Change…** to override it.
 
 The **Files** column is an embedded browser: double-click folders to navigate,
 select a cube (or several 2-D FITS files) and click **Use as input**. With nothing
@@ -65,7 +73,7 @@ for drizzle. Gaussian major/minor FWHM and ellipticity are descriptive measureme
 in prepared-input pixels, **not an atmospheric seeing calibration**. Unsuitable
 fits are reported as unavailable; blends and complex PSFs need inspection.
 
-**Watch new cubes in this folder** captures the current settings and processes
+**Watch selected folder** captures the current settings and processes
 new science cubes sequentially into separate subfolders of the chosen output.
 It ignores files already present when watching starts, calibration/header files,
 saved results and individual 2-D exposures. Each cube gets automatic reference

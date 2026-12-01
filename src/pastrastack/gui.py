@@ -129,27 +129,7 @@ class PastraStackApp:
         content = scroller.create_window((0, 0), window=parent, anchor='nw')
         parent.bind('<Configure>', lambda _: scroller.configure(scrollregion=scroller.bbox('all')))
         scroller.bind('<Configure>', lambda event: scroller.itemconfigure(content, width=event.width))
-        data = ttk.LabelFrame(parent, text='1  Choose your data', padding=12)
-        data.pack(fill='x', pady=(0, 10))
-        buttons = ttk.Frame(data)
-        buttons.pack(fill='x')
-        ttk.Button(buttons, text='FITS file(s)…', command=self.choose_files).pack(side='left')
-        ttk.Button(buttons, text='Folder…', command=self.choose_folder).pack(side='left', padx=4)
-        self.source_label = tk.StringVar(value='Choose a cube, individual exposures,\nor an observing folder.')
-        ttk.Label(data, textvariable=self.source_label, wraplength=280, style='Small.TLabel').pack(fill='x', pady=(8, 0))
-        self.watch_button = ttk.Button(data, text='Watch new cubes in this folder', command=self.toggle_watch)
-        self.watch_button.pack(fill='x', pady=(8, 0))
-        self.watch_status = tk.StringVar(value='New cubes only · 20 seconds stable · automatic reference')
-        ttk.Label(data, textvariable=self.watch_status, wraplength=265, style='Small.TLabel').pack(fill='x', pady=4)
-
-        output = ttk.LabelFrame(parent, text='2  Save results', padding=12)
-        output.pack(fill='x', pady=(0, 10))
-        self.output = tk.StringVar()
-        entry(output, textvariable=self.output).pack(fill='x', ipady=4)
-        ttk.Button(output, text='Choose parent folder…', command=self.choose_output).pack(anchor='w', pady=(5, 0))
-        ttk.Label(output, text='A new result folder is created. Existing results\nare never overwritten.', style='Small.TLabel').pack(anchor='w', pady=5)
-
-        settings = ttk.LabelFrame(parent, text='3  Stack settings', padding=12)
+        settings = ttk.LabelFrame(parent, text='Stack settings', padding=12)
         settings.pack(fill='x', pady=(0, 10))
         self.method = tk.StringVar(value='Drizzle')
         ttk.Label(settings, text='Method').grid(row=0, column=0, sticky='w')
@@ -225,8 +205,18 @@ class PastraStackApp:
         from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
         parent.columnconfigure(0, weight=1)
         parent.rowconfigure(3, weight=1)
-        row = ttk.Frame(parent)
-        row.grid(row=0, column=0, sticky='ew', pady=(0, 8))
+        top = ttk.Frame(parent)
+        top.grid(row=0, column=0, sticky='ew', pady=(0, 8))
+        output = ttk.Frame(top)
+        output.pack(fill='x', pady=(0, 8))
+        ttk.Label(output, text='Save results to').pack(side='left', padx=(0, 6))
+        self.output = tk.StringVar()
+        self.output_entry = entry(output, textvariable=self.output)
+        self.output_entry.pack(side='left', fill='x', expand=True, ipady=4)
+        self.output_button = ttk.Button(output, text='Change…', command=self.choose_output)
+        self.output_button.pack(side='left', padx=(6, 0))
+        row = ttk.Frame(top)
+        row.pack(fill='x')
         ttk.Label(row, text='Observation').pack(side='left')
         self.selected = tk.StringVar()
         self.observations = ttk.Combobox(row, textvariable=self.selected, state='disabled', width=28)
@@ -424,7 +414,6 @@ class PastraStackApp:
             first = Path(source)
             label = str(first)
             parent = first if first.is_dir() else first.parent
-        self.source_label.set(label)
         for figure, canvas in ((self.quality_figure, self.quality_canvas),
                                (self.comparison_figure, self.comparison_canvas)):
             figure.clear()
@@ -435,7 +424,7 @@ class PastraStackApp:
             canvas.draw_idle()
         self.current_path.set('Selected input: '+label.replace('\n', ' · '))
         self.browser.navigate(parent)
-        self.output.set(str(parent / ('pastrastack_' + datetime.now().strftime('%Y%m%d_%H%M%S'))))
+        self.output.set(str(first.parent / ('pastrastack_' + datetime.now().strftime('%Y%m%d_%H%M%S'))))
         self.load_preview(0)
 
     def load_preview(self, index=None):
@@ -563,23 +552,8 @@ class PastraStackApp:
         self.draw_anchors()
         self.status.set('Preview ready · Previous/Next browse exposures; selecting anchors pins this exposure as the reference.')
 
-    def choose_files(self):
-        if self.busy:
-            return
-        paths = filedialog.askopenfilenames(parent=self.root, title='Choose one FITS cube or several 2-D exposures',
-                                           initialdir=self.history.start('input'),
-                                           filetypes=[('FITS images', '*.fits *.fit *.fts'), ('All files', '*')])
-        if paths:
-            self.set_source(paths[0] if len(paths) == 1 else list(paths))
-
-    def choose_folder(self):
-        if not self.busy:
-            path = filedialog.askdirectory(parent=self.root, title='Choose an observing folder', initialdir=self.history.start('input'))
-            if path:
-                self.set_source(path)
-
     def choose_output(self):
-        if not self.busy:
+        if not self.busy and not self.watching:
             path = filedialog.askdirectory(parent=self.root, title='Choose where to create the new result folder', initialdir=self.history.start('output'))
             if path:
                 self.history.remember('output', path)
@@ -748,7 +722,7 @@ class PastraStackApp:
         stop = self.watch_stop
         source, output = self.source, self.output.get()
         self.watch_output = Path(output)
-        self.watch_button.configure(text='Stop watching (keep current job)')
+        self.watch_button.configure(text='Stop watching')
         self.watch_status.set('Recording existing files; only new cubes will be queued…')
         self.set_busy(False)
         self.append_log(f'Watching {source}. Settings are captured now; each new cube uses an automatic reference. '
@@ -770,7 +744,7 @@ class PastraStackApp:
         self.watch_generation += 1
         self.watch_stop.set()
         self.watch_queue.clear()
-        self.watch_button.configure(text='Watch new cubes in this folder')
+        self.watch_button.configure(text='Watch selected folder')
         self.watch_status.set('Watching stopped. Pending jobs cleared; current job can finish.')
         self.set_busy(self.busy)
 
@@ -801,6 +775,8 @@ class PastraStackApp:
         for button in (self.start_button, self.open_button):
             button.configure(state='disabled' if busy or self.watching else 'normal')
         self.cancel_button.configure(state='normal' if busy else 'disabled')
+        for widget in (self.output_entry, self.output_button):
+            widget.configure(state='disabled' if busy or self.watching else 'normal')
         self.show_button.configure(state='normal' if self.jobs and not busy else 'disabled')
         self.observations.configure(state='readonly' if self.jobs and not busy else 'disabled')
         self.preview_combo.configure(state='readonly' if self.preview_jobs and not busy else 'disabled')
@@ -907,7 +883,7 @@ class PastraStackApp:
                             self.arrays, self.artists, self.overlay_artists = [], [], []
                             ax = self.figure.add_subplot()
                             ax.axis('off')
-                            ax.text(.5, .5, 'No science exposures yet.\nUse “Watch new cubes” to wait for incoming data.',
+                            ax.text(.5, .5, 'No science exposures yet.\nUse “Watch selected folder” to wait for incoming data.',
                                     ha='center', va='center', transform=ax.transAxes)
                             self.tabs.select(self.image_tab)
                             self.canvas.draw_idle()

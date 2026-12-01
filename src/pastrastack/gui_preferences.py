@@ -36,9 +36,9 @@ class DialogHistory:
         first = Path(source[0] if isinstance(source, (list,tuple)) else source).expanduser().resolve()
         data_folder = first if first.is_dir() else first.parent
         self.locations['input'] = str(first.parent)
-        # Start Save beside the selected data directory, not at the filesystem root.
-        self.locations['output'] = str(data_folder.parent)
-        self.locations.setdefault('result', str(data_folder.parent))
+        # Save beside a selected folder, or alongside a selected FITS file.
+        self.locations['output'] = str(first.parent)
+        self.locations.setdefault('result', str(first.parent))
         self.locations['calibration'] = str(data_folder.parent)
         self.save()
 

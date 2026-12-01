@@ -3,13 +3,16 @@
 | Item | Status | Evidence / remaining prerequisite |
 |---|---|---|
 | Public repository and downloads | Complete | Repository visibility changed to public on 2026-11-30; source history checked for credential patterns and observation files. |
-| PyPI 0.1.1 | Complete | Published by Trusted Publishing after 234 installed-wheel tests passed on Linux; a fresh pip download was verified. |
-| Matching 0.1.1 desktop downloads | Complete | [Public release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/v0.1.1): Mac DMG and Windows ZIP, packaged processing checks and Windows window checks passed; uploaded checksums and anonymous downloads verified. |
+| PyPI 0.1.2 | Complete | Published by Trusted Publishing after 277 installed-wheel tests passed on Linux; a fresh public wheel download/install, digest and source contents were verified. |
+| Matching 0.1.2 desktop downloads | Complete | [Public release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/v0.1.2): Mac DMG and Windows ZIP; core and multi-star Mean/Drizzle bundle checks passed, as did the Windows window check and 277 Windows tests. Asset digests, public links and checksum download verified. |
+| Signed radius-8 centroid and speed optimizations | Complete | Production implemented and released; all three simulated catalogues/sequences preserve the verified prototype/optimization results. See [performance evidence](validation/speed-implementation-0.1.2.json). |
 | Numerical and real-data integration checks | Complete | [Validation evidence](validation/README.md), including independent aberrated-pupil FFTs and bias-calibrated Alopeke exposures. |
 | Comparison with AstraLux | Deferred at user request | Comparison and pipeline installation were set aside on 2026-11-30. No external-reduction equivalence is claimed; revisit if pipeline access becomes available. |
 | Calibrated on-sky Strehl validation | Deferred at user request | Set aside on 2026-12-01. No calibrated on-sky validation is claimed. |
 | Apple Developer ID signing and notarization | Skipped at user request | Optional helpers remain available; the distributed app is ad-hoc signed and unnotarized. |
 | Windows trusted publisher signing | Skipped at user request | Optional SignTool helper remains available; the distributed executables are unsigned. |
+
+[Release verification](validation/release-0.1.2-verification.json) records the source commit, CI runs and artifact digests.
 
 The research preview can be distributed while those prerequisites are outstanding.
 Do not describe the preview as notarized, Windows publisher-signed, or externally

@@ -160,3 +160,7 @@ relative to prior runs. These are warm-cache wall times on the development M1,
 not precise throughput guarantees. The earlier prototypes gave 23–30% reductions.
 The full source suite passes 277 tests. These speedups concern multi-star rigid
 alignment; the separate core/template matcher already reused its statistics.
+
+[Release 0.1.2 verification](release-0.1.2-verification.json) records successful
+Mac, Linux installed-wheel and Windows checks, the published source commit,
+desktop asset hashes and fresh public PyPI installation verification.

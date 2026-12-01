@@ -1,6 +1,6 @@
 """Local sharp-core registration, kept separate from image-quality ranking."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from astropy.stats import sigma_clipped_stats
@@ -19,8 +19,13 @@ class CoreConfig:
     min_peak_ratio: float = 1.05
     saturation: float | None = None
     reference_xy: tuple[float, float] | None = None
+    optics_filter: bool = False
+    peak_oversample: int = 4
+    _optics_kernel: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
+        if self.peak_oversample not in (2, 4):
+            raise ValueError('peak_oversample must be 2 or 4')
         for name in ('search_radius', 'aperture_radius', 'template_sigma', 'min_snr'):
             if not np.isfinite(getattr(self, name)) or getattr(self, name) <= 0:
                 raise ValueError(f'{name} must be positive and finite')
@@ -61,8 +66,10 @@ def locate_core(frame, predicted_xy, config, *, background=None, noise=None):
 
     The Gaussian is a registration template, not a diffraction/ideal PSF.
     Confidence measures are diagnostics, not calibrated probabilities.
-    Quality uses the unfiltered sampled peak / background-subtracted aperture
-    flux. It is deliberately independent of the matching amplitude/SNR.
+    By default quality uses the unfiltered sampled peak / background-subtracted
+    aperture flux, independently of the matching amplitude/SNR. The opt-in
+    optics experiment uses a PSF kernel and Fourier peak refinement, and returns
+    that filtered peak over the original aperture flux as a distinct metric.
     """
     frame = np.asarray(frame, dtype=float)
     if background is None or noise is None:
@@ -70,10 +77,16 @@ def locate_core(frame, predicted_xy, config, *, background=None, noise=None):
     x, y = np.asarray(predicted_xy, dtype=float)
     if not (0 <= x < frame.shape[1] and 0 <= y < frame.shape[0]):
         raise ValueError('Predicted reference star is outside the exposure')
-    radius = int(np.ceil(4 * config.template_sigma))
-    ky, kx = np.mgrid[-radius:radius+1, -radius:radius+1]
-    kernel = np.exp(-(kx*kx + ky*ky) / (2 * config.template_sigma**2))
-    kernel /= kernel.sum()
+    if config.optics_filter:
+        if config._optics_kernel is None:
+            raise ValueError('Optics filtering requires stack() with a theoretical PSF or sufficient instrument metadata.')
+        kernel = config._optics_kernel
+        radius = kernel.shape[0]//2
+    else:
+        radius = int(np.ceil(4 * config.template_sigma))
+        ky, kx = np.mgrid[-radius:radius+1, -radius:radius+1]
+        kernel = np.exp(-(kx*kx + ky*ky) / (2 * config.template_sigma**2))
+        kernel /= kernel.sum()
     margin = int(np.ceil(config.search_radius)) + radius + 2
     x0, x1 = max(0, int(x)-margin), min(frame.shape[1], int(x)+margin+2)
     y0, y1 = max(0, int(y)-margin), min(frame.shape[0], int(y)+margin+2)
@@ -93,10 +106,19 @@ def locate_core(frame, predicted_xy, config, *, background=None, noise=None):
     if best <= 0:
         raise ValueError('No positive core signal')
     xy = np.array([ix+x0, iy+y0], dtype=float)
+    if config.optics_filter:
+        from .optics_filter import refine_peak
+        if not (1 <= ix < response.shape[1]-1 and 1 <= iy < response.shape[0]-1
+                and np.all(support[iy-1:iy+2, ix-1:ix+2] > .999)):
+            raise ValueError('Insufficient coverage for Fourier peak refinement')
+        offset, best = refine_peak(response, ix, iy, config.peak_oversample)
+        xy += offset
     # A peak at the search boundary may mean the tracked object escaped it.
     if np.linalg.norm(xy-[x, y]) >= config.search_radius-1:
         raise ValueError('Core lies at search boundary')
     for axis, coord in enumerate((ix, iy)):
+        if config.optics_filter:
+            break
         line = response[iy, :] if axis == 0 else response[:, ix]
         if 0 < coord < len(line)-1:
             l, c, r = line[coord-1:coord+2]
@@ -136,6 +158,8 @@ def locate_core(frame, predicted_xy, config, *, background=None, noise=None):
     # A concentrated single detector spike is not a resolved stellar core.
     if np.clip(core, 0, None).sum() / peak < 2.0:
         raise ValueError('Core is dominated by an isolated pixel spike')
+    if config.optics_filter:
+        peak = best
     return CoreMeasurement(xy, float(snr), float(ratio), peak, flux, background)
 
 

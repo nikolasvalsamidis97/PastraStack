@@ -187,7 +187,9 @@ class StackResult:
                 header.add_history('PSF fallback: '+reason)
             if self.psf_info.get('model'):
                 header['PSFMODEL'] = self.psf_info['model']
-                header.add_history('Finite-aperture, detector-sampled Strehl estimate; see data/ideal_psf.fits.')
+                header.add_history('Finite-aperture PSF normalization; see data/ideal_psf.fits.')
+            if self.psf_info.get('measurement_filter'):
+                header.add_history(self.psf_info['measurement_filter'])
             header['BIASCOR'] = ('bias' in calibration
                                  or calibration.get('science_bias_corrected', False)
                                  or ('dark' in calibration and not calibration['dark'].get('input_bias_corrected', True)))
@@ -456,7 +458,24 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
                 ideal_fraction = ideal_peak_fraction(ideal_psf, config.core.aperture_radius)
         else:
             psf_info = {'status': 'supplied', 'model': 'user_supplied', 'reason': None}
+        measurement_core = config.core
+        if config.core.optics_filter:
+            if config.model != 'core':
+                raise ValueError('Experimental optics filtering currently supports single-star core alignment only.')
+            if ideal_psf is None:
+                warnings.warn('Optics filter unavailable without a theoretical PSF; using normal core measurements.', UserWarning)
+                measurement_core = replace(config.core, optics_filter=False)
+                psf_info['measurement_filter'] = 'unavailable; normal core measurements'
+            else:
+                from .optics_filter import psf_kernel, filtered_ideal_fraction
+                kernel = psf_kernel(ideal_psf, config.core.aperture_radius)
+                measurement_core = replace(config.core, _optics_kernel=kernel)
+                ideal_fraction = filtered_ideal_fraction(ideal_psf, kernel, config.core.aperture_radius,
+                                                         config.core.peak_oversample)
+                psf_info['measurement_filter'] = f'Experimental PSF-OTF / {config.core.peak_oversample}x Fourier peak sampling'
         quality_method = 'peak_fraction' if ideal_fraction is None else 'strehl_estimate'
+        if measurement_core.optics_filter:
+            quality_method = 'filtered_peak_ratio'
         if ideal_fraction is None:
             warnings.warn('Ranking by flux-normalized peak fraction, not Strehl. '+psf_info['reason'],
                           UserWarning, stacklevel=2)
@@ -473,7 +492,7 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
                                              optional=optional)
         else:
             masters = _load_calibration(calibration, shape[1:], observation_header)
-        working_config = replace(config, core=replace(config.core, saturation=None),
+        working_config = replace(config, core=replace(measurement_core, saturation=None),
                                  detection=replace(config.detection, saturation=None))
         raw_rejections = {}
         thresholds = [v for v in (config.core.saturation, config.detection.saturation,
@@ -573,6 +592,7 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
         output = _output_folder(source, output_dir)
         data_dir = output / 'data'
         required_bytes = len(accepted)*math.prod(output_shape)*8
+        required_bytes += math.prod(shape[1:])*8  # Native comparison + coverage.
         if masters is not None:
             required_bytes += sum(a.nbytes for a in (masters.bias, masters.dark, masters.flat, masters.invalid) if a is not None)
         if shutil.disk_usage(output).free < required_bytes + 64*1024**2:
@@ -594,10 +614,15 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
         weights = np.lib.format.open_memmap(data_dir / 'aligned_weights.npy', mode='w+',
                                            dtype=np.float32, shape=cache_shape)
         report('resampling', 0, len(ranked))
+        unaligned_sum = np.zeros(shape[1:], dtype=np.float64)
+        unaligned_count = np.zeros(shape[1:], dtype=np.int32)
         for start in range(0, len(ranked), batch_size):
             positions = ranked[start:start+batch_size]
             batch = read([diagnostics[i].frame_index for i in positions])
             for offset, (frame, i) in enumerate(zip(batch, positions)):
+                finite = np.isfinite(frame)
+                unaligned_sum += np.where(finite, frame, 0.)
+                unaligned_count += finite
                 if method == 'drizzle':
                     numerator, validity = drizzle_frame(
                         frame, diagnostics[i].matrix, output_shape, origin, output_scale, pixfrac,
@@ -609,6 +634,14 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
         values.flush()
         weights.flush()
         del values, weights
+        unaligned = np.full(shape[1:], np.nan)
+        np.divide(unaligned_sum, unaligned_count, out=unaligned, where=unaligned_count > 0)
+        comparison_header = fits.Header({'NCOMBINE': len(ranked), 'OUTSCALE': 1.,
+                                         'ORIGINX': 0., 'ORIGINY': 0.})
+        comparison_header.add_history('Unaligned arithmetic mean of the same accepted prepared exposures.')
+        comparison_header.add_history('Calibration and masks applied; no registration or sigma clipping.')
+        fits.HDUList([fits.PrimaryHDU(unaligned.astype(np.float32), header=comparison_header),
+                      fits.ImageHDU(unaligned_count, name='COVERAGE')]).writeto(data_dir/'unaligned.fits', checksum=True)
         metadata = {
             # Older readers must not create groups that omit calibration provenance.
             'format_version': 4, 'created': datetime.now().isoformat(),

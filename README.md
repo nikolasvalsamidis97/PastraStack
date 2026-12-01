@@ -19,6 +19,10 @@ See the [release checklist](RELEASE_STATUS.md) for publication status and deferr
 
 ## Desktop interface
 
+The embedded browser, diagnostics, folder watching and experimental filtering
+described below are available in the current source/local development app. The
+published 0.1.2 downloads do not yet include these additions.
+
 A standalone Apple Silicon macOS build is available locally as
 `~/Applications/PastraStack.app`. Double-click it in Finder; Python and the
 scientific libraries are included, so VS Code and Python commands are unnecessary.
@@ -34,6 +38,57 @@ new output folder; then select Mean or Drizzle and click **Align & stack**.
 Drizzle defaults to footprint 0.8 and output pixel width 0.5. Choose single-star
 translation or multiple-star rotation and translation for alignment. Calibration
 and advanced processing settings are available in the same window.
+
+The **Files** column is an embedded browser: double-click folders to navigate,
+select a cube (or several 2-D FITS files) and click **Use as input**. With nothing
+selected, that button uses the displayed folder. **Open result** opens a saved
+run; **Save here** chooses a parent for a new output folder. Back, Up, Home and
+Refresh stay inside the app. Drag the column dividers or use **Show / hide files**
+to make more room for plots. The footer shows the full input path currently being
+searched/read, and matching visible files are highlighted blue.
+
+After processing or opening a result, **Quality** shows the quality histogram,
+exact selected-frame counts/cutoffs, reference positions inferred from the fitted
+transforms, quality versus exposure index, and rejection reasons. Scatter panels
+sample at most 5,000 points; histograms and counts use every exposure. Ties are
+resolved by original exposure index, so a displayed cutoff alone may include more
+frames than the selected percentage.
+
+**Before / after** compares the unaligned mean with the aligned all-accepted
+stack, using the same accepted exposures, detector calibration and masks. New runs
+save one additional `data/unaligned.fits` containing the native-grid mean and a
+coverage extension; no source reread is needed. Older runs can still be opened,
+but cannot show this comparison without rerunning. The unaligned mean is not
+sigma-clipped; if enabled, clipping still applies to the aligned stack. Both panels
+use the same display stretch in counts per prepared-input pixel area, including
+for drizzle. Gaussian major/minor FWHM and ellipticity are descriptive measurements
+in prepared-input pixels, **not an atmospheric seeing calibration**. Unsuitable
+fits are reported as unavailable; blends and complex PSFs need inspection.
+
+**Watch new cubes in this folder** captures the current settings and processes
+new science cubes sequentially into separate subfolders of the chosen output.
+It ignores files already present when watching starts, calibration/header files,
+saved results and individual 2-D exposures. Each cube gets automatic reference
+selection and its own calibration discovery (unless you set an override).
+A file must remain unchanged for 20 seconds and have a complete FITS payload.
+For reliable acquisition handoff, write to a temporary filename and rename it
+to `.fits` only after closing it: a quiet interval cannot distinguish completion
+from an arbitrarily long pause in an in-place write. **Stop watching** clears the
+pending queue but lets the current job finish; **Cancel** also stops the job.
+Watching is active only while this app session stays open.
+
+**Experimental measurements → PSF Fourier filter + 4× peak sampling** optionally
+uses the theoretical PSF as a normalized FFT convolution kernel, followed by
+Fourier interpolation of the correlation peak. It supports single-star alignment
+only and leaves the reconstructed science pixels unfiltered. The kernel is
+centred on the theoretical peak and truncated to the quality-aperture radius.
+The score is stored as `filtered_peak_ratio`: filtered, interpolated peak divided
+by original aperture flux, normalized by the same measurement of the ideal PSF.
+It is a separate experimental metric, not a validated physical Strehl ratio or an
+exact reproduction of AstraLux. With insufficient PSF metadata the run explicitly
+falls back to normal measurements. It is off by default. From Python, enable it
+with `config=AlignmentConfig(model='core', core=CoreConfig(optics_filter=True))`;
+`ideal_psf=` or the existing `instrument=` metadata can supply the optical model.
 
 Choosing input automatically previews one exposure. **Previous/Next** browse
 exposures; the input dropdown switches between observations in a folder. The

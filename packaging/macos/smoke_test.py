@@ -51,6 +51,8 @@ def main():
                                         'alignment':'core', 'core':{}, 'reference_index':0,
                                         'processing':{'bad_pixels':False}}})
             assert result['accepted'] == 10
+            assert sum(result['diagnostics']['histogram']) == 10
+            assert len(result['comparison']['images']) == 2
             assert [image['frames'] for image in result['images']] == [1,3,10]
             data,header = fits.getdata(result['images'][-1]['path'], header=True, memmap=False)
             assert np.isfinite(data).any()
@@ -67,6 +69,15 @@ def main():
         assert result['accepted'] == 10
         assert json.loads((folder/'unrelated/data/processing.json').read_text())['calibration'] is None
         print('Automatic discovery ignores unrelated incompatible calibration: passed', flush=True)
+        filtered = worker({'action':'stack', 'source':str(source), 'groups':'100',
+                           'options':{'output_dir':str(folder/'optics'), 'method':'mean',
+                                      'alignment':'core', 'core':{'optics_filter':True, 'aperture_radius':12},
+                                      'instrument':{'diameter_m':2.2, 'obscuration':.3,
+                                                    'pixel_scale_arcsec':.05, 'wavelength_nm':800},
+                                      'reference_index':0, 'processing':{'bad_pixels':False}}})
+        assert filtered['quality'] == 'filtered_peak_ratio'
+        assert filtered['accepted'] == 10
+        print('Bundled experimental PSF Fourier measurements: passed', flush=True)
         source.unlink()
         result = worker({'action':'open', 'path':str(folder/'drizzle'), 'groups':'lucky,43,100'})
         assert [image['frames'] for image in result['images']] == [1,5,10]

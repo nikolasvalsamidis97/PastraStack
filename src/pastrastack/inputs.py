@@ -36,11 +36,15 @@ def exposure_source(source, hdu=0):
         def read(ids):
             arrays=[]
             for i in ids:
+                from ._progress import _source_changed
+                _source_changed(files[int(i)])
                 with fits.open(files[int(i)],memmap=False) as hdus:
                     arrays.append(np.array(hdus[hdu].data,dtype=float))
             return np.stack(arrays)
         yield (len(files),*shape),read,header
     elif isinstance(source,(str,Path)):
+        from ._progress import _source_changed
+        _source_changed(source)
         with fits.open(source,memmap=False) as hdus:
             image=hdus[hdu]
             if image.shape is None or len(image.shape) not in (2,3):

@@ -7,6 +7,12 @@ from contextvars import ContextVar
 _listener = ContextVar('pastrastack_progress_listener', default=None)
 
 
+def _source_changed(path):
+    listener = _listener.get()
+    if listener is not None and hasattr(listener, 'source'):
+        listener.source(str(path))
+
+
 def _progress_reporter(verbose=True, method='mean'):
     """Print throttled internal progress only when verbose is enabled."""
     previous_stage, last_print = None, float('-inf')

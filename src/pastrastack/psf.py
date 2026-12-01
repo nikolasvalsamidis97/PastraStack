@@ -168,6 +168,9 @@ def _save_psf(path, image, info, peak_fraction):
     """Store the actual ideal image and the model used to normalize quality."""
     header = fits.Header({'PSFSRC': info['status'], 'PSFMODEL': info['model'],
                           'PEAKFRAC': peak_fraction})
+    if info.get('measurement_filter'):
+        header.add_history(info['measurement_filter'])
+        header.add_history('PEAKFRAC uses the filtered/interpolated peak over ORIGINAL aperture flux.')
     extensions = []
     if info['status'] == 'generated':
         p = info['parameters']

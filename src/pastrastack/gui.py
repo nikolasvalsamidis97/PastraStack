@@ -14,7 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import numpy as np
 
-from .gui_worker import ERROR_PREFIX, RESULT_PREFIX, PROGRESS_PREFIX, parse_groups
+from .gui_worker import ERROR_PREFIX, RESULT_PREFIX, PROGRESS_PREFIX, SOURCE_PREFIX, parse_groups
 from .gui_preferences import DialogHistory
 from .desktop import worker_command
 
@@ -39,6 +39,9 @@ class PastraStackApp:
         self.events = queue.Queue()
         self.busy = False
         self.cancelled = False
+        self.watching = False
+        self.watch_generation = 0
+        self.watch_queue = []
         self.jobs = {}
         self.source = None
         self.arrays = []
@@ -83,16 +86,27 @@ class PastraStackApp:
         self.open_button = ttk.Button(header, text='Open saved result…', command=self.open_result)
         self.open_button.pack(side='right')
 
-        body = ttk.Frame(root, padding=(14, 0, 14, 10))
+        body = ttk.Panedwindow(root, orient='horizontal')
         body.grid(row=1, column=0, sticky='nsew')
+        from .gui_browser import FileBrowser
+        self.browser = FileBrowser(body, self)
+        body.add(self.browser, weight=0)
+        def toggle_browser():
+            if str(self.browser) in body.panes():
+                body.forget(self.browser)
+            else:
+                body.insert(0, self.browser, weight=0)
+                body.sashpos(0, 240)
+        ttk.Button(header, text='Show / hide files', command=toggle_browser).pack(side='right', padx=8)
         sidebar = ttk.Frame(body, width=320)
-        sidebar.pack(side='left', fill='y', padx=(0, 14))
+        body.add(sidebar, weight=0)
         sidebar.pack_propagate(False)
         viewer = ttk.Frame(body)
-        viewer.pack(side='right', fill='both', expand=True)
+        body.add(viewer, weight=1)
         self._build_setup(sidebar)
         self._build_viewer(viewer)
         self._build_status(root)
+        root.after(200, lambda: (body.sashpos(0, 240), body.sashpos(1, 560)))
         root.after(100, self.poll)
         if initial_result and Path(initial_result).is_dir():
             root.after(300, lambda: self.start_job({'action': 'open', 'path': str(initial_result),
@@ -123,6 +137,10 @@ class PastraStackApp:
         ttk.Button(buttons, text='Folder…', command=self.choose_folder).pack(side='left', padx=4)
         self.source_label = tk.StringVar(value='Choose a cube, individual exposures,\nor an observing folder.')
         ttk.Label(data, textvariable=self.source_label, wraplength=280, style='Small.TLabel').pack(fill='x', pady=(8, 0))
+        self.watch_button = ttk.Button(data, text='Watch new cubes in this folder', command=self.toggle_watch)
+        self.watch_button.pack(fill='x', pady=(8, 0))
+        self.watch_status = tk.StringVar(value='New cubes only · 20 seconds stable · automatic reference')
+        ttk.Label(data, textvariable=self.watch_status, wraplength=265, style='Small.TLabel').pack(fill='x', pady=4)
 
         output = ttk.LabelFrame(parent, text='2  Save results', padding=12)
         output.pack(fill='x', pady=(0, 10))
@@ -161,6 +179,12 @@ class PastraStackApp:
 
         calibration = ttk.LabelFrame(parent, text='Calibration · automatic', padding=12)
         calibration.pack(fill='x', pady=(0, 10))
+        experiment = ttk.LabelFrame(parent, text='Experimental measurements', padding=12)
+        experiment.pack(fill='x', pady=(0, 10))
+        self.optics_filter = tk.BooleanVar(value=False)
+        ttk.Checkbutton(experiment, text='PSF Fourier filter + 4× peak sampling', variable=self.optics_filter).pack(anchor='w')
+        ttk.Label(experiment, text='Single-star alignment only. Needs an optical PSF from metadata; otherwise uses normal measurements. Science pixels remain unfiltered. Not validated on sky.',
+                  wraplength=265, style='Small.TLabel').pack(fill='x', pady=4)
         self.calibration = tk.StringVar()
         self.calibration_status = tk.StringVar(value='Choose data to discover nearby calibration files automatically.')
         ttk.Label(calibration, textvariable=self.calibration_status, wraplength=265,
@@ -215,6 +239,7 @@ class PastraStackApp:
         self.show_button.pack(side='left')
         self.summary = tk.StringVar(value='Open a saved result to explore it without running stacking again.')
         preview_bar = ttk.Frame(parent)
+        self.preview_bar = preview_bar
         preview_bar.grid(row=1, column=0, sticky='ew', pady=(0, 6))
         self.preview_selected = tk.StringVar()
         self.preview_combo = ttk.Combobox(preview_bar, textvariable=self.preview_selected, width=24, state='disabled')
@@ -245,10 +270,28 @@ class PastraStackApp:
                 transform=ax.transAxes, color='#63758a', fontsize=17)
         ax.text(.5, .45, 'Choose data to start, or open an existing result.', ha='center',
                 transform=ax.transAxes, color='#63758a', fontsize=11)
-        self.canvas = FigureCanvasTkAgg(self.figure, master=parent)
-        self.canvas.get_tk_widget().grid(row=3, column=0, sticky='nsew')
+        self.tabs = ttk.Notebook(parent)
+        self.tabs.grid(row=3, column=0, sticky='nsew')
+        self.image_tab = ttk.Frame(self.tabs)
+        self.tabs.add(self.image_tab, text='Images')
+        self.canvas = FigureCanvasTkAgg(self.figure, master=self.image_tab)
+        self.canvas.get_tk_widget().pack(fill='both', expand=True)
+        self.quality_figure = Figure(figsize=(9, 6), dpi=100, facecolor='#f8fafc', layout='constrained')
+        self.comparison_figure = Figure(figsize=(9, 6), dpi=100, facecolor='#f8fafc')
+        for label, figure, name in [('Quality', self.quality_figure, 'quality'),
+                                     ('Before / after', self.comparison_figure, 'comparison')]:
+            tab = ttk.Frame(self.tabs)
+            self.tabs.add(tab, text=label)
+            canvas = FigureCanvasTkAgg(figure, master=tab)
+            NavigationToolbar2Tk(canvas, tab).pack(side='bottom', fill='x')
+            canvas.get_tk_widget().pack(fill='both', expand=True)
+            setattr(self, name+'_canvas', canvas)
+            ax = figure.add_subplot()
+            ax.axis('off')
+            ax.text(.5, .5, 'Open or process an observation to see diagnostics.', ha='center', transform=ax.transAxes)
         self.canvas.mpl_connect('button_press_event', self.select_anchor)
         toolbar_frame = ttk.Frame(parent)
+        self.image_toolbar_frame = toolbar_frame
         toolbar_frame.grid(row=4, column=0, sticky='ew')
         # Keep Matplotlib navigation behaviour, with readable labelled controls.
         self.toolbar = NavigationToolbar2Tk(self.canvas, toolbar_frame, pack_toolbar=False)
@@ -264,6 +307,7 @@ class PastraStackApp:
         self.navigation_hint = tk.StringVar(value='Pan: left-drag · Zoom: draw a box')
         ttk.Label(toolbar_frame, textvariable=self.navigation_hint, style='Small.TLabel', wraplength=180).pack(side='left', padx=5)
         controls = ttk.LabelFrame(parent, text='Display only · saved pixel values stay unchanged', padding=10)
+        self.display_controls = controls
         controls.grid(row=5, column=0, sticky='ew', pady=(6, 0))
         self.stretch = tk.StringVar(value='Asinh')
         self.palette = tk.StringVar(value='gray')
@@ -293,6 +337,12 @@ class PastraStackApp:
         ttk.Label(controls, text='White %').grid(row=2, column=3, sticky='e')
         ttk.Scale(controls, variable=self.white_slider, from_=.01, to=100,
                   command=lambda value: self.slide_percentile('white', value)).grid(row=2, column=4, columnspan=3, sticky='ew', padx=5)
+        self.tabs.bind('<<NotebookTabChanged>>', self.change_view_tab)
+
+    def change_view_tab(self, _=None):
+        images = self.tabs.select() == str(self.image_tab)
+        for widget in (self.preview_bar, self.image_toolbar_frame, self.display_controls):
+            widget.grid() if images else widget.grid_remove()
 
     def navigate(self, mode):
         getattr(self.toolbar, mode)()
@@ -337,6 +387,8 @@ class PastraStackApp:
         ttk.Label(footer, textvariable=self.status).pack(anchor='w')
         self.step_status = tk.StringVar(value='No processing job running')
         ttk.Label(footer, textvariable=self.step_status, style='Small.TLabel').pack(anchor='w')
+        self.current_path = tk.StringVar(value='No input selected')
+        ttk.Entry(footer, textvariable=self.current_path, state='readonly').pack(fill='x', pady=2)
         self.progress = ttk.Progressbar(footer, maximum=100)
         self.progress.pack(fill='x', pady=5)
         self.log = tk.Text(footer, height=4, font=('Menlo', 10), background='#172536',
@@ -352,6 +404,8 @@ class PastraStackApp:
         self.log.configure(state='disabled')
 
     def set_source(self, source):
+        if self.busy or self.watching:
+            return
         self.source = source
         self.history.source(source)
         self.calibration_info = None
@@ -371,6 +425,16 @@ class PastraStackApp:
             label = str(first)
             parent = first if first.is_dir() else first.parent
         self.source_label.set(label)
+        for figure, canvas in ((self.quality_figure, self.quality_canvas),
+                               (self.comparison_figure, self.comparison_canvas)):
+            figure.clear()
+            ax = figure.add_subplot()
+            ax.axis('off')
+            ax.text(.5, .5, 'Process this observation or open a saved result to see diagnostics.',
+                    ha='center', va='center', transform=ax.transAxes, fontsize=9, wrap=True)
+            canvas.draw_idle()
+        self.current_path.set('Selected input: '+label.replace('\n', ' · '))
+        self.browser.navigate(parent)
         self.output.set(str(parent / ('pastrastack_' + datetime.now().strftime('%Y%m%d_%H%M%S'))))
         self.load_preview(0)
 
@@ -470,6 +534,9 @@ class PastraStackApp:
         self.canvas.draw_idle()
 
     def render_preview(self, info):
+        self.tabs.select(self.image_tab)
+        self.current_path.set('Preview: '+info.get('source_path', ''))
+        self.browser.highlight(info.get('source_path', ''))
         self.preview_info = info
         self.calibration_info = info.get('calibration_info')
         self.update_calibration_status()
@@ -611,46 +678,117 @@ class PastraStackApp:
         ttk.Button(form, text='Save settings', command=save, style='Primary.TButton').grid(row=len(rows)*2, column=1, sticky='e')
 
     def start_stack(self):
-        if self.busy:
+        if self.busy or self.watching:
             return
         try:
-            from .resampling import resolve_method
-            if not self.source:
-                raise ValueError('Choose input data first.')
-            parse_groups(self.groups.get())
-            output = Path(self.output.get()).expanduser()
-            if not self.output.get().strip():
-                raise ValueError('Choose an output folder.')
-            if output.exists() and (not output.is_dir() or any(output.iterdir())):
-                raise ValueError('The output folder is not empty. Choose a new folder, or open it as a saved result.')
-            method = ('drizzle', float(self.pixfrac.get()), float(self.scale.get())) if self.method.get() == 'Drizzle' else 'mean'
-            resolve_method(method)
-            calibration = self.calibration.get().strip() or None
-            if calibration is None and self.calibration_info:
-                if self.calibration_info.get('error'):
-                    raise ValueError(self.calibration_info['error'])
-                calibration = self.calibration_info.get('folder')
-            if calibration and not Path(calibration).is_dir():
-                raise ValueError('Calibration folder does not exist.')
-            advanced = self.advanced
-            options = {'output_dir': str(output), 'method': method, 'calibration': calibration,
-                       'alignment': 'rigid' if self.alignment.get().startswith('Multiple') else 'core',
-                       'reference_index': advanced['reference_index'], 'batch_size': 4,
-                       'core': {key: advanced[key] for key in ('reference_xy', 'aperture_radius', 'search_radius')},
-                       'processing': {'bad_pixels': self.bad_pixels.get(),
-                                      'clip_sigma': advanced['clip_sigma'] if self.clipping.get() else None,
-                                      **{key: advanced[key] for key in ('bayer', 'crop', 'saturation')}}}
-            self.start_job({'action': 'stack', 'source': self.source, 'options': options,
-                            'automatic_calibration': not bool(self.calibration.get().strip()),
-                            'selections': self.selections, 'groups': self.groups.get()})
+            self.start_job(self.stack_job())
         except (ValueError, OSError) as exc:
             messagebox.showerror('Cannot start stacking', str(exc), parent=self.root)
 
+    def stack_job(self):
+        from .resampling import resolve_method
+        if not self.source:
+            raise ValueError('Choose input data first.')
+        parse_groups(self.groups.get())
+        output = Path(self.output.get()).expanduser()
+        if not self.output.get().strip():
+            raise ValueError('Choose an output folder.')
+        if output.exists() and (not output.is_dir() or any(output.iterdir())):
+            raise ValueError('The output folder is not empty. Choose a new folder, or open it as a saved result.')
+        method = ('drizzle', float(self.pixfrac.get()), float(self.scale.get())) if self.method.get() == 'Drizzle' else 'mean'
+        resolve_method(method)
+        calibration = self.calibration.get().strip() or None
+        if calibration is None and self.calibration_info:
+            if self.calibration_info.get('error'):
+                raise ValueError(self.calibration_info['error'])
+            calibration = self.calibration_info.get('folder')
+        if calibration and not Path(calibration).is_dir():
+            raise ValueError('Calibration folder does not exist.')
+        advanced = self.advanced
+        if self.optics_filter.get() and self.alignment.get().startswith('Multiple'):
+            raise ValueError('Experimental PSF filtering supports single-star alignment only.')
+        options = {'output_dir': str(output), 'method': method, 'calibration': calibration,
+                   'alignment': 'rigid' if self.alignment.get().startswith('Multiple') else 'core',
+                   'reference_index': advanced['reference_index'], 'batch_size': 4,
+                   'core': {'optics_filter': self.optics_filter.get(),
+                            **{key: advanced[key] for key in ('reference_xy', 'aperture_radius', 'search_radius')}},
+                   'processing': {'bad_pixels': self.bad_pixels.get(),
+                                  'clip_sigma': advanced['clip_sigma'] if self.clipping.get() else None,
+                                  **{key: advanced[key] for key in ('bayer', 'crop', 'saturation')}}}
+        return {'action': 'stack', 'source': self.source, 'options': options,
+                        'automatic_calibration': not bool(self.calibration.get().strip()),
+                        'selections': self.selections, 'groups': self.groups.get()}
+
     def open_result(self):
+        if self.busy or self.watching:
+            return
         path = filedialog.askdirectory(parent=self.root, title='Open saved result or batch folder', initialdir=self.history.start('result'))
         if path:
             self.history.remember('result', Path(path).parent)
             self.start_job({'action': 'open', 'path': path, 'groups': self.groups.get()})
+
+    def toggle_watch(self):
+        if self.watching:
+            self.stop_watch()
+            return
+        if self.busy:
+            return
+        try:
+            if not isinstance(self.source, str) or not Path(self.source).is_dir():
+                raise ValueError('Use the file browser to select an observing folder first.')
+            self.watch_job = self.stack_job()
+        except (ValueError, OSError) as exc:
+            messagebox.showerror('Cannot watch folder', str(exc), parent=self.root)
+            return
+        self.watching = True
+        self.watch_generation += 1
+        generation = self.watch_generation
+        self.watch_queue = []
+        self.watch_stop = threading.Event()
+        stop = self.watch_stop
+        source, output = self.source, self.output.get()
+        self.watch_output = Path(output)
+        self.watch_button.configure(text='Stop watching (keep current job)')
+        self.watch_status.set('Recording existing files; only new cubes will be queued…')
+        self.set_busy(False)
+        self.append_log(f'Watching {source}. Settings are captured now; each new cube uses an automatic reference. '
+                        'Write to a temporary filename and rename when complete if possible.')
+        def watch():
+            from .watch import CubeWatcher
+            try:
+                watcher = CubeWatcher(source, output)
+                self.events.put(('watch', (generation, [], [], 0, None)))
+                while not stop.wait(5):
+                    ready, messages, pending = watcher.poll()
+                    self.events.put(('watch', (generation, ready, messages, pending, None)))
+            except Exception as exc:
+                self.events.put(('watch', (generation, [], [], 0, f'Folder watching stopped: {exc}')))
+        threading.Thread(target=watch, daemon=True).start()
+
+    def stop_watch(self):
+        self.watching = False
+        self.watch_generation += 1
+        self.watch_stop.set()
+        self.watch_queue.clear()
+        self.watch_button.configure(text='Watch new cubes in this folder')
+        self.watch_status.set('Watching stopped. Pending jobs cleared; current job can finish.')
+        self.set_busy(self.busy)
+
+    def start_next_watched(self):
+        import copy
+        import hashlib
+        source = self.watch_queue.pop(0)
+        job = copy.deepcopy(self.watch_job)
+        job.update(source=source, selections={}, watched=True, discover_calibration=True)
+        options = job['options']
+        options['reference_index'] = None
+        options['core']['reference_xy'] = None
+        if job['automatic_calibration']:
+            options['calibration'] = None
+        suffix = hashlib.sha256(source.encode()).hexdigest()[:8]
+        options['output_dir'] = str(self.watch_output/(Path(source).stem+'_'+suffix))
+        self.watch_status.set(f'Processing {Path(source).name} · {len(self.watch_queue)} queued')
+        self.start_job(job)
 
     def show_groups(self):
         name = self.selected.get()
@@ -661,7 +799,7 @@ class PastraStackApp:
     def set_busy(self, busy):
         self.busy = busy
         for button in (self.start_button, self.open_button):
-            button.configure(state='disabled' if busy else 'normal')
+            button.configure(state='disabled' if busy or self.watching else 'normal')
         self.cancel_button.configure(state='normal' if busy else 'disabled')
         self.show_button.configure(state='normal' if self.jobs and not busy else 'disabled')
         self.observations.configure(state='readonly' if self.jobs and not busy else 'disabled')
@@ -684,6 +822,7 @@ class PastraStackApp:
             messagebox.showerror('Unable to start', str(exc), parent=self.root)
             return
         self.cancelled = False
+        self.job_is_watched = job.get('watched', False)
         self.job_action = job['action']
         self.job_failed = False
         self.keep_batch = job.get('keep_batch', False)
@@ -693,6 +832,8 @@ class PastraStackApp:
         self.step_status.set('Discovering input…' if job['action'] == 'preview' else 'Preparing step list…')
         self.status.set({'stack': 'Processing…', 'open': 'Opening saved images…', 'preview': 'Loading exposure preview…'}[job['action']])
         self.append_log(self.status.get())
+        path = job.get('source', job.get('path', ''))
+        self.current_path.set(('Searching / reading: ' if job['action'] != 'open' else 'Saved result: ')+str(path))
         process = self.process
 
         def collect():
@@ -712,7 +853,21 @@ class PastraStackApp:
         try:
             while True:
                 kind, value = self.events.get_nowait()
-                if kind == 'finished':
+                if kind == 'browser':
+                    self.browser.display(value)
+                elif kind == 'watch':
+                    generation, ready, messages, pending, error = value
+                    if generation != self.watch_generation or not self.watching:
+                        continue
+                    if error:
+                        self.append_log(error)
+                        self.stop_watch()
+                        continue
+                    self.watch_queue.extend(ready)
+                    for message in messages:
+                        self.append_log(message)
+                    self.watch_status.set(f'{len(self.watch_queue)} queued · {pending} waiting for completion')
+                elif kind == 'finished':
                     self.progress.stop()
                     self.progress.configure(mode='determinate')
                     if not (self.cancelled or value or self.job_failed):
@@ -727,6 +882,13 @@ class PastraStackApp:
                     elif self.job_action == 'preview':
                         self.step_status.set('Preview loaded · no stacking performed')
                     self.process = None
+                    if self.current_path.get().startswith('Reading: '):
+                        self.current_path.set(self.current_path.get().replace('Reading: ', 'Last input: ', 1))
+                    self.browser.navigate(self.browser.directory, remember=False)
+                elif value.startswith(SOURCE_PREFIX):
+                    path = json.loads(value[len(SOURCE_PREFIX):])['path']
+                    self.current_path.set('Reading: '+path)
+                    self.browser.highlight(path)
                 elif value.startswith(PROGRESS_PREFIX):
                     info = json.loads(value[len(PROGRESS_PREFIX):])
                     self.progress.stop()
@@ -738,6 +900,19 @@ class PastraStackApp:
                     try:
                         if result.get('kind') == 'preview':
                             self.render_preview(result)
+                        elif result.get('kind') == 'empty_preview':
+                            self.calibration_info = result['calibration_info']
+                            self.update_calibration_status()
+                            self.figure.clear()
+                            self.arrays, self.artists, self.overlay_artists = [], [], []
+                            ax = self.figure.add_subplot()
+                            ax.axis('off')
+                            ax.text(.5, .5, 'No science exposures yet.\nUse “Watch new cubes” to wait for incoming data.',
+                                    ha='center', va='center', transform=ax.transAxes)
+                            self.tabs.select(self.image_tab)
+                            self.canvas.draw_idle()
+                            self.summary.set('Empty observing folder · ready to watch for new cubes')
+                            self.status.set('Folder selected · no science exposures found yet')
                         else:
                             if not self.keep_batch:
                                 self.jobs = result['jobs']
@@ -752,16 +927,20 @@ class PastraStackApp:
                         messagebox.showerror('Display error', str(exc), parent=self.root)
                 elif value.startswith(ERROR_PREFIX):
                     self.append_log(value[len(ERROR_PREFIX):])
-                    if not self.cancelled:
+                    if not self.cancelled and not self.job_is_watched:
                         messagebox.showerror('Processing error', value[len(ERROR_PREFIX):].strip(), parent=self.root)
                 else:
                     self.append_log(value)
         except queue.Empty:
             pass
+        if self.watching and self.watch_queue and not self.busy:
+            self.start_next_watched()
         self.root.after(100, self.poll)
 
     def render(self, result):
         from astropy.io import fits
+        self.tabs.select(self.image_tab)
+        self.render_diagnostics(result)
         self.view_mode = 'result'
         self.result_anchors = result.get('anchors', [])
         self.figure.clear()
@@ -794,6 +973,38 @@ class PastraStackApp:
                              if self.result_anchors else 'This older result did not save reference-star coordinates; no circles can be shown.')
         self.draw_anchors()
         self.status.set('Ready · use the toolbar to pan and zoom, or enter other percentage groups.')
+
+    def render_diagnostics(self, result):
+        from .diagnostics import draw_quality
+        from astropy.io import fits
+        from astropy.visualization import ImageNormalize, AsinhStretch
+        draw_quality(self.quality_figure, result['diagnostics'])
+        self.quality_canvas.draw_idle()
+        info = result['comparison']
+        self.comparison_figure.clear()
+        images = info['images']
+        if images:
+            arrays = [fits.getdata(image['path'])/image['scale']**2 for image in images]
+            finite = arrays[-1][np.isfinite(arrays[-1])]
+            lo, hi = np.percentile(finite, [5, 99.9])
+            norm = ImageNormalize(vmin=lo, vmax=max(hi, lo+1e-10), stretch=AsinhStretch())
+            for i, (image, data) in enumerate(zip(images, arrays)):
+                ax = self.comparison_figure.add_subplot(1, len(images), i+1)
+                header = fits.getheader(image['path'])
+                scale = image['scale']
+                x, y = header.get('ORIGINX', 0.), header.get('ORIGINY', 0.)
+                extent = (x-scale/2, x+(data.shape[1]-.5)*scale, y-scale/2, y+(data.shape[0]-.5)*scale)
+                ax.imshow(data, origin='lower', extent=extent, norm=norm, cmap='gray')
+                width = image['width']
+                label = (f"FWHM: {width['minor']:.2f} × {width['major']:.2f} px\ne = {width['ellipticity']:.3f}"
+                         if 'minor' in width else 'Width unavailable: unsuitable Gaussian fit')
+                ax.set_title(image['title']+'\n'+label, fontsize=9)
+                ax.set_xlabel('Prepared-input pixels')
+                ax.tick_params(labelsize=8)
+            self.comparison_figure.subplots_adjust(left=.08, right=.98, bottom=.24, top=.86, wspace=.25)
+        import textwrap
+        self.comparison_figure.text(.04, .03, textwrap.fill(info['note'], 95), fontsize=9, va='bottom')
+        self.comparison_canvas.draw_idle()
 
     def apply_levels(self, _=None):
         if self.levels_timer is not None:
@@ -842,6 +1053,8 @@ class PastraStackApp:
         self.apply_levels()
 
     def cancel(self):
+        if self.watching:
+            self.stop_watch()
         if self.process is not None and self.process.poll() is None:
             self.cancelled = True
             self.process.terminate()
@@ -853,6 +1066,8 @@ class PastraStackApp:
             if not messagebox.askyesno('Stop processing?', 'A job is running. Stop it and close the window?', parent=self.root):
                 return
             self.cancel()
+        if self.watching:
+            self.stop_watch()
         self.root.destroy()
 
 

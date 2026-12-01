@@ -11,6 +11,7 @@ from . import AlignmentConfig, CoreConfig, ProcessingConfig, StackResult, stack
 RESULT_PREFIX = 'PASTRA_GUI_RESULT '
 ERROR_PREFIX = 'PASTRA_GUI_ERROR '
 PROGRESS_PREFIX = 'PASTRA_GUI_PROGRESS '
+SOURCE_PREFIX = 'PASTRA_GUI_SOURCE '
 
 
 class JobProgress:
@@ -24,6 +25,12 @@ class JobProgress:
         self.jobs, self.job, self.phase, self.fraction = 1, 0, 0, 0.
         self.value = 0.
         self.displaying = not stacking
+        self.current_source = None
+
+    def source(self, path):
+        if path != self.current_source:
+            self.current_source = path
+            print(SOURCE_PREFIX + json.dumps({'path': path}), flush=True)
 
     def emit(self, label, units):
         total = self.jobs*5+1 if self.stacking else 1
@@ -115,6 +122,12 @@ def run_job(job, progress=None):
     groups = parse_groups(job.get('groups', '5, 30, 100'))
     if job['action'] == 'stack':
         options = dict(job['options'])
+        if job.get('discover_calibration') and job.get('automatic_calibration'):
+            from .gui_preview import calibration_context
+            context = calibration_context(job['source'])
+            if context.get('error'):
+                raise ValueError(context['error'])
+            options['calibration'] = context.get('folder')
         core = CoreConfig(**options.pop('core'))
         options['config'] = AlignmentConfig(model=options.pop('alignment'), core=core)
         options['processing'] = ProcessingConfig(**options['processing'])
@@ -134,6 +147,8 @@ def run_job(job, progress=None):
             result = stack(job['source'], **options)
         jobs = ({name: str(value.output_dir) for name, value in result.items()}
                 if isinstance(result, dict) else {result.output_dir.name: str(result.output_dir)})
+        for value in (result.values() if isinstance(result, dict) else [result]):
+            value.close()
     elif job['action'] == 'open':
         jobs = load_jobs(job['path'])
     else:
@@ -153,17 +168,25 @@ def run_job(job, progress=None):
             title = 'Lucky image · top 5%'
         images.append({'path': str(selected.path), 'title': title,
                        'frames': len(selected.frame_indices)})
-        if progress:
+        if progress and index+1 < len(groups):
             progress.display(index+1, len(groups))
     metadata = result._metadata
     # Legacy outputs can show explicit coordinates, but do not invent an automatic anchor.
     reference_xy = metadata.get('reference_xy') or metadata.get('config', {}).get('core', {}).get('reference_xy')
     anchors = metadata.get('reference_anchors') or ([reference_xy] if reference_xy else [])
-    return {'jobs': jobs, 'selected': name, 'images': images,
+    from .diagnostics import quality_summary, comparison_summary
+    quality = quality_summary(result, job.get('groups', '5,30,100'))
+    comparison = comparison_summary(result, quality)
+    if progress:
+        progress.display(len(groups), len(groups))
+    payload = {'jobs': jobs, 'selected': name, 'images': images,
             'reference_xy': reference_xy, 'anchors': anchors, 'reference_index': result.reference_index,
             'accepted': len(result.ranked_indices), 'total': len(result.diagnostics),
             'quality': result.quality_method, 'method': result.method,
-            'bad_pixels': result.processing.get('masked_pixels', 0)}
+            'bad_pixels': result.processing.get('masked_pixels', 0),
+            'diagnostics': quality, 'comparison': comparison}
+    result.close()
+    return payload
 
 
 def main():

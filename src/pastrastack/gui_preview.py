@@ -41,8 +41,13 @@ def preview(job):
     source = job['source']
     jobs = job.get('preview_jobs')
     if not jobs:
-        jobs = (discover_science(source, output=job.get('output'))
-                if isinstance(source, str) and Path(source).is_dir() else {'input': source})
+        try:
+            jobs = (discover_science(source, output=job.get('output'))
+                    if isinstance(source, str) and Path(source).is_dir() else {'input': source})
+        except ValueError as exc:
+            if str(exc) != 'No science exposures found in observing folder':
+                raise
+            return {'kind': 'empty_preview', 'source_path': source, 'calibration_info': calibration_context(source)}
     name = job.get('preview_selected') or next(iter(jobs))
     selected = jobs[name]
     index = int(job.get('index', 0))
@@ -64,6 +69,7 @@ def preview(job):
         calibration_info = calibration_context(source, science_header=header, science_shape=shape[-2:], science_source=anchor)
         calibration_info['science_key'] = name
     return {'kind': 'preview', 'preview_jobs': jobs, 'preview_selected': name,
+            'source_path': str(selected[index] if isinstance(selected, list) else selected),
             'calibration_info': calibration_info,
             'index': index, 'count': shape[0], 'path': job['preview_path'],
             'stars': catalog.xy.tolist(), 'shape': list(data.shape)}

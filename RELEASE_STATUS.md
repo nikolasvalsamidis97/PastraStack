@@ -7,7 +7,7 @@
 | Matching 0.1.1 desktop downloads | Complete | [Public release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/v0.1.1): Mac DMG and Windows ZIP, packaged processing checks and Windows window checks passed; uploaded checksums and anonymous downloads verified. |
 | Numerical and real-data integration checks | Complete | [Validation evidence](validation/README.md), including independent aberrated-pupil FFTs and bias-calibrated Alopeke exposures. |
 | Comparison with AstraLux | Deferred at user request | Comparison and pipeline installation were set aside on 2026-11-30. No external-reduction equivalence is claimed; revisit if pipeline access becomes available. |
-| Calibrated on-sky Strehl validation | Waiting for reference data | Need an instrument profile and independently measured Strehl with uncertainties. |
+| Calibrated on-sky Strehl validation | Deferred at user request | Set aside on 2026-12-01. No calibrated on-sky validation is claimed. |
 | Apple Developer ID signing and notarization | Skipped at user request | Optional helpers remain available; the distributed app is ad-hoc signed and unnotarized. |
 | Windows trusted publisher signing | Skipped at user request | Optional SignTool helper remains available; the distributed executables are unsigned. |
 

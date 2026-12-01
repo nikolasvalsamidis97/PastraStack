@@ -9,8 +9,8 @@ The lower-level `align()` API remains available.
 
 ## Download the desktop app
 
-- **[Download for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.1/PastraStack-0.1.1-macOS-arm64.dmg)** — Apple Silicon, macOS 14+. Open it, drag PastraStack to Applications, then eject it.
-- **[Download for Windows (.zip)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.1/PastraStack-0.1.1-Windows-x64.zip)** — Windows 10/11 x64. Extract All and open `PastraStack.exe`; keep the whole extracted folder together.
+- **[Download for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.2/PastraStack-0.1.2-macOS-arm64.dmg)** — Apple Silicon, macOS 14+. Open it, drag PastraStack to Applications, then eject it.
+- **[Download for Windows (.zip)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.2/PastraStack-0.1.2-Windows-x64.zip)** — Windows 10/11 x64. Extract All and open `PastraStack.exe`; keep the whole extracted folder together.
 
 Python and the scientific libraries are included. The repository and downloads
 are public. These are research previews: the Mac app is ad-hoc signed without
@@ -126,8 +126,9 @@ appear. Progress reporting and the output pixel safety limit are internal;
 or use `help(stack)` for descriptions of all
 parameters. No separate alignment call is needed.
 
-Version 0.1.1 includes method tuples, progress reporting, automatic calibration,
-PSF estimation and the desktop interface. Upgrade with
+Version 0.1.2 adds signed radius-8 stellar centroids and faster rigid alignment
+through reused matching calculations and background statistics. Automatic calibration,
+PSF estimation and the desktop interface remain available. Upgrade with
 `python -m pip install --upgrade "pastrastack[plot,drizzle]"`.
 
 To reopen an existing run without repeating alignment or Drizzle:

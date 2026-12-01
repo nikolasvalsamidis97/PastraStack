@@ -1,0 +1,417 @@
+{
+  "baseline_commit": "7188a12",
+  "conditions": "Sequential warm-cache pairs, alternating order. Original scene has two repetitions; other scenes one. Both use signed radius 8.",
+  "scenes": {
+    "original": {
+      "matcher_exact_all_1000": true,
+      "pipelines": {
+        "mean": [
+          {
+            "times": {
+              "before": {
+                "seconds": 7.765935457777232,
+                "stages_seconds": {
+                  "preparation": 0.0019736248068511486,
+                  "Loading calibration": 0.03499954240396619,
+                  "reference": 0.01273012487217784,
+                  "alignment": 6.0516066662967205,
+                  "resampling": 1.5804019998759031,
+                  "saving": 8.645886555314064e-05,
+                  "Stacking 0\u20135%": 0.01813874999061227,
+                  "Stacking 0\u2013100%": 0.06511095818132162
+                }
+              },
+              "optimized": {
+                "seconds": 5.557015708182007,
+                "stages_seconds": {
+                  "preparation": 0.0005697919987142086,
+                  "Loading calibration": 0.0024927081540226936,
+                  "reference": 0.004834332969039679,
+                  "alignment": 4.071160249877721,
+                  "resampling": 1.382042916957289,
+                  "saving": 0.0001104581169784069,
+                  "Stacking 0\u20135%": 0.026296458207070827,
+                  "Stacking 0\u2013100%": 0.06904183374717832
+                }
+              }
+            },
+            "bitwise_equivalence": {
+              "ranked": true,
+              "accepted": true,
+              "matrices": true,
+              "all": true,
+              "lucky": true,
+              "origin": true,
+              "weight": true,
+              "coverage": true,
+              "lucky_weight": true,
+              "quality": true,
+              "core_snr": true,
+              "peak_ratio": true,
+              "peak": true,
+              "flux": true,
+              "background": true
+            },
+            "accepted": 1000
+          },
+          {
+            "times": {
+              "optimized": {
+                "seconds": 5.582539249677211,
+                "stages_seconds": {
+                  "preparation": 0.0005997512489557266,
+                  "Loading calibration": 0.0018405411392450333,
+                  "reference": 0.004737124778330326,
+                  "alignment": 4.039269958157092,
+                  "resampling": 1.4421197497285903,
+                  "saving": 0.00010058283805847168,
+                  "Stacking 0\u20135%": 0.024461834225803614,
+                  "Stacking 0\u2013100%": 0.06895162491127849
+                }
+              },
+              "before": {
+                "seconds": 8.176742792129517,
+                "stages_seconds": {
+                  "preparation": 0.0005378760397434235,
+                  "Loading calibration": 0.0017553330399096012,
+                  "reference": 0.004846083000302315,
+                  "alignment": 6.05106179183349,
+                  "resampling": 2.013754625339061,
+                  "saving": 0.0005043740384280682,
+                  "Stacking 0\u20135%": 0.02411062503233552,
+                  "Stacking 0\u2013100%": 0.07959304191172123
+                }
+              }
+            },
+            "bitwise_equivalence": {
+              "ranked": true,
+              "accepted": true,
+              "matrices": true,
+              "all": true,
+              "lucky": true,
+              "origin": true,
+              "weight": true,
+              "coverage": true,
+              "lucky_weight": true,
+              "quality": true,
+              "core_snr": true,
+              "peak_ratio": true,
+              "peak": true,
+              "flux": true,
+              "background": true
+            },
+            "accepted": 1000
+          }
+        ],
+        "drizzle": [
+          {
+            "times": {
+              "optimized": {
+                "seconds": 8.724382457789034,
+                "stages_seconds": {
+                  "preparation": 0.0007446669042110443,
+                  "Loading calibration": 0.0032502911053597927,
+                  "reference": 0.005200833082199097,
+                  "alignment": 4.903789166826755,
+                  "resampling": 3.5010398332960904,
+                  "saving": 0.0005452507175505161,
+                  "Stacking 0\u20135%": 0.05179020809009671,
+                  "Stacking 0\u2013100%": 0.21931733284145594
+                }
+              },
+              "before": {
+                "seconds": 9.863271958660334,
+                "stages_seconds": {
+                  "preparation": 0.0006910827942192554,
+                  "Loading calibration": 0.0055070421658456326,
+                  "reference": 0.005889665801078081,
+                  "alignment": 6.199886292219162,
+                  "resampling": 3.3752967501059175,
+                  "saving": 0.0001542912796139717,
+                  "Stacking 0\u20135%": 0.03941125003620982,
+                  "Stacking 0\u2013100%": 0.2357365833595395
+                }
+              }
+            },
+            "bitwise_equivalence": {
+              "ranked": true,
+              "accepted": true,
+              "matrices": true,
+              "all": true,
+              "lucky": true,
+              "origin": true,
+              "weight": true,
+              "coverage": true,
+              "lucky_weight": true,
+              "quality": true,
+              "core_snr": true,
+              "peak_ratio": true,
+              "peak": true,
+              "flux": true,
+              "background": true
+            },
+            "accepted": 1000
+          },
+          {
+            "times": {
+              "before": {
+                "seconds": 9.558307499624789,
+                "stages_seconds": {
+                  "preparation": 0.0007970407605171204,
+                  "Loading calibration": 0.0039299591444432735,
+                  "reference": 0.005786541849374771,
+                  "alignment": 6.374890625011176,
+                  "resampling": 2.9207655829377472,
+                  "saving": 0.00021512480452656746,
+                  "Stacking 0\u20135%": 0.043856291100382805,
+                  "Stacking 0\u2013100%": 0.2072814591228962
+                }
+              },
+              "optimized": {
+                "seconds": 7.388780124951154,
+                "stages_seconds": {
+                  "preparation": 0.0006979578174650669,
+                  "Loading calibration": 0.003532042261213064,
+                  "reference": 0.005525624845176935,
+                  "alignment": 4.237029166892171,
+                  "resampling": 2.902638917323202,
+                  "saving": 0.00013191625475883484,
+                  "Stacking 0\u20135%": 0.032606333028525114,
+                  "Stacking 0\u2013100%": 0.20594808366149664
+                }
+              }
+            },
+            "bitwise_equivalence": {
+              "ranked": true,
+              "accepted": true,
+              "matrices": true,
+              "all": true,
+              "lucky": true,
+              "origin": true,
+              "weight": true,
+              "coverage": true,
+              "lucky_weight": true,
+              "quality": true,
+              "core_snr": true,
+              "peak_ratio": true,
+              "peak": true,
+              "flux": true,
+              "background": true
+            },
+            "accepted": 1000
+          }
+        ]
+      }
+    },
+    "double_galaxy": {
+      "matcher_exact_all_1000": true,
+      "pipelines": {
+        "mean": [
+          {
+            "times": {
+              "optimized": {
+                "seconds": 5.004245125222951,
+                "stages_seconds": {
+                  "preparation": 0.0007096664048731327,
+                  "Loading calibration": 0.001906166784465313,
+                  "reference": 0.00452808290719986,
+                  "alignment": 3.5597754172049463,
+                  "resampling": 1.344900957774371,
+                  "saving": 9.012455120682716e-05,
+                  "Stacking 0\u20135%": 0.020708125084638596,
+                  "Stacking 0\u2013100%": 0.0710719171911478
+                }
+              },
+              "before": {
+                "seconds": 7.304868292063475,
+                "stages_seconds": {
+                  "preparation": 0.000675584189593792,
+                  "Loading calibration": 0.0020649577490985394,
+                  "reference": 0.005189833231270313,
+                  "alignment": 5.8003631667234,
+                  "resampling": 1.4138440419919789,
+                  "saving": 8.804118260741234e-05,
+                  "Stacking 0\u20135%": 0.016948708798736334,
+                  "Stacking 0\u2013100%": 0.06519345799461007
+                }
+              }
+            },
+            "bitwise_equivalence": {
+              "ranked": true,
+              "accepted": true,
+              "matrices": true,
+              "all": true,
+              "lucky": true,
+              "origin": true,
+              "weight": true,
+              "coverage": true,
+              "lucky_weight": true,
+              "quality": true,
+              "core_snr": true,
+              "peak_ratio": true,
+              "peak": true,
+              "flux": true,
+              "background": true
+            },
+            "accepted": 1000
+          }
+        ],
+        "drizzle": [
+          {
+            "times": {
+              "before": {
+                "seconds": 14.195118250325322,
+                "stages_seconds": {
+                  "preparation": 0.0007179160602390766,
+                  "Loading calibration": 0.0020575840026140213,
+                  "reference": 0.006100791972130537,
+                  "alignment": 5.532871250063181,
+                  "resampling": 4.237393750343472,
+                  "saving": 0.0007459158077836037,
+                  "Stacking 0\u20135%": 0.2804977921769023,
+                  "Stacking 0\u2013100%": 4.133883874863386
+                }
+              },
+              "optimized": {
+                "seconds": 8.878020165953785,
+                "stages_seconds": {
+                  "preparation": 0.001433875411748886,
+                  "Loading calibration": 0.012023832648992538,
+                  "reference": 0.01992758410051465,
+                  "alignment": 4.594100750051439,
+                  "resampling": 3.8401596657931805,
+                  "saving": 0.00035683391615748405,
+                  "Stacking 0\u20135%": 0.09747558319941163,
+                  "Stacking 0\u2013100%": 0.31160495802760124
+                }
+              }
+            },
+            "bitwise_equivalence": {
+              "ranked": true,
+              "accepted": true,
+              "matrices": true,
+              "all": true,
+              "lucky": true,
+              "origin": true,
+              "weight": true,
+              "coverage": true,
+              "lucky_weight": true,
+              "quality": true,
+              "core_snr": true,
+              "peak_ratio": true,
+              "peak": true,
+              "flux": true,
+              "background": true
+            },
+            "accepted": 1000
+          }
+        ]
+      }
+    },
+    "ring_filament": {
+      "matcher_exact_all_1000": true,
+      "pipelines": {
+        "mean": [
+          {
+            "times": {
+              "before": {
+                "seconds": 9.16513133328408,
+                "stages_seconds": {
+                  "preparation": 0.0007332917302846909,
+                  "Loading calibration": 0.006001166999340057,
+                  "reference": 0.006894041318446398,
+                  "alignment": 6.510341958608478,
+                  "resampling": 2.544750791043043,
+                  "saving": 0.00048241717740893364,
+                  "Stacking 0\u20135%": 0.025055000092834234,
+                  "Stacking 0\u2013100%": 0.07017254177480936
+                }
+              },
+              "optimized": {
+                "seconds": 7.167149582877755,
+                "stages_seconds": {
+                  "preparation": 0.0007895012386143208,
+                  "Loading calibration": 0.006589457858353853,
+                  "reference": 0.008178040850907564,
+                  "alignment": 4.8123884168453515,
+                  "resampling": 2.09558245819062,
+                  "saving": 0.00014537479728460312,
+                  "Stacking 0\u20135%": 0.04514575004577637,
+                  "Stacking 0\u2013100%": 0.19750975025817752
+                }
+              }
+            },
+            "bitwise_equivalence": {
+              "ranked": true,
+              "accepted": true,
+              "matrices": true,
+              "all": true,
+              "lucky": true,
+              "origin": true,
+              "weight": true,
+              "coverage": true,
+              "lucky_weight": true,
+              "quality": true,
+              "core_snr": true,
+              "peak_ratio": true,
+              "peak": true,
+              "flux": true,
+              "background": true
+            },
+            "accepted": 1000
+          }
+        ],
+        "drizzle": [
+          {
+            "times": {
+              "optimized": {
+                "seconds": 8.194865166209638,
+                "stages_seconds": {
+                  "preparation": 0.0010054591111838818,
+                  "Loading calibration": 0.007403125055134296,
+                  "reference": 0.01001770794391632,
+                  "alignment": 4.394805542193353,
+                  "resampling": 3.366218874696642,
+                  "saving": 0.0003997497260570526,
+                  "Stacking 0\u20135%": 0.038865458220243454,
+                  "Stacking 0\u2013100%": 0.3749232920818031
+                }
+              },
+              "before": {
+                "seconds": 9.551500833127648,
+                "stages_seconds": {
+                  "preparation": 0.007429956924170256,
+                  "Loading calibration": 0.009287209250032902,
+                  "reference": 0.007019166834652424,
+                  "alignment": 6.462111833039671,
+                  "resampling": 2.814009209163487,
+                  "saving": 0.0001393333077430725,
+                  "Stacking 0\u20135%": 0.027459333650767803,
+                  "Stacking 0\u2013100%": 0.22256841603666544
+                }
+              }
+            },
+            "bitwise_equivalence": {
+              "ranked": true,
+              "accepted": true,
+              "matrices": true,
+              "all": true,
+              "lucky": true,
+              "origin": true,
+              "weight": true,
+              "coverage": true,
+              "lucky_weight": true,
+              "quality": true,
+              "core_snr": true,
+              "peak_ratio": true,
+              "peak": true,
+              "flux": true,
+              "background": true
+            },
+            "accepted": 1000
+          }
+        ]
+      }
+    }
+  }
+}

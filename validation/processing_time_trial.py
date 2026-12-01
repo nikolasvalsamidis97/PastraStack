@@ -41,7 +41,10 @@ def run_pipeline(source,config,calibration,method,optimized,temp_root):
             values={'ranked':result.ranked_indices.copy(),'accepted':np.asarray(result.diagnostics['accepted']),
                     'matrices':np.asarray(result.diagnostics['matrix']).copy(),
                     'all':all_image.data.copy(),'lucky':lucky.data.copy(),
-                    'origin':np.asarray(all_image.origin_xy),'weight':all_image.weight.copy()}
+                    'origin':np.asarray(all_image.origin_xy),'weight':all_image.weight.copy(),
+                    'coverage':all_image.coverage.copy(),'lucky_weight':lucky.weight.copy(),
+                    **{field:np.asarray(result.diagnostics[field]).copy()
+                       for field in ('quality','core_snr','peak_ratio','peak','flux','background')}}
         return {'seconds':elapsed,'stages_seconds':timings},values
 
 

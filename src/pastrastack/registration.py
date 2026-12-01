@@ -53,6 +53,7 @@ def match_rigid(moving, reference, *, min_matches, tolerance, max_rms, max_rotat
     ref_pairs = np.array(list(combinations(range(len(reference)), 2)))
     ref_lengths = np.linalg.norm(reference.xy[ref_pairs[:, 1]] - reference.xy[ref_pairs[:, 0]], axis=1)
     best = None
+    refinements = {}
     for i, j in combinations(range(len(moving)), 2):
         length = np.linalg.norm(moving.xy[j] - moving.xy[i])
         for pair in ref_pairs[np.abs(ref_lengths - length) <= 2 * tolerance]:
@@ -63,25 +64,36 @@ def match_rigid(moving, reference, *, min_matches, tolerance, max_rms, max_rotat
                 si, ri = _matches(moving.xy, tree, matrix, tolerance)
                 if len(si) < min_matches:
                     continue
-                for _ in range(3):
-                    matrix = rigid_fit(moving.xy[si], reference.xy[ri])
-                    si, ri = _matches(moving.xy, tree, matrix, tolerance)
-                    if len(si) < min_matches:
-                        break
+                matrix = rigid_fit(moving.xy[si], reference.xy[ri])
+                si, ri = _matches(moving.xy, tree, matrix, tolerance)
                 if len(si) < min_matches:
                     continue
-                matrix = rigid_fit(moving.xy[si], reference.xy[ri])
-                residuals = np.linalg.norm(transform_points(moving.xy[si], matrix) - reference.xy[ri], axis=1)
-                rms = float(np.sqrt(np.mean(residuals**2)))
-                if rms > max_rms or abs(rotation_degrees(matrix)) > max_rotation:
-                    continue
-                # Relative brightness helps resolve pair permutations, but it
-                # does not turn a two-star match into an independently checked fit.
-                ratios = np.log(moving.flux[si] / reference.flux[ri])
-                flux_scatter = float(np.std(ratios))
-                score = (len(si), -(rms + 0.2 * flux_scatter))
-                if best is None or score > best[0]:
-                    best = (score, matrix, si, ri, rms)
+                # The remaining fits depend only on these ordered pairs.
+                # Preserving order also preserves floating-point summation.
+                # Cache failures too; the cache belongs to this frame pair only.
+                key = (tuple(si), tuple(ri))
+                if key not in refinements:
+                    for _ in range(2):
+                        matrix = rigid_fit(moving.xy[si], reference.xy[ri])
+                        si, ri = _matches(moving.xy, tree, matrix, tolerance)
+                        if len(si) < min_matches:
+                            break
+                    value = None
+                    if len(si) >= min_matches:
+                        matrix = rigid_fit(moving.xy[si], reference.xy[ri])
+                        residuals = np.linalg.norm(transform_points(moving.xy[si], matrix) - reference.xy[ri], axis=1)
+                        rms = float(np.sqrt(np.mean(residuals**2)))
+                        if rms <= max_rms and abs(rotation_degrees(matrix)) <= max_rotation:
+                            # Brightness helps resolve pair permutations without
+                            # making a two-star fit independently checked.
+                            ratios = np.log(moving.flux[si] / reference.flux[ri])
+                            flux_scatter = float(np.std(ratios))
+                            score = (len(si), -(rms + 0.2 * flux_scatter))
+                            value = (score, matrix, si, ri, rms)
+                    refinements[key] = value
+                value = refinements[key]
+                if value is not None and (best is None or value[0] > best[0]):
+                    best = value
     if best is None:
         raise ValueError("No consistent rotation/translation fit within matching tolerances")
     _, matrix, si, ri, rms = best

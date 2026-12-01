@@ -42,7 +42,11 @@ python validation/real_observation.py science.fits calibration_folder new_output
 This observation lacks a complete instrument PSF profile. It correctly uses
 `peak_fraction`; these results are **not a measured Strehl validation**.
 
-## Needed for independent observational validation
+## Deferred independent observational validation
+
+Calibrated on-sky Strehl validation was deferred at the project owner's request
+on 2026-12-01. The prerequisites below are recorded for a possible future study;
+this release does not claim that external validation.
 
 Supply the same raw science and calibration frames, a trusted external reduction
 (e.g. AstraLux), selected exposure indices, reference star, combination settings,
@@ -123,3 +127,36 @@ origin and all-stack weights; each accepts 1,000/1,000 frames. The full test sui
 passes with 277 tests, including new signed-sample, edge, nonfinite-pixel and
 frozen-prototype regressions. Production processing time in these warm-cache
 checks is comparable to the prototype; this change is not a speed optimization.
+
+## Production speed optimizations (0.1.2)
+
+The ordered-pair rigid-fit cache and reuse of per-exposure background/noise
+statistics are now production features. The cache is local to each frame pair;
+background values are passed directly from the matching batch catalogue, with
+no shared mutable queue or experimental monkeypatch in production.
+
+`speed_implementation_check.py` compares complete pipelines with the source at
+`7188a12`, so both sides use the same signed radius-8 detector. It also checks all
+3,000 catalogues against a frozen original matcher. The full regression suite
+includes a shuffled, small-batch sequence with changing background/noise and a
+rejected frame. Earlier prototype timing scripts should be run at their recorded
+pre-optimization commits, rather than applied a second time to optimized code.
+
+[Production results](speed-implementation-0.1.2.json) retain exact matcher results
+for all 3,000 catalogues and bit-for-bit equal acceptance, rankings, transforms,
+quality/peak/flux/background diagnostics, full/lucky images and weights, coverage
+and output origin in all pipeline pairs. All 1,000 exposures are accepted per
+scene/method. Wall times in seconds (original scene: median of two; others: one):
+
+| Scene | Mean before → optimized | Drizzle before → optimized |
+|---|---:|---:|
+| Original | 7.97 → 5.57 | 9.71 → 8.06 |
+| Double galaxy | 7.30 → 5.00 | 14.20 → 8.88 |
+| Ring/filament | 9.17 → 7.17 | 9.55 → 8.19 |
+
+Summing these representative times gives about 26% less runtime. Individual
+reductions span 14–37%; the double-galaxy Drizzle baseline was unusually slow
+relative to prior runs. These are warm-cache wall times on the development M1,
+not precise throughput guarantees. The earlier prototypes gave 23–30% reductions.
+The full source suite passes 277 tests. These speedups concern multi-star rigid
+alignment; the separate core/template matcher already reused its statistics.

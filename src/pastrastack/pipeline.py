@@ -546,7 +546,11 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
                 if d.accepted and config.model != 'core':
                     try:
                         predicted = (np.linalg.inv(d.matrix) @ np.r_[reference_core.xy, 1.])[:2]
-                        measured = locate_core(batch[i], predicted, working_config.core)
+                        # Index zero is the prepended reference; reuse statistics
+                        # from this exact prepared exposure, including after skips.
+                        catalog = aligned.catalogs[i+1]
+                        measured = locate_core(batch[i], predicted, working_config.core,
+                                               background=catalog.background, noise=catalog.noise)
                         d.core_snr, d.peak_ratio = measured.snr, measured.peak_ratio
                         d.quality, d.peak, d.flux = measured.quality, measured.peak, measured.flux
                         d.background = measured.background

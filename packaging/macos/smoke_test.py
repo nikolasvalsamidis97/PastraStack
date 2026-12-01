@@ -72,6 +72,30 @@ def main():
         assert [image['frames'] for image in result['images']] == [1,5,10]
         print('Reopening and new percentile selection without source FITS: passed', flush=True)
 
+        # Exercise the shipped radius-8 detector and optimized multi-star path,
+        # rather than checking only the separate single-star core matcher.
+        yy,xx=np.indices((128,128))
+        frames=[]
+        for i in range(10):
+            frame=np.full((128,128),100.)
+            for x,y,amplitude in ((24,24,2000),(96,26,1600),(30,99,1300),(99,95,1000)):
+                frame+=amplitude*np.exp(-((xx-x-i*.12)**2+(yy-y+i*.08)**2)/(2*1.5**2))
+            frames.append(frame)
+        rigid_source=folder/'four_stars.fits'
+        fits.writeto(rigid_source,np.asarray(frames))
+        for method in ('mean',['drizzle',.8,.5]):
+            name=method if isinstance(method,str) else method[0]
+            result=worker({'action':'stack','source':str(rigid_source),'groups':'5,100',
+                'options':{'output_dir':str(folder/('rigid_'+name)),'method':method,
+                           'alignment':'rigid','core':{'aperture_radius':8},'reference_index':0,
+                           'processing':{'bad_pixels':False}}})
+            assert result['accepted']==10
+            assert [image['frames'] for image in result['images']]==[1,10]
+            assert np.isfinite(fits.getdata(result['images'][-1]['path'])).any()
+            metadata=json.loads((folder/('rigid_'+name)/'data/processing.json').read_text())
+            assert metadata['config']['detection']['centroid_radius']==8
+            print(f'Bundled multi-star {name} alignment and stacking: passed',flush=True)
+
 
 if __name__ == '__main__':
     main()

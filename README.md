@@ -50,12 +50,17 @@ Later runs use the same collection; repeated observations get a numbered suffix
 such as `_002`, preserving earlier results. Saved outputs are excluded from
 science and calibration discovery.
 
-Uncheck **Save here** to reveal an independent **Save results to** folder browser
-and **Result name** field. Select a destination folder, or double-click to enter
+The **Result name** text box is always visible, including with **Save here**
+checked. It names the results folder (`PastraStack_results` by default), and its
+value is retained when changing inputs or switching save modes.
+
+Uncheck **Save here** to reveal an independent **Save results to** folder browser.
+Select a destination folder, or double-click to enter
 it; with no selection, the displayed folder is used. Change the name to name the
 new result directory. Existing results are never overwritten. Switching back to
-**Save here** restores the automatic location; unchecking again restores your
-custom destination and name. Output browsing does not change the input preview.
+**Save here** restores the automatic location using the same result name;
+unchecking again restores your custom destination. Output browsing does not
+change the input preview.
 
 Hover over a label or control for its explanation—for example, **Output pixel
 width** explains that 0.5 gives twice as many pixels per axis. The same help is
@@ -63,7 +68,11 @@ available when tabbing into controls. Calibration details, reference-selection
 hints, display explanations and diagnostic notes are provided as tooltips rather
 than permanent help paragraphs. Live progress and error messages remain visible.
 
-The **Files** column is an embedded browser: double-click folders to navigate,
+The **Files** column is an embedded browser. **Choose working folder…** opens a
+folder chooser at the currently displayed location. **Working folder** shows
+the folder name; hover over it to see the full path. Choosing a working folder
+changes the browser location; **Use as input** selects data for processing.
+Double-click folders to navigate,
 select a cube (or several 2-D FITS files) and click **Use as input**. With nothing
 selected, that button uses the displayed folder. **Open result** opens a saved
 run. Back, Up, Home and Refresh stay inside the app. Drag the column dividers

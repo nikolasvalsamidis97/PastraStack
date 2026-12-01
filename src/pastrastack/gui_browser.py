@@ -3,7 +3,7 @@
 from pathlib import Path
 import threading
 import tkinter as tk
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
 from .gui_tooltips import help_tip
 
@@ -38,9 +38,14 @@ class FileBrowser(ttk.Frame):
         self.rowconfigure(3, weight=1)
         ttk.Label(self, text='Files', style='Header.TLabel').grid(row=0, column=0, sticky='w')
         self.location = tk.StringVar(value=str(self.directory))
-        field = ttk.Entry(self, textvariable=self.location)
-        field.grid(row=1, column=0, sticky='ew', pady=6)
-        field.bind('<Return>', lambda _: self.navigate(self.location.get()))
+        working = ttk.Frame(self)
+        working.grid(row=1, column=0, sticky='ew', pady=6)
+        self.choose_folder_button = ttk.Button(working, text='Choose working folder…',
+                                               command=self.choose_working_folder)
+        self.choose_folder_button.pack(fill='x')
+        self.working_folder = tk.StringVar()
+        help_tip(ttk.Label(working, textvariable=self.working_folder, style='Small.TLabel',
+                           wraplength=220), self.location.get).pack(anchor='w', pady=(4, 0))
         nav = ttk.Frame(self)
         nav.grid(row=2, column=0, sticky='ew')
         for label, command in [('Back', self.go_back), ('Up', lambda: self.navigate(self.directory.parent)),
@@ -69,14 +74,22 @@ class FileBrowser(ttk.Frame):
         app.open_button.pack(fill='x', pady=2)
         app.output = tk.StringVar()
         self.default_output = ''
+        self.default_parent = None
         self.setting_output = False
         self.custom_output_used = False
         self.save_here = tk.BooleanVar(value=True)
         self.save_here_check = help_tip(ttk.Checkbutton(actions, text='Save here', variable=self.save_here,
                                               command=self.toggle_save_here),
-            lambda: 'Checked: collect results in PastraStack_results inside the selected folder, or alongside a selected FITS file. Uncheck to choose a destination and result name.\n'+self.default_output)
+            lambda: 'Checked: save inside the selected input folder, or alongside a selected FITS file. Uncheck to choose another destination. The result name is editable in either mode.\n'+self.default_output)
         self.save_here_check.pack(anchor='w', pady=4)
-        self.output_selector = FolderSelector(actions, app, self.apply_custom_output)
+        self.result_name = tk.StringVar(value='PastraStack_results')
+        self.output_selector = FolderSelector(actions, app, self.apply_output, self.result_name)
+        self.result_name_label = ttk.Label(actions, text='Result name', style='Small.TLabel')
+        self.result_name_label.pack(anchor='w', pady=(4, 2))
+        from .gui import entry
+        self.result_name_entry = help_tip(entry(actions, textvariable=self.result_name, width=20),
+            'Name of the results folder, editable with Save here on or off. With Save here, observations are collected inside this folder; repeated results get numbered copies.')
+        self.result_name_entry.pack(fill='x', ipady=3, pady=(0, 4))
         app.output.trace_add('write', self.output_edited)
         self.message = tk.StringVar(value='Folders, FITS files and saved results')
         help_tip(self.tree, lambda: self.message.get())
@@ -87,12 +100,20 @@ class FileBrowser(ttk.Frame):
         app.watch_status = tk.StringVar(value='New cubes only · automatic reference')
         self.navigate(self.directory, remember=False)
 
+    def choose_working_folder(self):
+        initial = self.directory if self.directory.is_dir() else self.app.history.start('browser')
+        path = filedialog.askdirectory(parent=self.app.root, title='Choose working folder',
+                                       initialdir=str(initial), mustexist=True)
+        if path:
+            self.navigate(path)
+
     def navigate(self, path, *, remember=True):
         path = Path(path).expanduser().resolve()
         if remember and path != self.directory:
             self.back.append(self.directory)
         self.directory = path
         self.location.set(str(path))
+        self.working_folder.set('Working folder: '+(path.name or str(path)))
         self.generation += 1
         generation = self.generation
         self.message.set('Reading folder…')
@@ -156,11 +177,11 @@ class FileBrowser(ttk.Frame):
             self.setting_output = False
 
     def set_default_output(self, path):
-        self.default_output = str(path)
+        self.default_parent = Path(path).parent
         if self.save_here.get():
-            self.set_output(path)
             if not self.custom_output_used:
-                self.output_selector.set_destination(Path(path))
+                self.output_selector.navigate(self.default_parent)
+        self.apply_output()
 
     def output_edited(self, *_):
         # External callers assigning a path choose an explicit destination.
@@ -169,32 +190,38 @@ class FileBrowser(ttk.Frame):
             self.save_here.set(False)
             if self.app.output.get():
                 self.output_selector.set_destination(Path(self.app.output.get()))
-            self.output_selector.pack(fill='both', expand=True, pady=(0, 4))
+            self.show_output_selector()
+
+    def show_output_selector(self):
+        self.output_selector.pack(fill='both', expand=True, pady=(0, 4), before=self.result_name_label)
 
     def toggle_save_here(self):
         if self.save_here.get():
             self.output_selector.pack_forget()
-            self.set_output(self.default_output)
         else:
             self.custom_output_used = True
-            self.output_selector.pack(fill='both', expand=True, pady=(0, 4))
-            self.apply_custom_output()
+            self.show_output_selector()
+        self.apply_output()
 
-    def apply_custom_output(self):
-        if not self.save_here.get():
-            try:
-                path = self.output_selector.destination()
-            except ValueError:
-                self.set_output('')
-            else:
-                self.set_output(path)
+    def apply_output(self):
+        try:
+            name = validate_result_name(self.result_name.get())
+            self.default_output = str(self.default_parent/name) if self.default_parent else ''
+            path = self.default_output if self.save_here.get() else self.output_selector.destination()
+        except ValueError:
+            self.default_output = ''
+            self.set_output('')
+        else:
+            self.set_output(path)
 
     def validate_output(self):
+        validate_result_name(self.result_name.get())
         if not self.save_here.get():
             self.output_selector.destination()  # Explain invalid names before starting a worker.
 
     def set_busy(self, busy):
         self.save_here_check.configure(state='disabled' if busy else 'normal')
+        self.result_name_entry.configure(state='disabled' if busy else 'normal')
         self.output_selector.set_busy(busy)
 
     def highlight(self, path):
@@ -219,7 +246,7 @@ def validate_result_name(name):
 
 class FolderSelector(ttk.Frame):
     """Independent folder navigation for output; never changes the input preview."""
-    def __init__(self, parent, app, changed):
+    def __init__(self, parent, app, changed, name):
         super().__init__(parent)
         self.app, self.changed = app, changed
         self.directory = Path(app.history.start('output')).resolve()
@@ -255,12 +282,7 @@ class FolderSelector(ttk.Frame):
         self.tree.bind('<Double-1>', self.enter_selected)
         self.tree.bind('<Return>', self.enter_selected)
         help_tip(self.tree, 'Select a destination folder. Double-click to enter it. With no selection, use the displayed folder.')
-        ttk.Label(self, text='Result name', style='Small.TLabel').grid(row=4, column=0, sticky='w', pady=(4, 2))
-        from .gui import entry
-        self.name = tk.StringVar(value='pastrastack_results')
-        self.name_entry = help_tip(entry(self, textvariable=self.name, width=20),
-            'Name of the new result folder. Existing results will not be overwritten.')
-        self.name_entry.grid(row=5, column=0, sticky='ew', ipady=3)
+        self.name = name
         self.name.trace_add('write', lambda *_: self.selection_changed())
         self.navigate(self.directory)
 
@@ -318,6 +340,6 @@ class FolderSelector(ttk.Frame):
 
     def set_busy(self, busy):
         self.busy = busy
-        for widget in (*self.buttons, self.name_entry):
+        for widget in self.buttons:
             widget.configure(state='disabled' if busy else 'normal')
         self.tree.configure(selectmode='none' if busy else 'browse')

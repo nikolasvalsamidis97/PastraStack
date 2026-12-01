@@ -59,6 +59,31 @@ def main():
                     root.after(100, step)
                     return
                 automatic = app.output.get()
+                assert app.browser.result_name_entry.winfo_manager() == 'pack'
+                app.browser.result_name.set('My_stacks')
+                assert app.browser.save_here.get()
+                assert Path(app.output.get()) == folder/'My_stacks'
+                app.browser.result_name.set('../invalid')
+                try:
+                    app.browser.validate_output()
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError('Invalid automatic result name accepted')
+                app.browser.result_name.set('PastraStack_results')
+                assert app.output.get() == automatic
+                # Exercise choosing a working folder and cancelling without opening a native dialog.
+                from unittest.mock import patch
+                with patch('pastrastack.gui_browser.filedialog.askdirectory', return_value=str(incoming)) as chooser:
+                    app.browser.choose_folder_button.invoke()
+                assert chooser.call_args.kwargs['initialdir'] == str(folder)
+                assert app.browser.directory == incoming
+                assert app.browser.working_folder.get() == 'Working folder: incoming'
+                assert app.source == str(folder/'science.fits')
+                with patch('pastrastack.gui_browser.filedialog.askdirectory', return_value=''):
+                    app.browser.choose_working_folder()
+                assert app.browser.directory == incoming
+                app.browser.navigate(folder)
                 custom = folder/'custom_output'
                 custom.mkdir()
                 assert app.browser.save_here.get()
@@ -81,7 +106,8 @@ def main():
                 app.browser.save_here.set(True)
                 app.browser.toggle_save_here()
                 assert not app.browser.output_selector.winfo_manager()
-                assert app.output.get() == automatic
+                assert Path(app.output.get()) == folder/'my_stack'
+                assert app.browser.result_name_entry.winfo_manager() == 'pack'
                 app.browser.save_here.set(False)
                 app.browser.toggle_save_here()
                 assert Path(app.output.get()) == custom/'my_stack'
@@ -108,7 +134,7 @@ def main():
                 app.browser.toggle_save_here()
                 assert app.output.get() == app.browser.default_output
                 assert 'Empty observing folder' in app.summary.get()
-                assert Path(app.output.get()) == incoming/'PastraStack_results'
+                assert Path(app.output.get()) == incoming/'result'
                 app.output.set(str(folder/'watched_results'))
                 app.toggle_watch()
                 assert app.watching

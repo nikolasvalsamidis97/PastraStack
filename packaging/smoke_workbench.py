@@ -34,6 +34,9 @@ def main():
         import pastrastack.gui as gui
         gui.DialogHistory = lambda: DialogHistory(folder/'history.json')
         app = PastraStackApp(root)
+        assert app.workspaces.tab(app.align_workspace, 'text') == 'Align and stack'
+        assert app.workspaces.tab(app.astrometry_workspace, 'text') == 'Astrometric calibration'
+        assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'disabled'
         errors, done = [], []
         def fail(exc_type, value, tb):
             errors.append(str(value))
@@ -56,6 +59,7 @@ def main():
                 return
             if state == 0:
                 assert app.preview_info['count'] == 12
+                assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'disabled'
                 assert app.stack_all.get()
                 assert not app.observation_list.winfo_manager()
                 assert app.selected_observations() is None
@@ -180,11 +184,21 @@ def main():
                 state = 1
             elif state == 1:
                 assert app.jobs and len(app.quality_figure.axes) == 4
+                assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'normal'
+                app.workspaces.select(app.astrometry_workspace)
+                root.update()
+                np.testing.assert_array_equal(app.astrometry.data, fits.getdata(app.astrometry.current_path))
+                assert app.astrometry.figure.axes[0].images[0].get_cmap().name == 'pastrastack_observation'
+                original_calibration_path = app.astrometry.current_path
+                assert len(app.astrometry.images) == 3
                 assert len(app.comparison_figure.axes) == 2
                 assert app.artists[0].get_cmap().name == 'pastrastack_observation'
                 assert all(image.get_cmap().name == 'pastrastack_observation'
                            for axis in app.comparison_figure.axes for image in axis.images)
                 app.theme_switch.invoke()
+                assert app.astrometry.figure.axes[0].images[0].get_cmap().name == 'gray'
+                assert app.astrometry.current_path == original_calibration_path
+                app.workspaces.select(app.align_workspace)
                 assert app.artists[0].get_cmap().name == app.palette.get()
                 assert all(image.get_cmap().name == 'gray'
                            for axis in app.comparison_figure.axes for image in axis.images)
@@ -193,6 +207,8 @@ def main():
                 state = 10
             elif state == 10:
                 assert len(app.observation_choices) == 2
+                assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'normal'
+                assert app.astrometry.data is not None  # New raw input keeps the saved stack available.
                 app.stack_all_button.invoke()
                 assert app.observation_list.winfo_manager() == 'grid'
                 for button in app.observation_buttons:
@@ -225,6 +241,10 @@ def main():
                 state = 12
             elif state == 12:
                 assert set(app.jobs) == set(app.selected_observations())
+                assert len(app.astrometry.images) == 6
+                app.astrometry.selected.set(list(app.astrometry.labels)[-1])
+                app.astrometry.show_selected()
+                assert str(batch) in app.astrometry.current_path
                 assert len(list(batch.glob('*/batch.json'))) == 1
                 app.stack_all_button.invoke()
                 app.browser.save_here.set(False)

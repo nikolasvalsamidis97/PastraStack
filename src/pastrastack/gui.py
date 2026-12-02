@@ -90,8 +90,16 @@ class PastraStackApp:
             variable=self.observation_mode, command=self.change_theme, style='ObservationSwitch.TCheckbutton'),
             'Use a dark red interface and red image display. This changes visualization only; saved image data stays unchanged.')
         self.theme_switch.pack(side='right')
-        body = ttk.Panedwindow(root, orient='horizontal')
-        body.grid(row=1, column=0, sticky='nsew')
+        self.workspaces = ttk.Notebook(root)
+        self.workspaces.grid(row=1, column=0, sticky='nsew')
+        self.align_workspace = ttk.Frame(self.workspaces)
+        self.align_workspace.columnconfigure(0, weight=1)
+        self.align_workspace.rowconfigure(0, weight=1)
+        self.workspaces.add(self.align_workspace, text='Align and stack')
+        self.astrometry_workspace = ttk.Frame(self.workspaces)
+        self.workspaces.add(self.astrometry_workspace, text='Astrometric calibration', state='disabled')
+        body = ttk.Panedwindow(self.align_workspace, orient='horizontal')
+        body.grid(row=0, column=0, sticky='nsew')
         from .gui_browser import FileBrowser
         self.browser = FileBrowser(body, self)
         body.add(self.browser, weight=0)
@@ -102,7 +110,9 @@ class PastraStackApp:
         body.add(viewer, weight=1)
         self._build_setup(sidebar)
         self._build_viewer(viewer)
-        self._build_status(root)
+        self._build_status(self.align_workspace)
+        from .gui_astrometry import AstrometryWorkspace
+        self.astrometry = AstrometryWorkspace(self.astrometry_workspace, self)
         self.change_theme(save=False)
         root.after(200, lambda: (body.sashpos(0, 240), body.sashpos(1, 560)))
         root.after(100, self.poll)
@@ -125,6 +135,8 @@ class PastraStackApp:
                                (self.comparison_figure, self.comparison_canvas)):
             self.theme.figure(figure)
             canvas.draw_idle()
+        if hasattr(self, 'astrometry'):
+            self.astrometry.apply_theme()
 
     def _build_setup(self, parent):
         actions = ttk.Frame(parent)
@@ -1017,6 +1029,8 @@ class PastraStackApp:
                              if self.result_anchors else 'This older result did not save reference-star coordinates; no circles can be shown.')
         self.draw_anchors()
         self.status.set('Ready')
+        self.astrometry.add_result(result)
+        self.workspaces.tab(self.astrometry_workspace, state='normal')
 
     def render_diagnostics(self, result):
         from .diagnostics import draw_quality

@@ -20,6 +20,15 @@ See the [release checklist](RELEASE_STATUS.md) for publication status and deferr
 
 ## Desktop interface
 
+The main **Align and stack** tab contains the file browser, stacking settings,
+image viewer and processing log. **Astrometric calibration** is a separate tab,
+disabled until a stack has been produced or a saved result opened. Its selector
+lists the available saved stacks and percentage groups, with an independent
+image view and pan/zoom controls. Opening raw input does not discard an already
+loaded calibration image. Coordinates in this view are actual output pixels,
+including any drizzle resampling. The tab currently prepares image selection
+only: **Match Gaia** is disabled, and no astrometric calibration is calculated.
+
 Version 0.1.3 includes the embedded browser, diagnostics, folder watching,
 experimental filtering and the reversible red observation theme described below.
 

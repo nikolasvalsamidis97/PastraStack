@@ -32,6 +32,8 @@ jobs:
           .venv-app/bin/python -m pytest -q
       - name: Test bundled processing without system Python
         run: .venv-app/bin/python packaging/macos/smoke_test.py dist/PastraStack.app
+      - name: Test Gaia calibration workflow
+        run: .venv-app/bin/python packaging/smoke_astrometry.py
       - name: Test workbench and watched-folder workflow
         run: .venv-app/bin/python packaging/smoke_workbench.py
       - name: Create Intel download

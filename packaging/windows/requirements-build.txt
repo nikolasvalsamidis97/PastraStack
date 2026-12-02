@@ -2,6 +2,7 @@
 altgraph==0.17.5
 astropy==6.1.4
 astropy-iers-data==0.2026.11.23.0.35.53
+certifi==2024.8.30
 contourpy==1.4.0
 cycler==0.12.1
 drizzle==3.1.0

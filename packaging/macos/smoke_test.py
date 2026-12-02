@@ -108,5 +108,35 @@ def main():
             print(f'Bundled multi-star {name} alignment and stacking: passed',flush=True)
 
 
+        # Exercise the actual shipped Gaia solver, including Gaia/TLS imports, without making release tests depend on an external service.
+        from astropy.table import Table
+        from astropy.wcs import WCS
+        from pastrastack.gaia import COLUMNS
+        points=np.array([[15.,20.],[85.,22.],[26.,92.],[96.,103.],[65.,68.]])
+        w=WCS(naxis=2)
+        w.wcs.crpix=[64,64];w.wcs.crval=[202.,47.]
+        w.wcs.ctype=['RA---TAN','DEC--TAN'];w.wcs.cdelt=[-.4/3600,.4/3600]
+        sky=w.pixel_to_world(points[:,0],points[:,1])
+        catalogue=Table()
+        for key in COLUMNS.split(','):catalogue[key]=np.zeros(len(points))
+        catalogue['source_id']=np.arange(len(points),dtype=np.int64)+6000000000000000000
+        catalogue['ra'],catalogue['dec']=sky.ra.deg,sky.dec.deg
+        catalogue['ref_epoch']=np.full(len(points),2016.)
+        catalogue['ruwe']=np.ones(len(points))
+        for key in catalogue.colnames:
+            if key.endswith('_error'):catalogue[key]=np.full(len(points),.1)
+        catalogue_path=folder/'gaia.ecsv';catalogue.write(catalogue_path,format='ascii.ecsv')
+        astrometric_image=folder/'astrometric_input.fits'
+        fits.writeto(astrometric_image,np.ones((128,128),dtype=np.float32))
+        calibrated=folder/'calibrated.fits'
+        calibration=worker({'action':'astrometry','source':str(astrometric_image),
+                            'field':'202, 47','date':'2026-03-20','points':points.tolist(),
+                            'catalogue_path':str(catalogue_path),'save_to':str(calibrated)})
+        assert calibration['matched']==5
+        assert abs(calibration['scale_arcsec']-.4)<1e-5
+        assert calibrated.is_file() and fits.getheader(calibrated)['ASTNMAT']==5
+        print('Bundled Gaia astrometric matching and calibrated FITS export: passed',flush=True)
+
+
 if __name__ == '__main__':
     main()

@@ -1,8 +1,10 @@
-"""Separate post-stacking workspace; catalogue solving is added independently."""
+"""Interactive Gaia calibration, independent of the alignment workspace."""
 
 from pathlib import Path
+import queue
+import threading
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 import numpy as np
 
@@ -18,6 +20,13 @@ class AstrometryWorkspace:
         self.current_path = None
         self.data = None
         self.header = None
+        self.points = []
+        self.solution = None
+        self.busy = False
+        self.events = queue.Queue()
+        self.cancel_event = threading.Event()
+        self.overlays = []
+        self.widgets = []
         parent.columnconfigure(0, weight=1)
         parent.rowconfigure(1, weight=1)
         controls = ttk.Frame(parent, padding=12)
@@ -29,17 +38,62 @@ class AstrometryWorkspace:
                                  lambda: self.current_path or 'Choose a saved stack and percentage group. This selection is independent of the alignment preview.')
         self.selector.grid(row=0, column=1, sticky='ew')
         self.selector.bind('<<ComboboxSelected>>', self.show_selected)
-        self.match_button = help_tip(ttk.Button(controls, text='Match Gaia', state='disabled'),
-                                    'Gaia matching and calibration calculations are not implemented yet. This workspace prepares the selected stack for that next step.')
+        self.match_button = help_tip(ttk.Button(controls, text='Match Gaia', command=self.match, state='disabled'),
+                                    'Match selected stars to Gaia DR3, accounting for proper motion and annual parallax. Only the search region is sent to the catalogue service; no images are uploaded.')
         self.match_button.grid(row=0, column=2, padx=(12, 0))
+        fields = ttk.Frame(controls)
+        fields.grid(row=1, column=0, columnspan=3, sticky='ew', pady=(8, 0))
+        self.field = tk.StringVar()
+        self.date = tk.StringVar()
+        self.radius = tk.StringVar(value='30')
+        self.magnitude = tk.StringVar(value='18')
+        self.scale_hint = tk.StringVar()
+        from .gui import entry
+        for column, (label, variable, width, tip) in enumerate([
+                ('Field centre / target', self.field, 30, 'RA, Dec in degrees or hourangle/degree strings, e.g. 13:29:52.7, +47:11:43. A target name uses CDS lookup. Header coordinates are only a search hint.'),
+                ('Observation date (UTC)', self.date, 23, 'Required observation epoch, YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS. Used to propagate Gaia positions.'),
+                ('Radius (arcmin)', self.radius, 8, 'Gaia search radius, up to 60 arcminutes. It must cover the selected stars.'),
+                ('Gaia G limit', self.magnitude, 8, 'Include Gaia sources brighter than this magnitude. At most 5000 sources are fetched; triangle hypotheses use the brightest 120.'),
+                ('Approx. scale', self.scale_hint, 10, 'Optional arcsec per OUTPUT pixel. Constrains the search to within a factor of two. Account for drizzle pixel width.')]):
+            help_tip(ttk.Label(fields, text=label), tip).grid(row=0, column=column, sticky='w', padx=4)
+            widget = help_tip(entry(fields, textvariable=variable, width=width), tip)
+            widget.grid(row=1, column=column, sticky='ew', padx=4)
+            self.widgets.append(widget)
+        actions = ttk.Frame(controls)
+        actions.grid(row=2, column=0, columnspan=3, sticky='ew', pady=(8, 0))
+        self.pick = tk.BooleanVar(value=True)
+        self.pick_button = help_tip(ttk.Checkbutton(actions, text='Select stars', variable=self.pick),
+                                   'Click at least three isolated stars, spread across the image. Centres are fitted locally. Click a selected circle again to remove it. Six or more stars are recommended. Pan/zoom modes temporarily suspend selection.')
+        self.pick_button.pack(side='left')
+        self.find_button = ttk.Button(actions, text='Find stars', command=self.find_stars)
+        self.find_button.pack(side='left', padx=4)
+        self.clear_button = ttk.Button(actions, text='Clear stars', command=self.clear)
+        self.clear_button.pack(side='left', padx=4)
+        self.cancel_button = ttk.Button(actions, text='Cancel matching', command=self.cancel, state='disabled')
+        self.cancel_button.pack(side='left', padx=4)
+        self.save_button = ttk.Button(actions, text='Save calibrated FITS', command=self.save, state='disabled')
+        self.save_button.pack(side='left', padx=4)
+        self.widgets += [self.selector,self.match_button,self.pick_button,self.find_button,self.clear_button]
         self.figure = Figure(figsize=(10, 7), dpi=100, facecolor='#f8fafc')
         self.canvas = FigureCanvasTkAgg(self.figure, master=parent)
         self.canvas.get_tk_widget().grid(row=1, column=0, sticky='nsew')
         toolbar_frame = ttk.Frame(parent)
         toolbar_frame.grid(row=2, column=0, sticky='ew')
         self.toolbar = NavigationToolbar2Tk(self.canvas, toolbar_frame)
+        self.canvas.mpl_connect('button_press_event', self.select_star)
+        self.report = tk.StringVar()
+        help_tip(ttk.Label(parent, textvariable=self.report, padding=(12, 4), wraplength=1100),
+                 'Scale and north direction refer to the centre of this output image. North is measured from +y toward +x with origin at the lower left. Errors are conditional formal 1-sigma values; catalogue matching, distortion and atmospheric systematics are not independently validated.').grid(row=3, column=0, sticky='w')
+        self.matches = ttk.Treeview(parent, columns=('star','id','ra','dec','residual'), show='headings', height=4)
+        for column, title, width in [('star','Star',50),('id','Gaia DR3 source',200),('ra','Epoch RA (deg)',145),('dec','Epoch Dec (deg)',145),('residual','Residual (arcsec)',140)]:
+            self.matches.heading(column,text=title)
+            self.matches.column(column,width=width,anchor='center')
+        self.matches.grid(row=4,column=0,sticky='ew',padx=12)
         self.status = tk.StringVar(value='Produce or open a stack to start.')
-        ttk.Label(parent, textvariable=self.status, padding=12).grid(row=3, column=0, sticky='w')
+        ttk.Label(parent, textvariable=self.status, padding=12, wraplength=1100).grid(row=5, column=0, sticky='w')
+        for variable in (self.field,self.date,self.radius,self.magnitude,self.scale_hint):
+            variable.trace_add('write',self.settings_changed)
+        self.app.root.after(100, self.poll)
 
     def add_result(self, result):
         """Include batch members and preserve the user's current calibration image."""
@@ -69,6 +123,8 @@ class AstrometryWorkspace:
     def show_selected(self, _=None):
         from astropy.io import fits
         from astropy.visualization import AsinhStretch, ImageNormalize
+        if self.busy:
+            return
         path = self.labels.get(self.selected.get())
         if path is None:
             return
@@ -80,6 +136,29 @@ class AstrometryWorkspace:
             messagebox.showerror('Cannot load calibration image', str(exc), parent=self.app.root)
             return
         self.current_path, self.data, self.header = path, data, header
+        self.points, self.solution, self.overlays = [], None, []
+        self.report.set('')
+        self.matches.delete(*self.matches.get_children())
+        self.save_button.configure(state='disabled')
+        # Stack products retain their source headers separately in older results.
+        merged = fits.Header()
+        for name in ('source_header.txt', 'observation_header.txt'):
+            companion = Path(path).parent/name
+            if companion.is_file():
+                try:
+                    merged.update(fits.Header.fromtextfile(companion))
+                except (OSError,ValueError):
+                    pass
+        merged.update(header)
+        from .astrometry import field_hint
+        from astropy.time import Time
+        self.field.set(field_hint(merged))
+        date = merged.get('DATE-OBS', '')
+        if not date and 'MJD-OBS' in merged:
+            date = Time(merged['MJD-OBS'], format='mjd').utc.isot
+        self.date.set(str(date))
+        self.scale_hint.set('')
+        self.match_button.configure(state='normal')
         self.figure.clear()
         ax = self.figure.add_subplot()
         finite = data[np.isfinite(data)]
@@ -93,9 +172,200 @@ class AstrometryWorkspace:
         ax.set_ylabel('Stack y (pixels)')
         self.figure.tight_layout()
         self.toolbar.update()
-        self.status.set('Stack loaded · Gaia matching and calibration calculations are not implemented yet.')
+        self.status.set('Select at least three isolated stars, preferably six or more, then Match Gaia.')
         self.apply_theme()
 
     def apply_theme(self):
         self.app.theme.figure(self.figure)
         self.canvas.draw_idle()
+
+    def settings_changed(self, *_):
+        if self.solution is not None and not self.busy:
+            self.invalidate()
+            self.draw_stars()
+
+    def invalidate(self):
+        self.matches.delete(*self.matches.get_children())
+        self.solution = None
+        self.save_button.configure(state='disabled')
+        self.report.set('')
+
+    def clear(self):
+        if self.busy:
+            return
+        self.points = []
+        self.invalidate()
+        self.draw_stars()
+
+    def select_star(self, event):
+        if (self.busy or self.data is None or not self.pick.get() or self.toolbar.mode
+                or event.button != 1 or event.inaxes not in self.figure.axes):
+            return
+        from .astrometry import centroid, CalibrationError
+        location = np.array([event.xdata,event.ydata])
+        for i, point in enumerate(self.points):
+            if np.linalg.norm(location-[point['x'],point['y']])<6:
+                self.points.pop(i)
+                self.invalidate()
+                self.draw_stars()
+                return
+        if len(self.points)>=30:
+            self.status.set('Select at most 30 stars; remove a circle before adding another.')
+            return
+        try:
+            self.points.append(centroid(self.data,location))
+        except CalibrationError as exc:
+            self.status.set(str(exc))
+            return
+        self.invalidate()
+        self.draw_stars()
+
+    def draw_stars(self):
+        for artist in self.overlays:
+            artist.remove()
+        self.overlays=[]
+        ax=self.figure.axes[0]
+        matched=set() if self.solution is None else set(self.solution.matches['image_index'])
+        for i,p in enumerate(self.points,1):
+            color='#35a66b' if i in matched else '#d89100'
+            self.overlays.extend(ax.plot(p['x'],p['y'],'o',mfc='none',mec=color,ms=12))
+            self.overlays.append(ax.text(p['x']+6,p['y']+6,str(i),color=color,fontsize=9))
+        if self.solution is not None:
+            t=self.solution.matches
+            self.overlays.extend(ax.plot(t['predicted_x'],t['predicted_y'],'+',color='#007bbc',ms=9))
+        else:
+            self.status.set(f'{len(self.points)} stars selected · at least 3 required; 6 or more recommended.')
+        self.apply_theme()
+
+    def set_busy(self, busy):
+        self.busy=busy
+        for widget in self.widgets:
+            widget.configure(state='disabled' if busy else ('readonly' if widget is self.selector else 'normal'))
+        self.cancel_button.configure(state='normal' if busy else 'disabled')
+        self.save_button.configure(state='normal' if not busy and self.solution is not None else 'disabled')
+
+    def _run(self, action):
+        self.cancel_event=threading.Event()
+        self.set_busy(True)
+        def work():
+            try:
+                result=action()
+                self.events.put(('done', result))
+            except Exception as exc:
+                self.events.put(('error', str(exc)))
+        threading.Thread(target=work,daemon=True).start()
+
+    def find_stars(self):
+        if self.busy or self.data is None:
+            return
+        data=self.data
+        self.invalidate()
+        self.status.set('Finding and measuring candidate stars…')
+        def action():
+            from .detection import detect_stars, DetectionConfig
+            from .astrometry import centroid, CalibrationError
+            catalog=detect_stars(data, DetectionConfig(max_stars=30))
+            points=[]
+            for point in catalog.xy:
+                if self.cancel_event.is_set():
+                    raise CalibrationError('Star detection cancelled.')
+                try:
+                    points.append(centroid(data,point))
+                except CalibrationError:
+                    continue
+            return ('stars',points)
+        self._run(action)
+
+    def match(self):
+        if self.busy or self.data is None:
+            return
+        from astropy.time import Time
+        from .astrometry import CalibrationError
+        try:
+            if len(self.points)<3:
+                raise CalibrationError('Select at least three well-separated stars first.')
+            if not self.date.get().strip():
+                raise CalibrationError('The header has no observation date. Enter the UTC date first.')
+            date=Time(self.date.get().strip()).utc.isot
+            field=self.field.get()
+            radius,magnitude=float(self.radius.get()),float(self.magnitude.get())
+            scale=float(self.scale_hint.get()) if self.scale_hint.get().strip() else None
+        except (ValueError,TypeError) as exc:
+            messagebox.showerror('Cannot match Gaia', str(exc), parent=self.app.root)
+            return
+        points=np.array([[p['x'],p['y']] for p in self.points])
+        sigma=np.array([p['sigma_px'] for p in self.points])
+        shape=self.data.shape
+        self.invalidate()
+        self.status.set('Resolving field centre…')
+        def action():
+            from .gaia import resolve_field, query_gaia
+            from .astrometry import solve_astrometry
+            center=resolve_field(field)
+            catalog=query_gaia(center,radius,magnitude,cancel=self.cancel_event,
+                               progress=lambda text:self.events.put(('progress',text)))
+            if self.cancel_event.is_set():
+                raise CalibrationError('Calibration cancelled.')
+            self.events.put(('progress',f'Matching {len(points)} image stars against {len(catalog)} Gaia DR3 sources…'))
+            result=solve_astrometry(points,catalog,center,date,shape,sigma_px=sigma,scale_hint=scale,
+                                    cancel=self.cancel_event)
+            return ('solution',result)
+        self._run(action)
+
+    def cancel(self):
+        self.cancel_event.set()
+        if self.busy:
+            self.status.set('Cancelling… a pending catalogue request may take up to 25 seconds to return.')
+
+    def poll(self):
+        try:
+            while True:
+                kind,value=self.events.get_nowait()
+                if kind=='progress':
+                    if not self.cancel_event.is_set(): self.status.set(value)
+                else:
+                    self.set_busy(False)
+                    if self.cancel_event.is_set():
+                        self.status.set('Cancelled.')
+                        continue
+                    if kind=='error':
+                        self.status.set(value)
+                        messagebox.showerror('Astrometric calibration',value,parent=self.app.root)
+                    elif value[0]=='stars':
+                        self.points=value[1]
+                        self.draw_stars()
+                    else:
+                        self.solution=value[1]
+                        r=self.solution
+                        self.matches.delete(*self.matches.get_children())
+                        for row in r.matches:
+                            self.matches.insert('', 'end', values=(int(row['image_index']),str(row['source_id']),
+                                f"{row['gaia_ra']:.8f}",f"{row['gaia_dec']:.8f}",f"{row['residual_arcsec']:.4f}"))
+                        center=r.wcs.pixel_to_world((self.data.shape[1]-1)/2,(self.data.shape[0]-1)/2)
+                        self.report.set(f'Scale: {r.scale_arcsec:.6f} ± {r.scale_std:.6f} arcsec/pixel   |   '
+                                        f'North: {r.north_deg:.4f}° ± {r.north_std:.4f}°   |   '
+                                        f'{len(r.matches)} matches · RMS {r.rms_arcsec:.4f} arcsec\n'
+                                        f'Centre RA {center.ra.deg:.8f}°, Dec {center.dec.deg:.8f}° · '
+                                        'green circles: matched stars; blue crosses: Gaia predictions')
+                        self.status.set(' '.join(r.warnings))
+                        self.draw_stars()
+                        self.save_button.configure(state='normal')
+        except queue.Empty:
+            pass
+        self.app.root.after(100,self.poll)
+
+    def save(self):
+        if self.busy or self.solution is None:
+            return
+        from .astrometry import save_solution
+        source=Path(self.current_path)
+        target=filedialog.asksaveasfilename(parent=self.app.root,title='Save calibrated FITS',
+                                           initialdir=source.parent,initialfile=source.stem+'_astrometry.fits',
+                                           defaultextension='.fits',filetypes=[('FITS image','*.fits')])
+        if not target:
+            return
+        try:
+            saved=save_solution(source,self.solution,target)
+            self.status.set(f'Saved calibrated image, WCS, Gaia matches and uncertainties: {saved}')
+        except (OSError,ValueError) as exc:
+            messagebox.showerror('Cannot save calibration',str(exc),parent=self.app.root)

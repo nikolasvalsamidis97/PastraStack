@@ -116,6 +116,26 @@ def load_jobs(path):
 
 
 def run_job(job, progress=None):
+    if job['action'] == 'astrometry':
+        from astropy.io import fits
+        from astropy.table import Table
+        from .gaia import resolve_field, query_gaia
+        from .astrometry import solve_astrometry, save_solution
+        header = fits.getheader(job['source'])
+        if header.get('NAXIS') != 2:
+            raise ValueError('Astrometric calibration requires a two-dimensional stacked image.')
+        center = resolve_field(job['field'])
+        catalogue = (Table.read(job['catalogue_path'], format='ascii.ecsv') if job.get('catalogue_path') else
+                     query_gaia(center, job.get('radius_arcmin', 30), job.get('magnitude', 18)))
+        result = solve_astrometry(job['points'], catalogue, center, job['date'],
+                                  (header['NAXIS2'], header['NAXIS1']),
+                                  sigma_px=job.get('sigma_px'), scale_hint=job.get('scale_hint'))
+        saved = save_solution(job['source'], result, job['save_to']) if job.get('save_to') else None
+        return {'kind': 'astrometry', 'scale_arcsec': result.scale_arcsec, 'scale_std': result.scale_std,
+                'north_deg': result.north_deg, 'north_std': result.north_std,
+                'matched': len(result.matches), 'rms_arcsec': result.rms_arcsec,
+                'warnings': result.warnings, 'path': str(saved) if saved else None,
+                'wcs_header': result.wcs.to_header().tostring()}
     if job['action'] == 'preview':
         from .gui_preview import preview
         return preview(job)

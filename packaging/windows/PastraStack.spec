@@ -4,7 +4,7 @@ from PyInstaller.utils.hooks import copy_metadata, collect_data_files
 
 root = Path(SPECPATH).parents[1]
 datas = [(str(root/'LICENSE'), 'licenses/pastrastack')]
-for package in ('pastrastack', 'numpy', 'scipy', 'astropy', 'matplotlib', 'drizzle', 'pillow'):
+for package in ('pastrastack', 'numpy', 'scipy', 'astropy', 'matplotlib', 'drizzle', 'pillow', 'certifi'):
     datas += copy_metadata(package)
 datas += collect_data_files('drizzle', excludes=['tests/**'])
 a = Analysis([str(root/'packaging/macos/launcher.py')],

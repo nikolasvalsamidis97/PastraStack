@@ -181,7 +181,9 @@ class ObservationTheme:
                 for prop in ('markerfacecolor', 'markeredgecolor'):
                     original = self.artists.get(artist, {}).get(prop, getattr(artist, 'get_'+prop)())
                     if not isinstance(original, str) or original != 'auto':
-                        change(artist, prop, red(original)[0])
+                        colors = red(original)
+                        if len(colors):
+                            change(artist, prop, colors[0])
             elif isinstance(artist, (Patch, Collection)):
                 for prop in ('facecolor', 'edgecolor'):
                     original = self.artists.get(artist, {}).get(prop, getattr(artist, 'get_'+prop)())

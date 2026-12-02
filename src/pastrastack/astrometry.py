@@ -1,0 +1,410 @@
+"""Gaia-based, distortion-free astrometric calibration of a single stacked image.
+
+Coordinates are zero-based OUTPUT pixels. Fits use a four-parameter similarity
+and either parity, never an unconstrained three-star affine fit. Reported errors
+are conditional formal 1-sigma errors, not an external accuracy certification.
+"""
+from dataclasses import dataclass
+from itertools import combinations
+from pathlib import Path
+import re
+
+import numpy as np
+from astropy import units as u
+from astropy.coordinates import SkyCoord, get_body_barycentric
+from astropy.io import fits
+from astropy.table import Table
+from astropy.time import Time
+from astropy.wcs import WCS
+from scipy.optimize import least_squares
+from scipy.spatial import cKDTree
+
+
+class CalibrationError(ValueError):
+    pass
+
+
+def field_hint(header):
+    """Use WCS axis ordering, not an assumption that CRVAL1 is always RA."""
+    try:
+        w = WCS(header).celestial
+        if w.has_celestial:
+            return f'{w.wcs.crval[w.wcs.lng]:.8f}, {w.wcs.crval[w.wcs.lat]:.8f}'
+    except (ValueError, TypeError):
+        pass
+    for ra, dec in [('RA', 'DEC'), ('OBJCTRA', 'OBJCTDEC')]:
+        if ra in header and dec in header:
+            return f'{header[ra]}, {header[dec]}'
+    return str(header.get('OBJECT', '')).strip()
+
+
+def centroid(image, xy, radius=10):
+    """Local elliptical Gaussian centre with a residual-based error and pixel floor."""
+    x, y = map(float, xy)
+    h, w = image.shape
+    ix, iy = int(round(x)), int(round(y))
+    x1, x2 = max(0, ix-radius), min(w, ix+radius+1)
+    y1, y2 = max(0, iy-radius), min(h, iy+radius+1)
+    patch = np.asarray(image[y1:y2, x1:x2], float)
+    yy, xx = np.mgrid[y1:y2, x1:x2]
+    valid = np.isfinite(patch)
+    if valid.sum() < 30:
+        raise CalibrationError('Not enough finite pixels around this star.')
+    z, xx, yy = patch[valid], xx[valid], yy[valid]
+    background = np.median(z)
+    amp = z.max()-background
+    if amp <= 0:
+        raise CalibrationError('No stellar peak near that position.')
+    peak = np.argmax(z)
+    px, py = float(xx[peak]), float(yy[peak])
+    def residual(p):
+        a, cx, cy, sx, sy, angle, bg = p
+        dx, dy = xx-cx, yy-cy
+        ca, sa = np.cos(angle), np.sin(angle)
+        return bg+a*np.exp(-.5*((ca*dx+sa*dy)**2/sx**2+(-sa*dx+ca*dy)**2/sy**2))-z
+    fit = least_squares(residual, [amp, px, py, 2, 2, 0, background],
+                        bounds=([0, x1, y1, .6, .6, -np.pi, -np.inf],
+                                [np.inf, x2-1, y2-1, radius, radius, np.pi, np.inf]), max_nfev=150)
+    if not fit.success or np.linalg.norm(fit.x[1:3]-[x,y]) > radius*.8:
+        raise CalibrationError('Could not measure a stable star centre. Click closer to an isolated star.')
+    cov = np.linalg.pinv(fit.jac.T@fit.jac)*np.sum(fit.fun**2)/max(1, len(z)-7)
+    sigma = max(.05, float(np.sqrt(max(cov[1,1],cov[2,2],0))))
+    if sigma > 2 or max(fit.x[3:5]) >= radius*.95:
+        raise CalibrationError('This source is too broad or poorly centred; choose an isolated star.')
+    return {'x': float(fit.x[1]), 'y': float(fit.x[2]), 'sigma_px': sigma}
+
+
+def _tangent(center):
+    w = WCS(naxis=2)
+    w.wcs.ctype = ['RA---TAN','DEC--TAN']
+    w.wcs.crval = [center.ra.deg,center.dec.deg]
+    w.wcs.crpix = [1,1]
+    w.wcs.cd = np.eye(2)/3600
+    return w
+
+
+def catalogue_at_epoch(table, date, center):
+    """Propagate 5-parameter covariance, linear angular motion and annual parallax.
+
+Geocentric annual parallax uses Astropy's built-in solar-system ephemeris.
+Perspective acceleration, topocentric parallax and refraction are not modelled.
+"""
+    epoch = Time(date)
+    required = ['ra','dec','pmra','pmdec','ref_epoch','ra_error','dec_error',
+                'pmra_error','pmdec_error','parallax','parallax_error','source_id']
+    for key in required:
+        if key not in table.colnames:
+            raise CalibrationError(f'Catalogue is missing {key}.')
+    def values(key):
+        return np.asarray(np.ma.filled(np.ma.asarray(table[key], dtype=float), np.nan))
+    good = np.ones(len(table), bool)
+    for key in required[:-1]:
+        good &= np.isfinite(values(key))
+    for key in ('ra_error','dec_error','pmra_error','pmdec_error','parallax_error'):
+        good &= values(key) > 0
+    names = ['ra','dec','pmra','pmdec','parallax']
+    for i, a in enumerate(names):
+        for b in names[:i]:
+            key = next((k for k in (a+'_'+b+'_corr',b+'_'+a+'_corr') if k in table.colnames), None)
+            if key is None:
+                raise CalibrationError(f'Catalogue is missing correlation {a}/{b}.')
+            good &= np.isfinite(values(key)) & (np.abs(values(key)) <= 1)
+    if 'ruwe' in table.colnames:
+        good &= np.isfinite(values('ruwe')) & (values('ruwe') < 1.4)
+    table = table[good].copy()
+    if len(table) < 3:
+        raise CalibrationError('Fewer than three Gaia stars with usable astrometry in this field.')
+    ra, dec = np.deg2rad(values('ra')), np.deg2rad(values('dec'))
+    east = np.column_stack((-np.sin(ra),np.cos(ra),np.zeros(len(ra))))
+    north = np.column_stack((-np.cos(ra)*np.sin(dec),-np.sin(ra)*np.sin(dec),np.cos(dec)))
+    direction = np.column_stack((np.cos(ra)*np.cos(dec),np.sin(ra)*np.cos(dec),np.sin(dec)))
+    earth = get_body_barycentric('earth', epoch).xyz.to_value(u.au)
+    factors = np.column_stack((-east@earth, -north@earth))
+    dt = epoch.tcb.jyear-values('ref_epoch')
+    offsets = np.column_stack((dt*values('pmra'),dt*values('pmdec')))+factors*values('parallax')[:,None]
+    shifted = direction+(offsets[:,0,None]*east+offsets[:,1,None]*north)*u.mas.to(u.rad)
+    sky = SkyCoord(x=shifted[:,0],y=shifted[:,1],z=shifted[:,2],representation_type='cartesian',frame='icrs')
+    sky = SkyCoord(sky.spherical.lon,sky.spherical.lat)
+    tangent = _tangent(center)
+    plane = np.column_stack(tangent.world_to_pixel(sky))
+    # Covariance order: alpha*cos(delta), delta, mu_alpha*, mu_delta, parallax.
+    errors = np.column_stack([values(k+'_error') for k in names])
+    cov = np.zeros((len(table),5,5))
+    for i, a in enumerate(names):
+        cov[:,i,i] = errors[:,i]**2
+        for j in range(i):
+            b = names[j]
+            key = next((k for k in (a+'_'+b+'_corr',b+'_'+a+'_corr') if k in table.colnames), None)
+            if key is None:
+                raise CalibrationError(f'Catalogue is missing correlation {a}/{b}.')
+            corr = values(key)
+            cov[:,i,j] = cov[:,j,i] = corr*errors[:,i]*errors[:,j]
+    transform = np.zeros((len(table),2,5))
+    transform[:,0,0] = transform[:,1,1] = 1
+    transform[:,0,2] = transform[:,1,3] = dt
+    transform[:,:,4] = factors
+    angular_cov = transform@cov@transform.transpose(0,2,1)/1e6  # arcsec²
+    # Rotate local east/north uncertainties into this common tangent plane.
+    jac = np.empty((len(table),2,2))
+    for j, pa in enumerate((90,0)):
+        near = sky.directional_offset_by(pa*u.deg,.01*u.arcsec)
+        jac[:,:,j] = (np.column_stack(tangent.world_to_pixel(near))-plane)/.01
+    plane_cov = jac@angular_cov@jac.transpose(0,2,1)
+    return table, sky, plane, plane_cov
+
+
+def _design(points, origin, parity):
+    x, y = (points-origin).T
+    x = x*parity
+    a = np.zeros((len(points),2,4))
+    a[:,0,0], a[:,0,1], a[:,0,2] = x,-y,1
+    a[:,1,0], a[:,1,1], a[:,1,3] = y,x,1
+    return a
+
+
+def _matrix(beta, parity):
+    a,b = beta[:2]
+    return np.array([[a*parity,-b],[b*parity,a]])
+
+
+def _geometry(points):
+    s = np.linalg.svd(points-np.mean(points,axis=0),compute_uv=False)
+    if len(points)<3 or s[0]<=0 or s[1]/s[0]<.05:
+        raise CalibrationError('Use at least three well-separated, non-collinear stars.')
+
+
+def _triangles(points):
+    ids = np.asarray(list(combinations(range(len(points)),3)),int)
+    tri = points[ids]
+    lengths = np.stack([np.linalg.norm(tri[:,1]-tri[:,2],axis=1),
+                        np.linalg.norm(tri[:,0]-tri[:,2],axis=1),
+                        np.linalg.norm(tri[:,0]-tri[:,1],axis=1)],axis=1)
+    order = np.argsort(lengths,axis=1)
+    lengths = np.take_along_axis(lengths,order,axis=1)
+    ids = np.take_along_axis(ids,order,axis=1)
+    area = np.abs((tri[:,1,0]-tri[:,0,0])*(tri[:,2,1]-tri[:,0,1])-
+                  (tri[:,1,1]-tri[:,0,1])*(tri[:,2,0]-tri[:,0,0]))
+    keep = (lengths[:,0]>.05*lengths[:,2]) & (area>.04*lengths[:,2]**2)
+    return ids[keep], lengths[keep,:2]/lengths[keep,2,None]
+
+
+def _pairs(predicted, catalogue, radius):
+    distance, index = cKDTree(catalogue).query(predicted)
+    pairs, used = [], set()
+    for i in np.argsort(distance):
+        if distance[i] <= radius and index[i] not in used:
+            pairs.append((int(i),int(index[i])))
+            used.add(index[i])
+    return np.asarray(sorted(pairs),int).reshape(-1,2)
+
+
+def match_stars(points, plane, scale_hint=None, tolerance_px=2., cancel=None):
+    """Triangle hypotheses, both parities, one-to-one verification, ambiguity rejection."""
+    points, plane = np.asarray(points,float), np.asarray(plane,float)
+    _geometry(points)
+    if len(points)>30:
+        raise CalibrationError('Select no more than 30 distinct stars for this solver.')
+    if len(plane)<3:
+        raise CalibrationError('Not enough catalogue stars.')
+    if scale_hint is not None and (not np.isfinite(scale_hint) or scale_hint<=0):
+        raise CalibrationError('Approximate scale must be positive, in arcsec per output pixel.')
+    # Query is brightness ordered. Bound triangle search memory/work explicitly.
+    cat = plane[:120]
+    ci, cd = _triangles(cat)
+    pi, pd = _triangles(points)
+    if not len(ci) or not len(pi):
+        raise CalibrationError('The selected/catalogue stars do not form usable triangles.')
+    d, candidates = cKDTree(cd).query(pd,k=min(8,len(ci)),distance_upper_bound=.015)
+    if d.ndim == 1:
+        d,candidates = d[:,None],candidates[:,None]
+    origin = np.mean(points,axis=0)
+    designs = {p:_design(points,origin,p) for p in (1,-1)}
+    minimum = min(6,max(3,int(np.ceil(.6*len(points)))))
+    solutions = {}
+    for row in range(len(pi)):
+        if cancel and cancel.is_set():
+            raise CalibrationError('Calibration cancelled.')
+        for k in candidates[row][np.isfinite(d[row])]:
+            for parity in (1,-1):
+                design = designs[parity]
+                beta = np.linalg.lstsq(design[pi[row]].reshape(-1,4),cat[ci[k]].ravel(),rcond=None)[0]
+                scale = np.hypot(*beta[:2])
+                if scale<=0 or (scale_hint is not None and not .5*scale_hint<scale<2*scale_hint):
+                    continue
+                pairs = _pairs(design@beta,plane,tolerance_px*scale)
+                if len(pairs)<minimum:
+                    continue
+                beta = np.linalg.lstsq(design[pairs[:,0]].reshape(-1,4),plane[pairs[:,1]].ravel(),rcond=None)[0]
+                scale = np.hypot(*beta[:2])
+                pairs = _pairs(design@beta,plane,tolerance_px*scale)
+                if len(pairs)<minimum:
+                    continue
+                rms = float(np.sqrt(np.mean(np.sum((design[pairs[:,0]]@beta-plane[pairs[:,1]])**2,axis=1)))/scale)
+                key = (parity,tuple(map(tuple,pairs)))
+                solutions[key]=(len(pairs),rms,parity,pairs)
+    if not solutions:
+        raise CalibrationError('No consistent Gaia match. Check field centre, search radius, scale and selected stars.')
+    ranked = sorted(solutions.values(),key=lambda s:(-s[0],s[1]))
+    best = ranked[0]
+    for other in ranked[1:]:
+        if other[0]==best[0] and other[1]<=max(.15,best[1]*2):
+            raise CalibrationError('Ambiguous Gaia match. Select more stars or narrow the field/scale estimate.')
+    return best[3],best[2]
+
+
+def _fit(points, plane, sigma, cat_cov, origin, parity):
+    design = _design(points,origin,parity)
+    beta = np.linalg.lstsq(design.reshape(-1,4),plane.ravel(),rcond=None)[0]
+    for _ in range(4):
+        covariance = cat_cov+np.eye(2)[None,:,:]*(sigma*np.hypot(*beta[:2]))[:,None,None]**2
+        weight = np.linalg.inv(covariance)
+        normal = np.einsum('nki,nkl,nlj->ij',design,weight,design)
+        rhs = np.einsum('nki,nkl,nl->i',design,weight,plane)
+        beta = np.linalg.solve(normal,rhs)
+    residual = design@beta-plane
+    chi2 = float(np.einsum('ni,nij,nj',residual,weight,residual))
+    dof = 2*len(points)-4
+    covariance = np.linalg.inv(normal)*max(1.,chi2/dof)
+    return beta,covariance,residual,chi2/dof
+
+
+def _wcs(beta,origin,parity,center):
+    w = _tangent(center)
+    m = _matrix(beta,parity)
+    w.wcs.cd = m/3600
+    w.wcs.crpix = origin-np.linalg.solve(m,beta[2:])+1
+    w.wcs.radesys = 'ICRS'
+    return w
+
+
+def _metrics(w, location):
+    sky = w.pixel_to_world(*location)
+    east = sky.directional_offset_by(90*u.deg,.1*u.arcsec)
+    north = sky.directional_offset_by(0*u.deg,.1*u.arcsec)
+    e = np.asarray(w.world_to_pixel(east))-location
+    n = np.asarray(w.world_to_pixel(north))-location
+    scale = .1/np.sqrt(abs(np.linalg.det(np.column_stack((e,n)))))
+    angle = np.degrees(np.arctan2(n[0],n[1]))
+    return scale,angle
+
+
+@dataclass
+class AstrometricSolution:
+    wcs: WCS
+    scale_arcsec: float
+    scale_std: float
+    north_deg: float
+    north_std: float
+    rms_arcsec: float
+    matches: Table
+    covariance: np.ndarray
+    warnings: list
+    epoch: str
+    parity: int
+    reduced_chi2: float
+    catalogue_info: dict
+
+
+def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, scale_hint=None, cancel=None):
+    points = np.asarray(points,float)
+    if points.ndim!=2 or points.shape[1]!=2 or not np.isfinite(points).all():
+        raise CalibrationError('Star coordinates must be finite x/y pairs.')
+    _geometry(points)
+    if len(shape)!=2 or min(shape)<=0 or np.any(points<0) or np.any(points[:,0]>=shape[1]) or np.any(points[:,1]>=shape[0]):
+        raise CalibrationError('Star coordinates must lie inside the selected stacked image.')
+    sigma = np.full(len(points),.1) if sigma_px is None else np.asarray(sigma_px,float)
+    if sigma.shape!=(len(points),) or not np.isfinite(sigma).all() or np.any(sigma<=0):
+        raise CalibrationError('Centroid uncertainties must be positive and finite.')
+    table,sky,plane,cat_cov = catalogue_at_epoch(catalogue,date,center)
+    pairs,parity = match_stars(points,plane,scale_hint,cancel=cancel)
+    origin = np.array([(shape[1]-1)/2,(shape[0]-1)/2])
+    for _ in range(4):
+        ii,jj = pairs.T
+        _geometry(points[ii])
+        beta,cov,residual,chi2 = _fit(points[ii],plane[jj],sigma[ii],cat_cov[jj],origin,parity)
+        lengths = np.linalg.norm(residual,axis=1)
+        scale = np.hypot(*beta[:2])
+        median = np.median(lengths)
+        cutoff = max(.5*scale,median+4*1.4826*np.median(abs(lengths-median)))
+        keep = lengths<=cutoff
+        if keep.all():
+            break
+        if keep.sum()<min(6,max(3,int(np.ceil(.6*len(points))))):
+            raise CalibrationError('Too many inconsistent stars after fitting; choose isolated reference stars.')
+        pairs = pairs[keep]
+    ii,jj=pairs.T
+    beta,cov,residual,chi2 = _fit(points[ii],plane[jj],sigma[ii],cat_cov[jj],origin,parity)
+    w = _wcs(beta,origin,parity,center)
+    scale,north = _metrics(w,origin)
+    draws = np.random.default_rng(42).multivariate_normal(beta,cov,size=256)
+    metrics = np.array([_metrics(_wcs(b,origin,parity,center),origin) for b in draws])
+    scale_std = np.std(metrics[:,0],ddof=1)
+    north_std = np.std((metrics[:,1]-north+180)%360-180,ddof=1)
+    fitted = w.pixel_to_world(points[ii,0],points[ii,1])
+    predicted = np.column_stack(w.world_to_pixel(sky[jj]))
+    matched = Table(dict(image_index=ii+1,source_id=np.asarray(table['source_id'][jj],np.int64),
+                         x=points[ii,0],y=points[ii,1],sigma_px=sigma[ii],
+                         gaia_ra=sky[jj].ra.deg,gaia_dec=sky[jj].dec.deg,
+                         fitted_ra=fitted.ra.deg,fitted_dec=fitted.dec.deg,
+                         predicted_x=predicted[:,0],predicted_y=predicted[:,1],
+                         residual_arcsec=np.linalg.norm(residual,axis=1)))
+    for key in table.colnames:
+        if key not in matched.colnames:
+            matched[key] = table[key][jj]
+    for key in ('x','y','sigma_px','predicted_x','predicted_y'):
+        matched[key].unit = u.pix
+    for key in ('gaia_ra','gaia_dec','fitted_ra','fitted_dec'):
+        matched[key].unit = u.deg
+    matched['residual_arcsec'].unit = u.arcsec
+    warnings = ['Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.']
+    if len(ii)<6:
+        warnings.append('Fewer than six matches: weak independent validation. Add more well-spread stars.')
+    if len(ii)<len(points):
+        warnings.append(f'{len(points)-len(ii)} selected sources were not used.')
+    if chi2>4:
+        warnings.append('Residuals exceed measurement errors; reported errors were inflated by reduced chi-square.')
+    return AstrometricSolution(w,scale,float(scale_std),north,float(north_std),
+                               float(np.sqrt(np.mean(np.sum(residual**2,axis=1)))),matched,cov,warnings,
+                               Time(date).utc.isot,parity,chi2,dict(table.meta))
+
+
+def save_solution(source, solution, destination=None):
+    """New FITS only: image values/ancillary HDUs unchanged, celestial WCS replaced."""
+    source=Path(source)
+    destination=Path(destination) if destination else source.with_name(source.stem+'_astrometry.fits')
+    if destination.exists() or destination.resolve()==source.resolve():
+        raise FileExistsError('Choose a new filename; existing images are never overwritten.')
+    with fits.open(source,memmap=False) as original:
+        hdus=fits.HDUList([h.copy() for h in original if h.name not in ('ASTROMETRY','ASTROCOV')])
+    header=hdus[0].header
+    for key in list(header):
+        if re.fullmatch(r'(CRPIX|CRVAL|CTYPE|CUNIT|CDELT|CROTA)\d+[A-Z]?|(CD|PC|PV|PS)\d+_\d+[A-Z]?|[AB]P?_\d+_\d+|[AB]P?_ORDER|WCSAXES|LONPOLE|LATPOLE|RADESYS|EQUINOX',key):
+            del header[key]
+    header.update(solution.wcs.to_header(relax=True))
+    for key,value,comment in [('ASTSCALE',solution.scale_arcsec,'arcsec/output pixel at image centre'),
+                              ('ASTSERR',solution.scale_std,'formal 1-sigma scale error'),
+                              ('ASTNORTH',solution.north_deg,'deg from +y toward +x, origin lower'),
+                              ('ASTNERR',solution.north_std,'formal 1-sigma north angle error [deg]'),
+                              ('ASTRMS',solution.rms_arcsec,'RMS radial residual [arcsec]'),
+                              ('ASTNMAT',len(solution.matches),'matched Gaia DR3 stars'),
+                              ('ASTPAR',solution.parity,'similarity parity'),
+                              ('ASTCHI2',solution.reduced_chi2,'reduced chi-square'),
+                              ('ASTEPOCH',solution.epoch,'UTC observation epoch used'),
+                              ('ASTCAT','Gaia DR3','reference catalogue')]:
+        header[key]=(value,comment)
+    header['ASTSRV'] = solution.catalogue_info.get('endpoint','User-supplied catalogue')
+    if 'query' in solution.catalogue_info:
+        header['ASTQUERY'] = solution.catalogue_info['query']
+    for note in solution.warnings:
+        header.add_history(note)
+    header.add_history('Gaia DR3: linear proper motion and geocentric annual parallax applied.')
+    hdus.append(fits.BinTableHDU(solution.matches,name='ASTROMETRY'))
+    covariance=fits.ImageHDU(solution.covariance,name='ASTROCOV')
+    covariance.header['XORIGIN']=(hdus[0].data.shape[1]-1)/2
+    covariance.header['YORIGIN']=(hdus[0].data.shape[0]-1)/2
+    covariance.header['PARITY']=solution.parity
+    covariance.header['PARAMS']='a,b,tx,ty; output pixels -> tangent arcsec'
+    hdus.append(covariance)
+    hdus.writeto(destination,checksum=True)
+    hdus.close()
+    return destination

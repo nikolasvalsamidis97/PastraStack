@@ -1131,6 +1131,7 @@ class PastraStackApp:
             self.cancel()
         if self.watching:
             self.stop_watch()
+        self.astrometry.cancel()
         self.root.destroy()
 
 

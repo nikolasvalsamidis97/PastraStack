@@ -1,0 +1,210 @@
+import numpy as np
+import pytest
+from astropy import units as u
+from astropy.coordinates import SkyCoord
+from astropy.io import fits
+from astropy.table import Table
+
+from pastrastack.astrometry import (CalibrationError, _wcs, _metrics, centroid, field_hint,
+    solve_astrometry, catalogue_at_epoch, save_solution)
+from pastrastack.gaia import COLUMNS, resolve_field, query_gaia
+
+
+def catalogue(sky):
+    n=len(sky)
+    t=Table()
+    for key in COLUMNS.split(','):
+        t[key]=np.zeros(n)
+    t['source_id']=np.arange(n,dtype=np.int64)+6000000000000000000
+    t['ra'],t['dec']=sky.ra.deg,sky.dec.deg
+    t['ref_epoch']=np.full(n,2016.)
+    t['phot_g_mean_mag']=np.arange(n)*.01+10
+    t['ruwe']=np.ones(n)
+    for key in t.colnames:
+        if key.endswith('_error'): t[key]=np.full(n,.1)
+    return t
+
+
+def field(parity=-1,n=9,noise=.03):
+    rng=np.random.default_rng(72)
+    center=SkyCoord(359.99*u.deg,70*u.deg)
+    origin=np.array([159.5,127.5])
+    theta=np.deg2rad(28)
+    w=_wcs(np.array([.4*np.cos(theta),.4*np.sin(theta),2.,-3.]),origin,parity,center)
+    points=rng.uniform([30,30],[285,225],size=(n,2))
+    stars=w.pixel_to_world(points[:,0],points[:,1])
+    t=catalogue(stars)
+    return center,w,points+rng.normal(0,noise,points.shape),t
+
+
+@pytest.mark.parametrize('parity',[-1,1])
+def test_solution_recovers_scale_north_parity_and_sky(parity):
+    center,w,points,t=field(parity)
+    result=solve_astrometry(points,t,center,'2026-03-20',(256,320),sigma_px=np.full(len(points),.05))
+    scale,north=_metrics(w,np.array([159.5,127.5]))
+    assert result.parity==parity
+    assert abs(result.scale_arcsec-scale)<5*result.scale_std
+    assert abs((result.north_deg-north+180)%360-180)<5*result.north_std
+    assert len(result.matches)==len(points)
+    assert result.scale_std>0 and result.north_std>0
+    assert result.rms_arcsec<.05
+    assert np.max(result.wcs.pixel_to_world(points[:,0],points[:,1]).separation(
+        SkyCoord(t['ra']*u.deg,t['dec']*u.deg)).arcsec)<.1
+
+
+def test_unmatched_outlier_and_catalogue_distractors():
+    center,w,points,t=field()
+    distractors=w.pixel_to_world(np.array([15,20,240,290]),np.array([220,200,40,120]))
+    from astropy.table import vstack
+    extra=catalogue(distractors)
+    extra['source_id']+=100
+    t=vstack([t,extra])
+    points=np.vstack([points,[150,15]])
+    result=solve_astrometry(points,t,center,'2026-03-20',(256,320),scale_hint=.4)
+    assert len(result.matches)==9
+    assert 10 not in result.matches['image_index']
+
+
+def test_three_stars_are_allowed_but_flagged_and_collinear_rejected():
+    center,w,points,t=field(n=3,noise=0)
+    result=solve_astrometry(points,t,center,'2026-03-20',(256,320))
+    assert any('Fewer than six' in x for x in result.warnings)
+    with pytest.raises(CalibrationError,match='non-collinear'):
+        solve_astrometry([[0,0],[10,10],[20,20]],t,center,'2026-01-01',(50,50))
+
+
+def test_centroid_and_drizzle_pixel_coordinates():
+    y,x=np.indices((80,80))
+    image=100+1000*np.exp(-((x-40.35)**2/5+(y-38.72)**2/7))
+    c=centroid(image,[40,39])
+    assert c['x']==pytest.approx(40.35,abs=.01)
+    assert c['y']==pytest.approx(38.72,abs=.01)
+    center,w,points,t=field(noise=0)
+    normal=solve_astrometry(points,t,center,'2026-01-01',(256,320))
+    fine=solve_astrometry(points*2,t,center,'2026-01-01',(512,640))
+    assert fine.scale_arcsec==pytest.approx(normal.scale_arcsec/2,rel=1e-5)
+
+
+def test_epoch_motion_covariance_and_missing_information():
+    center,w,points,t=field()
+    t['pmra']=np.full(len(t),100.)
+    t['pmdec']=np.full(len(t),-50.)
+    t['parallax']=np.full(len(t),10.)
+    _,sky0,_,cov0=catalogue_at_epoch(t,'2016-01-01',center)
+    _,sky1,_,cov1=catalogue_at_epoch(t,'2026-01-01',center)
+    assert np.median(sky0.separation(sky1).arcsec)==pytest.approx(1.118,rel=.01)
+    assert np.all(np.diagonal(cov1,axis1=1,axis2=2)>np.diagonal(cov0,axis1=1,axis2=2))
+    del t['pmra']
+    with pytest.raises(CalibrationError,match='missing pmra'):
+        catalogue_at_epoch(t,'2026-01-01',center)
+
+
+def test_ambiguity_is_not_reported_as_a_solution():
+    from astropy.table import vstack
+    center,w,points,t=field(n=5,noise=0)
+    duplicate=catalogue(w.pixel_to_world(points[:,0]+40,points[:,1]+30))
+    duplicate['source_id']+=100
+    with pytest.raises(CalibrationError,match='Ambiguous'):
+        solve_astrometry(points,vstack([t,duplicate]),center,'2026-03-20',(256,320))
+
+
+def test_save_preserves_pixels_and_extensions_and_does_not_overwrite(tmp_path):
+    center,w,points,t=field()
+    result=solve_astrometry(points,t,center,'2026-01-01',(256,320))
+    source=tmp_path/'stack.fits'
+    data=np.arange(256*320,dtype=np.float32).reshape(256,320)
+    fits.HDUList([fits.PrimaryHDU(data,w.to_header()),fits.ImageHDU(np.ones_like(data),name='WEIGHT')]).writeto(source)
+    before=source.read_bytes()
+    path=save_solution(source,result)
+    assert source.read_bytes()==before
+    with fits.open(path,checksum=True) as hdus:
+        np.testing.assert_array_equal(hdus[0].data,data)
+        assert hdus[0].header['ASTNMAT']==9
+        assert len(hdus['ASTROMETRY'].data)==9
+        assert 'WEIGHT' in hdus
+        assert hdus[0].verify_checksum()==1
+    with pytest.raises(FileExistsError): save_solution(source,result)
+
+
+def test_coordinate_hints_follow_wcs_axis_order():
+    header=fits.Header({'CTYPE1':'DEC--TAN','CTYPE2':'RA---TAN','CRVAL1':-25.,'CRVAL2':274.})
+    assert field_hint(header).startswith('274.')
+    c=resolve_field('13:29:52.7, +47:11:43')
+    assert c.ra.deg==pytest.approx(202.4695833)
+    with pytest.raises(CalibrationError): resolve_field('')
+
+
+def test_gaia_response_cache_and_network_failure(tmp_path,monkeypatch):
+    from io import BytesIO
+    import pastrastack.gaia as gaia
+    center,w,points,t=field()
+    stream=BytesIO();t.write(stream,format='votable')
+    calls=[]
+    monkeypatch.setattr(gaia,'_download',lambda *args,**kw:(calls.append(args) or stream.getvalue()))
+    first=query_gaia(center,cache_dir=tmp_path)
+    second=query_gaia(center,cache_dir=tmp_path)
+    assert len(calls)==1
+    assert list(first['source_id'])==list(second['source_id'])
+    monkeypatch.setattr(gaia,'_download',lambda *args,**kw:(_ for _ in ()).throw(OSError('offline')))
+    with pytest.raises(CalibrationError,match='lookup failed'):
+        query_gaia(center,radius_arcmin=31,cache_dir=tmp_path)
+
+
+def test_large_consensus_can_reject_half_the_selected_candidates():
+    center,w,points,t=field(noise=.02)
+    false=np.random.default_rng(99).uniform([20,20],[300,230],size=(9,2))
+    result=solve_astrometry(np.vstack([points,false]),t,center,'2026-03-20',(256,320))
+    assert len(result.matches)==9
+    assert max(result.matches['image_index'])==9
+
+
+def test_random_field_is_rejected_and_cancel_is_respected():
+    import threading
+    center,w,points,t=field()
+    random=np.random.default_rng(301).uniform([20,20],[300,230],size=(10,2))
+    with pytest.raises(CalibrationError,match='No consistent'):
+        solve_astrometry(random,t,center,'2026-03-20',(256,320))
+    stop=threading.Event();stop.set()
+    with pytest.raises(CalibrationError,match='cancelled'):
+        solve_astrometry(points,t,center,'2026-03-20',(256,320),cancel=stop)
+
+
+def test_north_angle_wrap_and_uncertainty_growth():
+    center=SkyCoord(120*u.deg,-20*u.deg)
+    rng=np.random.default_rng(5)
+    points=rng.uniform(30,220,size=(7,2))
+    theta=np.deg2rad(179.99)
+    w=_wcs(np.array([.3*np.cos(theta),.3*np.sin(theta),0,0]),np.array([127.5,127.5]),1,center)
+    t=catalogue(w.pixel_to_world(points[:,0],points[:,1]))
+    low=solve_astrometry(points,t,center,'2026-01-01',(256,256),sigma_px=np.full(7,.05))
+    high=solve_astrometry(points,t,center,'2026-01-01',(256,256),sigma_px=np.full(7,.5))
+    assert high.north_std<1
+    assert high.north_std>5*low.north_std
+    assert high.scale_std>5*low.scale_std
+
+
+def test_theme_handles_unfilled_selection_markers():
+    pytest.importorskip("tkinter")
+    pytest.importorskip("matplotlib")
+    from weakref import WeakKeyDictionary
+    from matplotlib.figure import Figure
+    from matplotlib.colors import LinearSegmentedColormap
+    from pastrastack.gui_theme import ObservationTheme
+    theme=ObservationTheme.__new__(ObservationTheme)
+    theme.artists=WeakKeyDictionary()
+    theme.enabled=True
+    theme.cmap=LinearSegmentedColormap.from_list('test',['black','red'])
+    fig=Figure();ax=fig.add_subplot()
+    line,=ax.plot([1],[1],'o',mfc='none',mec='green')
+    theme.figure(fig)
+    theme.enabled=False;theme.figure(fig)
+    assert line.get_markerfacecolor()=='none'
+    assert line.get_markeredgecolor()=='green'
+
+
+def test_missing_correlations_are_not_treated_as_zero_uncertainty():
+    center,w,points,t=field()
+    t['ra_dec_corr'][0]=np.nan
+    filtered,sky,plane,cov=catalogue_at_epoch(t,'2026-01-01',center)
+    assert len(filtered)==len(t)-1
+    assert t['source_id'][0] not in filtered['source_id']

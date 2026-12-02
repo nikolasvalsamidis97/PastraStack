@@ -26,8 +26,54 @@ disabled until a stack has been produced or a saved result opened. Its selector
 lists the available saved stacks and percentage groups, with an independent
 image view and pan/zoom controls. Opening raw input does not discard an already
 loaded calibration image. Coordinates in this view are actual output pixels,
-including any drizzle resampling. The tab currently prepares image selection
-only: **Match Gaia** is disabled, and no astrometric calibration is calculated.
+including any drizzle resampling.
+
+To calibrate a stack:
+
+1. Select the stacked image and percentage group in **Astrometric calibration**.
+2. Check **Field centre / target** and **Observation date (UTC)**, filled from the
+   saved FITS/source headers where available. Enter missing coordinates as
+   `202.4696, 47.1952`, sexagesimal RA/Dec, or a target name such as `M51`.
+3. Set a search radius covering the field. For the existing M51 data use
+   **40 arcmin**; its approximate mean-stack scale is **2.475 arcsec/pixel**.
+   The scale hint is optional and refers to output pixels (halve it for drizzle
+   with output pixel width 0.5). Dates are required, not guessed from filenames.
+4. Click isolated stars with **Select stars**, or use **Find stars** and inspect
+   the candidates. Click a selected circle again to remove it. Select at least
+   three non-collinear stars, preferably six or more spread across the image.
+   Galaxy cores, saturated stars and blends are poor reference candidates.
+5. Click **Match Gaia**. Catalogue requests and fitting run in the background;
+   **Cancel matching** stops at the next cancellation check (network requests
+   have a 25-second timeout). The table shows Gaia IDs, propagated coordinates
+   and residuals. Green circles are matched stars; blue crosses are predictions.
+6. **Save calibrated FITS** writes a new image with celestial WCS, pixel scale,
+   north angle, formal 1-sigma uncertainties, an `ASTROMETRY` match table and
+   `ASTROCOV` fit covariance. Original pixels and other HDUs are preserved;
+   existing files are never overwritten. Binary-star PSF fitting/CSV export is
+   a separate future feature.
+
+The catalogue is explicitly Gaia DR3, queried via ESA TAP with AIP as a fallback.
+Queries are cached under the user's cache directory. Quality filtering requires
+proper motions, finite uncertainties and RUWE < 1.4. The fit propagates Gaia's
+five-parameter covariance, linear angular proper motion and geocentric annual
+parallax to the observation epoch. Catalogue hypotheses use the brightest 120
+sources; verification uses all returned sources (maximum 5000). Very crowded
+fields or unusual magnitude selections may need a narrower search/selection.
+Ambiguous matches and insufficient geometric constraints fail explicitly.
+
+The current model is a four-parameter similarity (translation, uniform scale,
+rotation), testing both image parities. It does not fit optical distortion or
+atmospheric refraction/perspective acceleration. Scale and north are evaluated
+at image centre. North is measured from image +y toward +x, with the displayed
+origin at the lower left. Formal errors combine centroid and catalogue errors,
+are inflated when residuals exceed expectations, and are propagated through
+256 deterministic Monte Carlo parameter draws. They are conditional on correct
+matches and this model; they are not independently validated absolute accuracy.
+At least six matched stars are recommended. Rejected candidates remain visible.
+
+[Astrometry validation](validation/astrometry-gaia.json) records synthetic checks
+and the real M51 catalogue fit. Existing public desktop downloads precede this
+feature; use the updated source/local development app until the next release.
 
 Version 0.1.3 includes the embedded browser, diagnostics, folder watching,
 experimental filtering and the reversible red observation theme described below.

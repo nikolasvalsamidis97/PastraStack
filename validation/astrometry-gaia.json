@@ -1,0 +1,33 @@
+{
+  "dataset": "M51 STELLINA 2022-03-10",
+  "selected_stars": 18,
+  "matched_stars": 9,
+  "scale_arcsec": 2.479490499494668,
+  "scale_std": 0.00010065849965820344,
+  "north_deg": 0.053733816716867354,
+  "north_std": 0.002361680394584627,
+  "rms_arcsec": 0.20265593324760459,
+  "gaia_sources": 941,
+  "warnings": [
+    "Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.",
+    "9 selected sources were not used."
+  ],
+  "input_exposures": 12,
+  "accepted_exposures": 4,
+  "date": "2026-12-02",
+  "method": "mean; green Bayer superpixels; rigid alignment",
+  "field_center_degrees": [
+    202.4696,
+    47.1952
+  ],
+  "search_radius_arcmin": 40,
+  "gaia_catalogue": "Gaia DR3 via ESA TAP, RUWE < 1.4, G <= 18",
+  "independent_accuracy_validation": false,
+  "tests": {
+    "unit_suite_passed": 303,
+    "synthetic": "both parities, RA wrap, north-angle wrap, outliers, ambiguous and false fields, collinearity, epoch propagation, drizzle grids, uncertainty growth, FITS preservation, cache/error paths",
+    "gui": "selection, fitting, theme switching, FITS saving, parameter invalidation and cancellation passed",
+    "packaged_solver": "Synthetic catalogue matching/FITS export passed; cached real M51 Gaia catalogue reproduced nine-star solution in the standalone app worker."
+  },
+  "network": "Initial ESA TAP DR3 query and CDS M51 name resolution succeeded. Subsequent fresh packaged request returned ESA 503 and AIP 429; offline cache remained usable. No external accuracy certification."
+}

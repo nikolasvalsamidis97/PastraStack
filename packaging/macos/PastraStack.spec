@@ -9,7 +9,7 @@ root = Path(SPECPATH).parents[1]
 version = tomllib.loads((root/'pyproject.toml').read_text())['project']['version']
 signing_identity = os.environ.get('PASTRASTACK_SIGNING_IDENTITY')
 datas = [(str(root / 'LICENSE'), 'licenses/pastrastack')]
-for package in ('pastrastack', 'numpy', 'scipy', 'astropy', 'matplotlib', 'drizzle', 'pillow'):
+for package in ('pastrastack', 'numpy', 'scipy', 'astropy', 'matplotlib', 'drizzle', 'pillow', 'certifi'):
     datas += copy_metadata(package)
 datas += collect_data_files('drizzle', excludes=['tests/**'])
 

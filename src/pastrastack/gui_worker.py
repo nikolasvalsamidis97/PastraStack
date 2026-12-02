@@ -116,6 +116,13 @@ def load_jobs(path):
 
 
 def run_job(job, progress=None):
+    if job['action'] == 'measurement_batch':
+        from .measurement_batch import run_measurements, read_jobs
+        jobs = read_jobs(job['batch_csv']) if job.get('batch_csv') else job['jobs']
+        result = run_measurements(jobs)
+        saved = str(result.save(job['output_dir'])) if job.get('output_dir') else None
+        return {'kind': 'measurement_batch', 'statuses': result.statuses,
+                'measurement_rows': len(result.measurements), 'reference_rows': len(result.references), 'saved': saved}
     if job['action'] == 'binary_psf':
         from astropy.io import fits
         from .binary_psf import fit_binary

@@ -1,0 +1,220 @@
+"""Classified measurement jobs and two-table batch exports.
+
+No input code is executed: batch input is a headered CSV of paths, coordinates
+and numeric options. Unverified fake-triple interpretations fail explicitly.
+"""
+import csv
+from dataclasses import dataclass
+import json
+from pathlib import Path
+
+import numpy as np
+from astropy.io import fits
+from astropy.table import Table, vstack
+from astropy.wcs import WCS
+
+from .binary_psf import (PSFFitError, fit_binary, pair_measurements,
+                         reference_stars, write_measurement_tables)
+from .wide_pairs import measure_wide
+
+TYPES = {'Close binary': 'close_binary', 'Real triple': 'real_triple',
+         'Wide binary': 'wide_binary', 'Fake triple (unverified)': 'fake_triple'}
+ALIASES = {'C2': 'close_binary', 'W2': 'wide_binary', 'I2': 'wide_binary',
+           'R3': 'real_triple', 'R3AB': 'real_triple', 'R3AC': 'real_triple', 'R3BC': 'real_triple'}
+FAKE = {'fake_triple', 'C3', 'W3', 'I3'}
+DEFAULTS = dict(psf_radius=20., highpass_fwhm=10., search_radius=4., aperture_radius=10., sky_inner=15., sky_outer=25.)
+FIELDS = ['system_id', 'source_file', 'system_type', 'pixel_origin', 'x1', 'y1', 'x2', 'y2', 'x3', 'y3',
+          'psf_source_file', 'psf_x', 'psf_y', *DEFAULTS, 'calibration_header', 'calibration_references', 'source_stamp']
+
+
+def system_type(value):
+    value = TYPES.get(value, value)
+    if value in FAKE:
+        raise PSFFitError('Fake-triple correction is unverified. These peaks must not be exported as three physical stars.')
+    result = ALIASES.get(value, value)
+    if result not in ('close_binary', 'real_triple', 'wide_binary'):
+        raise PSFFitError(f'Unknown system type: {value}. Choose close_binary, real_triple or wide_binary.')
+    return result
+
+
+def validate_job(job):
+    kind = system_type(job['system_type'])
+    if not str(job.get('system_id', '')).strip(): raise PSFFitError('Each system needs a unique nonempty ID.')
+    count = 3 if kind == 'real_triple' else 2
+    coords = np.array([[float(job[f'x{i}']), float(job[f'y{i}'])] for i in range(1, count+1)])
+    if not np.isfinite(coords).all(): raise PSFFitError('Component positions must be finite.')
+    if count == 2 and any(str(job.get(k, '')).strip() for k in ('x3', 'y3')):
+        raise PSFFitError('A binary has only A and B. Clear C or classify as a real triple.')
+    if kind != 'wide_binary' and not np.isfinite([float(job['psf_x']), float(job['psf_y'])]).all():
+        raise PSFFitError('Select a finite PSF reference position.')
+    if not job.get('source_file'): raise PSFFitError('A stacked source FITS path is required.')
+    return kind, coords
+
+
+def read_jobs(path):
+    path = Path(path).resolve()
+    jobs = []
+    with path.open(newline='', encoding='utf-8-sig') as stream:
+        reader = csv.DictReader(stream)
+        required = {'system_id', 'source_file', 'system_type', 'pixel_origin', 'x1', 'y1', 'x2', 'y2'}
+        if not required.issubset(reader.fieldnames or []):
+            raise PSFFitError('Batch CSV requires named columns: '+', '.join(sorted(required)))
+        unknown = set(reader.fieldnames)-set(FIELDS)
+        if unknown: raise PSFFitError('Unknown batch CSV columns: '+', '.join(sorted(unknown)))
+        for line, row in enumerate(reader, 2):
+            try:
+                if None in row: raise ValueError('Too many CSV fields')
+                job = {key: (row.get(key) or '').strip() for key in FIELDS}
+                origin = float(job['pixel_origin'])
+                if origin not in (0, 1): raise ValueError('pixel_origin must explicitly be 0 or 1')
+                for key in ('x1', 'y1', 'x2', 'y2', 'x3', 'y3', 'psf_x', 'psf_y'):
+                    if job[key] != '': job[key] = float(job[key])-origin
+                job['pixel_origin'] = 0
+                for key, default in DEFAULTS.items(): job[key] = float(job[key]) if job[key] != '' else default
+                for key in ('source_file', 'psf_source_file'):
+                    if job[key]:
+                        file = Path(job[key]).expanduser()
+                        job[key] = str((path.parent/file).resolve())
+                for key in ('calibration_references', 'source_stamp'):
+                    job[key] = json.loads(job[key]) if job[key] else None
+                # Recognize fake types on import so the batch can report that row
+                # as unsupported rather than preventing unrelated jobs running.
+                if TYPES.get(job['system_type'], job['system_type']) not in FAKE: validate_job(job)
+                jobs.append(job)
+            except (ValueError, KeyError, TypeError) as exc:
+                raise PSFFitError(f'CSV line {line}: {exc}') from exc
+    ids = [job['system_id'] for job in jobs]
+    if not jobs or any(not item.strip() for item in ids) or len(ids) != len(set(ids)):
+        raise PSFFitError('Provide at least one system with a unique ID per row.')
+    return jobs
+
+
+def save_jobs(path, jobs):
+    # Exclusive creation also guards against overwriting an observation file.
+    with Path(path).open('x', newline='', encoding='utf-8') as stream:
+        writer = csv.DictWriter(stream, fieldnames=FIELDS)
+        writer.writeheader()
+        for job in jobs:
+            row = {key: job.get(key, '') for key in FIELDS}
+            row['pixel_origin'] = 0
+            for key in ('calibration_references', 'source_stamp'):
+                row[key] = json.dumps(row[key]) if row[key] else ''
+            writer.writerow(row)
+
+
+def file_stamp(path):
+    info = Path(path).stat()
+    return [info.st_size, info.st_mtime_ns]
+
+
+def calibration_for(source, header, *, snapshot=None, references=None):
+    """Use only this image's WCS, or an explicitly captured same-image solution."""
+    if snapshot:
+        calibrated = fits.Header.fromstring(snapshot, sep='\n')
+        if (calibrated.get('NAXIS1'), calibrated.get('NAXIS2')) != (header['NAXIS1'], header['NAXIS2']):
+            raise PSFFitError('Captured calibration belongs to a different output grid.')
+    else: calibrated = header
+    errors = dict(scale_std=float(calibrated.get('ASTSERR', 0)), north_std=float(calibrated.get('ASTNERR', 0)),
+                  calibration_scale=calibrated.get('ASTSCALE'))
+    refs = Table(rows=references) if references else None
+    if refs is None:
+        with fits.open(source, memmap=False) as hdus:
+            if 'ASTROMETRY' in hdus:
+                matches = Table(hdus['ASTROMETRY'].data)
+                points = [dict(x=r['x'], y=r['y'], sigma_px=r['sigma_px']) for r in matches]
+                matches['image_index'] = np.arange(len(matches))+1
+                refs = reference_stars(points, source=source, matches=matches)
+    return WCS(calibrated).celestial, refs, errors
+
+
+def result_references(result, source, psf_source='', refs=None):
+    if result.method == 'wide_aperture':
+        extra = reference_stars([dict(x=p[0], y=p[1], sigma_px=np.sqrt(result.covariance[3*i+1, 3*i+1]))
+                                 for i, p in enumerate(result.positions)], source=source)
+        extra['role'] = ['measured_component']*len(extra)
+        extra['reference'] = [chr(65+i) for i in range(len(extra))]
+    else:
+        extra = reference_stars([dict(x=result.psf_position[0], y=result.psf_position[1])], source=psf_source or source)
+        extra['role'] = ['empirical_psf']; extra['reference'] = ['PSF']
+    return extra if refs is None else vstack([refs, extra])
+
+
+def fit_system(image, kind, components, psf_xy=None, *, psf_image=None, options=None, progress=None, cancel=None):
+    kind = system_type(kind)
+    if len(components) != (3 if kind == 'real_triple' else 2):
+        raise PSFFitError('The selected component count does not match the system classification.')
+    settings = {**DEFAULTS, **(options or {})}
+    if kind == 'wide_binary':
+        return measure_wide(image, components, **{k: settings[k] for k in ('aperture_radius', 'sky_inner', 'sky_outer', 'search_radius')},
+                            progress=progress, cancel=cancel)
+    return fit_binary(image, components, psf_xy, psf_image=psf_image,
+                      radius=settings['psf_radius'], highpass_fwhm=settings['highpass_fwhm'],
+                      search_radius=settings['search_radius'], progress=progress, cancel=cancel)
+
+
+@dataclass
+class BatchMeasurements:
+    references: Table
+    measurements: Table
+    statuses: list
+
+    def save(self, directory):
+        return write_measurement_tables(directory, self.references, self.measurements)
+
+
+def run_measurements(jobs, *, cancel=None, progress=None):
+    """Sequential, bounded-memory batch. Errors/cancellation get explicit rows."""
+    if not jobs or any(not str(j.get('system_id', '')).strip() for j in jobs) or len({j['system_id'] for j in jobs}) != len(jobs):
+        raise PSFFitError('Provide at least one system; system IDs must be unique.')
+    tables, references, statuses = [], [], []
+    for index, job in enumerate(jobs):
+        identity = dict(system_id=str(job['system_id']), source_file=str(job['source_file']), system_type=str(job['system_type']))
+        status = {**identity, 'status': 'not_run', 'message': ''}
+        if cancel is not None and cancel.is_set():
+            status['message'] = 'Batch cancelled before this system.'
+        else:
+            try:
+                if progress: progress(dict(index=index, total=len(jobs), **identity, status='running'))
+                kind, coords = validate_job(job)
+                source = job['source_file']
+                if job.get('source_stamp') and list(job['source_stamp']) != file_stamp(source):
+                    raise PSFFitError('Source FITS changed since it was queued. Reload and reclassify this system.')
+                data, header = fits.getdata(source, header=True, memmap=False)
+                wcs, refs, errors = calibration_for(source, header, snapshot=job.get('calibration_header'),
+                                                    references=job.get('calibration_references'))
+                if not wcs.has_celestial: raise PSFFitError('No celestial WCS for this stack. Calibrate it before batch measurements.')
+                psf = None
+                psf_source = job.get('psf_source_file', '')
+                if kind != 'wide_binary' and psf_source and Path(psf_source).resolve() != Path(source).resolve():
+                    psf, psf_header = fits.getdata(psf_source, header=True, memmap=False)
+                    from .single_image import header_pixel_scale
+                    a, b = header_pixel_scale(header), header_pixel_scale(psf_header)
+                    if a and b and not np.isclose(a, b, rtol=.02): raise PSFFitError('PSF and target pixel scales differ.')
+                    a, b = header.get('FILTER'), psf_header.get('FILTER')
+                    if a and b and str(a).strip().lower() != str(b).strip().lower(): raise PSFFitError('PSF and target filters differ.')
+                def report(value):
+                    if progress: progress(dict(index=index, total=len(jobs), **identity, status='running', preview=value))
+                psf_xy = None if kind == 'wide_binary' else (job['psf_x'], job['psf_y'])
+                result = fit_system(data, kind, coords, psf_xy, psf_image=psf,
+                                    options={k: job.get(k, v) for k, v in DEFAULTS.items()}, cancel=cancel, progress=report)
+                if cancel is not None and cancel.is_set(): raise PSFFitError('Measurement cancelled.')
+                pairs = pair_measurements(result, wcs, **errors)
+                if job['system_type'] in ('R3AB', 'R3AC', 'R3BC'):
+                    selected = job['system_type'][2:]
+                    pairs = pairs[(pairs['component_1'] == selected[0]) & (pairs['component_2'] == selected[1])]
+                for k, v in identity.items(): pairs[k] = v
+                pairs['psf_source_file'] = psf_source or source if kind != 'wide_binary' else ''
+                pairs['psf_x_pixel'], pairs['psf_y_pixel'] = result.psf_position
+                pairs['status'] = 'ok'; pairs['message'] = ' '.join(result.warnings)
+                tables.append(pairs)
+                refs = result_references(result, source, psf_source, refs)
+                refs['system_id'] = str(job['system_id']); references.append(refs)
+                status.update(status='ok', message=' '.join(result.warnings))
+            except Exception as exc:
+                status.update(status='cancelled' if cancel is not None and cancel.is_set() else 'error', message=str(exc))
+        if status['status'] != 'ok': tables.append(Table(rows=[status]))
+        statuses.append(status)
+        if progress: progress(dict(index=index, total=len(jobs), **status))
+    empty = reference_stars([dict(x=np.nan, y=np.nan)])[:0]
+    empty['system_id'] = np.array([], dtype='U1')
+    return BatchMeasurements(vstack(references) if references else empty, vstack(tables), statuses)

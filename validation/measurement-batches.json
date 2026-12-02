@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-02",
+  "scope": ["manual system classification", "wide-pair centroiding and aperture photometry", "mixed-method batch queue", "combined two-CSV export"],
+  "tests": {
+    "full_suite_passed": 319,
+    "final_targeted_passed": 16,
+    "gui_single_fit": "passed",
+    "bundled_worker": "local Apple Silicon app: mixed close/wide batch and combined CSV export passed",
+    "gui_batch": "classification, mixed methods, CSV roundtrip, combined exports, editing, themes and cancellation passed"
+  },
+  "wide_synthetic_validation": {
+    "model": "independent analytic Gaussian sources, planar sky gradient and Gaussian noise",
+    "centroid_tolerance_pixel": 0.005,
+    "brightness_ratio_tolerance": 0.0003,
+    "background_offset_invariance": "passed",
+    "noiseless_background_clipping": "passed"
+  },
+  "guards_tested": ["aperture/annulus overlap", "image edges", "masked source pixels", "missing WCS", "changed queued source", "duplicate system IDs", "zero/one-based CSV conversion", "unsupported fake triples", "failed and cancelled jobs retained in output", "no overwrite"],
+  "limits": [
+    "No independent real-system astrometric or photometric validation",
+    "Wide-pair flux uncertainties include sky scatter and fitted-background error, not source shot noise or correlated stacking noise",
+    "Fake-triple physical corrections remain unverified and are explicitly rejected",
+    "No contrast-curve integration",
+    "Windows and Intel workflows extended but not executed locally"
+  ]
+}

@@ -21,6 +21,7 @@ class BinaryWorkspace:
         self.data = self.header = self.psf_data = self.psf_path = None
         self.points = {}
         self.result = None
+        self.captured_calibration = None
         self.busy = False
         self.cancel_event = threading.Event()
         self.events = queue.Queue()
@@ -41,7 +42,29 @@ class BinaryWorkspace:
         reference_button.grid(row=0, column=3, padx=4)
         same_button = ttk.Button(controls, text='PSF from this image', command=self.same_psf)
         same_button.grid(row=0, column=4, padx=4)
-        fields = ttk.Frame(controls); fields.grid(row=1, column=0, columnspan=5, sticky='ew', pady=5)
+        classification = ttk.Frame(controls)
+        classification.grid(row=1, column=0, columnspan=5, sticky='ew', pady=5)
+        from .measurement_batch import TYPES
+        self.measurement_type = tk.StringVar(value='Close binary')
+        ttk.Label(classification, text='System type').pack(side='left')
+        self.type_selector = help_tip(ttk.Combobox(classification, textvariable=self.measurement_type,
+            values=list(TYPES), state='readonly', width=25),
+            'Classify manually: overlapping binary/triple PSFs use a template; wide binaries use centroiding and aperture photometry. Fake-triple interpretation remains unverified.')
+        self.type_selector.pack(side='left', padx=4)
+        self.type_selector.bind('<<ComboboxSelected>>', self.type_changed)
+        self.system_id = tk.StringVar(value='system_1')
+        ttk.Label(classification, text='System ID').pack(side='left', padx=(12, 4))
+        id_entry = entry(classification, textvariable=self.system_id, width=18)
+        id_entry.pack(side='left')
+        self.aperture = tk.StringVar(value='10'); self.sky_inner = tk.StringVar(value='15'); self.sky_outer = tk.StringVar(value='25')
+        self.aperture_widgets = []
+        for label, variable in [('Aperture', self.aperture), ('Sky inner', self.sky_inner), ('Sky outer', self.sky_outer)]:
+            tip = 'Wide binaries only: equal circular apertures and local sky annuli, in output pixels. Annuli must not overlap. Flux errors use measured sky noise; source photon noise is not known.'
+            help_tip(ttk.Label(classification, text=label), tip).pack(side='left', padx=(12, 4))
+            widget = help_tip(entry(classification, textvariable=variable, width=5), tip)
+            widget.pack(side='left'); self.aperture_widgets.append(widget)
+            variable.trace_add('write', self.aperture_changed)
+        fields = ttk.Frame(controls); fields.grid(row=2, column=0, columnspan=5, sticky='ew', pady=5)
         self.role = tk.StringVar(value='A')
         ttk.Label(fields, text='Click to select').pack(side='left')
         self.role_selector = help_tip(ttk.Combobox(fields, textvariable=self.role,
@@ -51,6 +74,7 @@ class BinaryWorkspace:
         self.radius = tk.StringVar(value='20')
         self.smoothing = tk.StringVar(value='10')
         self.search = tk.StringVar(value='4')
+        self.psf_widgets = [reference_button, same_button]
         for label, variable, tip in [
             ('PSF radius', self.radius, 'Radius of the empirical PSF stamp, in output pixels. Include the stellar wings but exclude nearby sources.'),
             ('High-pass FWHM', self.smoothing, 'Subtract a Gaussian-smoothed image from both data and model, following the supplied fitting method. FWHM in pixels; 0 disables filtering and fits a constant background. Flux ratios assume a shared PSF.'),
@@ -58,21 +82,26 @@ class BinaryWorkspace:
             help_tip(ttk.Label(fields, text=label), tip).pack(side='left', padx=(12, 4))
             widget = help_tip(entry(fields, textvariable=variable, width=5), tip)
             widget.pack(side='left'); self.widgets.append(widget)
+            if variable is not self.search: self.psf_widgets.append(widget)
             variable.trace_add('write', self.invalidate)
         clear_button = ttk.Button(fields, text='Clear selections', command=self.clear)
         clear_button.pack(side='left', padx=12)
-        actions = ttk.Frame(controls); actions.grid(row=2, column=0, columnspan=5, sticky='ew')
-        self.fit_button = ttk.Button(actions, text='Fit PSFs', command=self.fit, state='disabled')
+        actions = ttk.Frame(controls); actions.grid(row=3, column=0, columnspan=5, sticky='ew')
+        self.fit_button = ttk.Button(actions, text='Measure system', command=self.fit, state='disabled')
         self.fit_button.pack(side='left')
         self.cancel_button = ttk.Button(actions, text='Cancel fit', command=self.cancel, state='disabled')
         self.cancel_button.pack(side='left', padx=4)
         self.export_button = help_tip(ttk.Button(actions, text='Export two CSVs', command=self.export, state='disabled'),
             'Creates a new folder containing reference_stars.csv and binary_measurements.csv. Requires celestial calibration for this exact stack. Pixel coordinates are zero-based; position angle is east of north; brightness ratio is second component / first.')
         self.export_button.pack(side='left', padx=4)
+        batch_button = ttk.Button(actions, text='Batch measurements…', command=self.open_batch)
+        batch_button.pack(side='left', padx=4)
         self.report = tk.StringVar()
         ttk.Label(actions, textvariable=self.report).pack(side='left', padx=12)
         self.widgets += [self.selector, self.role_selector, open_button, reference_button,
-                         same_button, clear_button, self.fit_button]
+                         same_button, clear_button, self.fit_button, self.type_selector, id_entry,
+                         *self.aperture_widgets, batch_button]
+        self.batch = None
         self.figure = Figure(figsize=(12, 7), dpi=100, layout='constrained')
         self.canvas = FigureCanvasTkAgg(self.figure, master=parent)
         self.canvas.get_tk_widget().grid(row=1, column=0, sticky='nsew')
@@ -87,6 +116,23 @@ class BinaryWorkspace:
         self.status = tk.StringVar(value='Produce or open a stack to start.')
         ttk.Label(parent, textvariable=self.status, padding=10, wraplength=1150).grid(row=4, column=0, sticky='w')
         self.app.root.after(150, self.poll)
+        self.update_modes()
+
+    def update_modes(self):
+        wide = self.measurement_type.get() == 'Wide binary'
+        for widget in self.aperture_widgets: widget.configure(state='normal' if wide and not self.busy else 'disabled')
+        for widget in self.psf_widgets: widget.configure(state='normal' if not wide and not self.busy else 'disabled')
+        self.role_selector.configure(values=('A', 'B') if wide else ('A', 'B', 'C', 'PSF reference'))
+        if wide and self.role.get() not in ('A', 'B'): self.role.set('A')
+
+    def type_changed(self, _=None):
+        if self.measurement_type.get() in ('Close binary', 'Wide binary'): self.points.pop('C', None)
+        self.invalidate(); self.update_modes()
+        if self.data is not None: self.draw()
+
+    def aperture_changed(self, *_):
+        self.invalidate()
+        if self.data is not None and self.measurement_type.get() == 'Wide binary': self.draw()
 
     def add_result(self, result):
         for info in result['images']:
@@ -123,6 +169,13 @@ class BinaryWorkspace:
         except (OSError, ValueError) as exc:
             messagebox.showerror('Cannot load image', str(exc), parent=self.app.root); return
         self.current_path = str(Path(path).resolve())
+        self.captured_calibration = None
+        source = Path(path)
+        base = f'{source.parent.parent.name}_{source.stem}' if source.parent.name == 'data' else source.stem
+        name, suffix = base, 2
+        while self.batch is not None and any(j['system_id'] == name and j['source_file'] != self.current_path for j in self.batch.jobs):
+            name, suffix = f'{base}_{suffix}', suffix+1
+        self.system_id.set(name)
         self.data, self.header = data, header
         self.psf_data = self.psf_path = None
         self.clear()
@@ -197,8 +250,9 @@ class BinaryWorkspace:
             except CalibrationError as exc:
                 self.status.set(str(exc)); return
         self.points[role] = xy
+        if role == 'C': self.measurement_type.set('Real triple'); self.update_modes()
         if role == 'A': self.role.set('B')
-        elif role == 'B': self.role.set('PSF reference')
+        elif role == 'B' and self.measurement_type.get() != 'Wide binary': self.role.set('PSF reference')
         self.invalidate(); self.draw()
         self.status.set('Selected: '+', '.join(self.points)+'. Optional C adds a third component; click Fit PSFs when ready.')
 
@@ -209,7 +263,7 @@ class BinaryWorkspace:
         self.target_ax = self.figure.add_subplot(231)
         self.psf_ax = self.figure.add_subplot(234)
         for ax, data, title in [(self.target_ax, self.data, 'Target: select A, B (optional C)'),
-                               (self.psf_ax, self.data if self.psf_data is None else self.psf_data, 'Empirical PSF reference')]:
+                               (self.psf_ax, self.data if self.psf_data is None or self.measurement_type.get() == 'Wide binary' else self.psf_data, 'Empirical PSF reference')]:
             finite = data[np.isfinite(data)]
             low, high = np.percentile(finite, [5, 99.9]); high = max(high, low+1e-8)
             ax.imshow(data, origin='lower', cmap='gray', norm=ImageNormalize(vmin=low, vmax=high, stretch=AsinhStretch()))
@@ -217,6 +271,7 @@ class BinaryWorkspace:
             ax.set_xlabel('x (output pixels)', fontsize=8); ax.set_ylabel('y (output pixels)', fontsize=8)
             ax.tick_params(labelsize=8)
         for role, xy in self.points.items():
+            if role == 'PSF reference' and self.measurement_type.get() == 'Wide binary': continue
             ax = self.psf_ax if role == 'PSF reference' else self.target_ax
             ax.plot(*xy, '+', color='#00a6c8', ms=12)
             offset = (6, -12) if role == 'B' else (6, 6)
@@ -224,6 +279,16 @@ class BinaryWorkspace:
             if role == 'PSF reference':
                 try: ax.add_patch(Circle(xy, float(self.radius.get()), fill=False, edgecolor='#00a6c8'))
                 except ValueError: pass
+        if self.measurement_type.get() == 'Wide binary':
+            self.psf_ax.set_title('Wide pair: aperture and sky annuli', fontsize=10)
+            for role in ('A', 'B'):
+                if role not in self.points: continue
+                for variable in (self.aperture, self.sky_inner, self.sky_outer):
+                    try:
+                        radius = float(variable.get())
+                        if np.isfinite(radius) and radius > 0:
+                            self.psf_ax.add_patch(Circle(self.points[role], radius, fill=False, edgecolor='#00a6c8'))
+                    except ValueError: pass
         self.data_ax = self.figure.add_subplot(232)
         self.model_ax = self.figure.add_subplot(233)
         self.residual_ax = self.figure.add_subplot(235)
@@ -264,32 +329,42 @@ class BinaryWorkspace:
 
     def apply_theme(self):
         self.app.theme.figure(self.figure); self.canvas.draw_idle()
+        if self.batch is not None: self.batch.apply_theme()
 
     def set_busy(self, busy):
         self.busy = busy
         for widget in self.widgets:
-            widget.configure(state='disabled' if busy else ('readonly' if widget in (self.selector, self.role_selector) else 'normal'))
+            widget.configure(state='disabled' if busy else ('readonly' if widget in (self.selector, self.role_selector, self.type_selector) else 'normal'))
         self.cancel_button.configure(state='normal' if busy else 'disabled')
         self.export_button.configure(state='normal' if not busy and self.result is not None else 'disabled')
+        self.update_modes()
+
+    def options(self):
+        return dict(psf_radius=float(self.radius.get()), highpass_fwhm=float(self.smoothing.get()),
+                    search_radius=float(self.search.get()), aperture_radius=float(self.aperture.get()),
+                    sky_inner=float(self.sky_inner.get()), sky_outer=float(self.sky_outer.get()))
 
     def fit(self):
         if self.busy or self.data is None: return
         try:
-            if not all(key in self.points for key in ('A', 'B', 'PSF reference')):
-                raise ValueError('Select A, B and an isolated PSF reference first.')
-            options = dict(radius=float(self.radius.get()), highpass_fwhm=float(self.smoothing.get()),
-                           search_radius=float(self.search.get()))
+            from .measurement_batch import system_type
+            kind = system_type(self.measurement_type.get())
+            required = ['A', 'B'] + (['C'] if kind == 'real_triple' else []) + ([] if kind == 'wide_binary' else ['PSF reference'])
+            if not all(key in self.points for key in required):
+                raise ValueError('Select '+', '.join(required)+' first.')
+            options = self.options()
         except ValueError as exc:
             messagebox.showerror('Cannot fit PSFs', str(exc), parent=self.app.root); return
         components = [self.points[k] for k in ('A', 'B', 'C') if k in self.points]
-        reference = self.points['PSF reference']
+        reference = self.points.get('PSF reference')
         self.invalidate(); self.draw(); self.cancel_event = threading.Event(); self.set_busy(True)
         self.status.set('Fitting common empirical PSFs… residuals update as the fit improves.')
         def work():
-            from .binary_psf import fit_binary
+            from .measurement_batch import fit_system
             try:
-                result = fit_binary(self.data, components, reference, psf_image=self.psf_data,
-                    progress=lambda value: self.events.put(('preview', value)), cancel=self.cancel_event, **options)
+                result = fit_system(self.data, kind, components, reference, psf_image=self.psf_data,
+                    progress=lambda value: self.events.put(('wide_progress' if kind == 'wide_binary' else 'preview', value)),
+                    cancel=self.cancel_event, options=options)
                 self.events.put(('done', result))
             except Exception as exc: self.events.put(('error', str(exc)))
         threading.Thread(target=work, daemon=True).start()
@@ -303,9 +378,10 @@ class BinaryWorkspace:
             while True:
                 kind, value = self.events.get_nowait()
                 if self.cancel_event.is_set():
-                    if kind != 'preview': self.set_busy(False); self.status.set('Cancelled.')
+                    if kind in ('done', 'error'): self.set_busy(False); self.status.set('Cancelled.')
                     continue
                 if kind == 'preview': preview = value
+                elif kind == 'wide_progress': self.report.set(f"Measured component {value['component']}/2")
                 elif kind == 'error':
                     self.set_busy(False); self.status.set(value)
                     messagebox.showerror('PSF fitting', value, parent=self.app.root)
@@ -313,6 +389,10 @@ class BinaryWorkspace:
                     self.result = value; self.set_busy(False)
                     self.status.set('Fit complete. '+ ' '.join(value.warnings))
                     self.show_measurements()
+                    if value.method == 'wide_aperture':
+                        for ax in (self.data_ax, self.model_ax, self.residual_ax):
+                            ax.clear(); ax.text(.5, .5, 'Aperture photometry\nNo fitted PSF residual', transform=ax.transAxes, ha='center', fontsize=9)
+                        self.apply_theme()
         except queue.Empty: pass
         if preview is not None: self.draw_residual(preview)
         self.app.root.after(150, self.poll)
@@ -335,7 +415,7 @@ class BinaryWorkspace:
 
     def calibration(self):
         from astropy.io import fits
-        from astropy.table import Table, vstack
+        from astropy.table import Table
         from astropy.wcs import WCS
         from .binary_psf import reference_stars
         a = self.app.astrometry
@@ -344,6 +424,11 @@ class BinaryWorkspace:
             wcs = solution.wcs
             refs = reference_stars(a.points, source=self.current_path, matches=solution.matches)
             errors = dict(scale_std=solution.scale_std, north_std=solution.north_std, calibration_scale=solution.scale_arcsec)
+        elif self.captured_calibration and self.captured_calibration['source'] == self.current_path:
+            from .measurement_batch import calibration_for
+            captured = self.captured_calibration
+            wcs, refs, errors = calibration_for(self.current_path, self.header,
+                snapshot=captured['header'], references=captured['refs'])
         else:
             wcs = WCS(self.header).celestial
             errors = dict(scale_std=float(self.header.get('ASTSERR', 0)), north_std=float(self.header.get('ASTNERR', 0)),
@@ -355,10 +440,38 @@ class BinaryWorkspace:
                     points = [dict(x=r['x'], y=r['y'], sigma_px=r['sigma_px']) for r in matches]
                     matches['image_index'] = np.arange(len(matches))+1
                     refs = reference_stars(points, source=self.current_path, matches=matches)
-        psf = reference_stars([dict(x=self.result.psf_position[0], y=self.result.psf_position[1])], source=self.psf_path or self.current_path)
-        psf['role'] = ['empirical_psf']; psf['reference'] = ['PSF']
-        refs = psf if refs is None else vstack([refs, psf])
+        if self.result is not None:
+            from .measurement_batch import result_references
+            refs = result_references(self.result, self.current_path, self.psf_path, refs)
         return wcs, refs, errors
+
+    def open_batch(self):
+        from .gui_measurement_batch import MeasurementBatchWindow
+        if self.batch is None: self.batch = MeasurementBatchWindow(self)
+        self.batch.window.deiconify(); self.batch.window.lift()
+
+    def capture_job(self):
+        from .measurement_batch import validate_job, file_stamp
+        if self.current_path is None: raise ValueError('Open a stacked image first.')
+        job = dict(system_id=self.system_id.get().strip(), source_file=self.current_path,
+                   system_type=self.measurement_type.get(), pixel_origin=0,
+                   psf_source_file=self.psf_path or '', **self.options())
+        for i, key in enumerate(('A', 'B', 'C'), 1):
+            job[f'x{i}'], job[f'y{i}'] = self.points.get(key, ('', ''))
+        job['psf_x'], job['psf_y'] = self.points.get('PSF reference', ('', ''))
+        validate_job(job)
+        wcs, refs, errors = self.calibration()
+        # Snapshot this exact image's live calibration, not another tab's grid.
+        header = wcs.to_header(relax=True)
+        header['NAXIS1'], header['NAXIS2'] = self.data.shape[1], self.data.shape[0]
+        header['ASTSERR'], header['ASTNERR'] = errors['scale_std'], errors['north_std']
+        if errors['calibration_scale'] is not None: header['ASTSCALE'] = errors['calibration_scale']
+        job['calibration_header'] = header.tostring(sep='\n')
+        job['calibration_references'] = None if refs is None else [
+            {key: (row[key].item() if hasattr(row[key], 'item') else row[key]) for key in refs.colnames}
+            for row in refs if row['role'] == 'astrometric_reference']
+        job['source_stamp'] = file_stamp(self.current_path)
+        return job
 
     def export(self):
         if self.busy or self.result is None: return
@@ -373,7 +486,8 @@ class BinaryWorkspace:
         if not target: return
         try:
             folder = export_measurements(target, self.result, wcs, refs, source=self.current_path,
-                                         psf_source=self.psf_path, **errors)
+                                         psf_source=self.psf_path, system_id=self.system_id.get(),
+                                         system_type=self.measurement_type.get(), **errors)
             self.status.set(f'Saved reference_stars.csv and binary_measurements.csv in {folder}')
         except (OSError, ValueError) as exc:
             messagebox.showerror('Cannot export measurements', str(exc), parent=self.app.root)

@@ -151,6 +151,31 @@ def main():
         assert abs(binary['amplitudes'][1]/binary['amplitudes'][0]-1/3) < .001
         print('Bundled empirical binary PSF fitting: passed', flush=True)
 
+        # A mixed classified batch must export one combined pair of CSVs.
+        fits.setval(binary_path, 'CTYPE1', value='RA---TAN')
+        fits.setval(binary_path, 'CTYPE2', value='DEC--TAN')
+        fits.setval(binary_path, 'CRVAL1', value=20.)
+        fits.setval(binary_path, 'CRVAL2', value=30.)
+        fits.setval(binary_path, 'CDELT1', value=-.05/3600)
+        fits.setval(binary_path, 'CDELT2', value=.05/3600)
+        yy, xx = np.indices((240, 260))
+        wide_points = np.array([[60.3, 70.7], [145.6, 135.2]])
+        wide = np.full(xx.shape, 80.)
+        for (x, y), amplitude in zip(wide_points, [2400, 800]):
+            wide += amplitude*np.exp(-((xx-x)**2+(yy-y)**2)/8)
+        wide_path = folder/'wide.fits'
+        fits.writeto(wide_path, wide, fits.getheader(binary_path))
+        jobs = []
+        for name, path, xy in [('close', binary_path, points), ('wide', wide_path, wide_points)]:
+            jobs.append(dict(system_id=name, source_file=str(path), system_type=name+'_binary',
+                x1=xy[0, 0], y1=xy[0, 1], x2=xy[1, 0], y2=xy[1, 1], psf_x=reference[0], psf_y=reference[1], psf_radius=16))
+        saved = folder/'combined_measurements'
+        batch = worker({'action': 'measurement_batch', 'jobs': jobs, 'output_dir': str(saved)})
+        assert [r['status'] for r in batch['statuses']] == ['ok', 'ok'], batch
+        assert batch['measurement_rows'] == 2
+        assert sorted(p.name for p in saved.iterdir()) == ['binary_measurements.csv', 'reference_stars.csv']
+        print('Bundled classified close/wide batch and combined CSV export: passed', flush=True)
+
 
 if __name__ == '__main__':
     main()

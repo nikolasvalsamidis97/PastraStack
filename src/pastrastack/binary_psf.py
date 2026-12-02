@@ -5,7 +5,7 @@ approach in the user-supplied iterative_psf_fitting scripts. The broken grid
 optimizer is replaced with bounded joint least squares. Coordinates are always
 zero-based (x, y); array and Fourier shift axes are (y, x).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import combinations
 from pathlib import Path
 import time
@@ -35,6 +35,8 @@ class BinaryFit:
     rms: float
     evaluations: int
     warnings: list
+    method: str = 'psf'
+    metadata: dict = field(default_factory=dict)
 
 
 def _image(value):
@@ -203,16 +205,20 @@ def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_sc
         raise PSFFitError('Calibrate this stack against Gaia or load a FITS with celestial WCS before exporting sky measurements.')
     if not np.isfinite([scale_std, north_std]).all() or min(scale_std, north_std) < 0:
         raise PSFFitError('Calibration standard deviations must be finite and nonnegative.')
+    if calibration_scale is not None and (not np.isfinite(calibration_scale) or calibration_scale <= 0):
+        raise PSFFitError('Calibration pixel scale must be finite and positive.')
     p = np.column_stack((result.amplitudes, result.positions)).ravel()
     rows = []
     for i, j in combinations(range(len(result.positions)), 2):
         def metrics(values):
             s = values.reshape(-1, 3)
-            sky = wcs.celestial.pixel_to_world(s[[i, j], 1], s[[i, j], 2])
+            sky = wcs.celestial.pixel_to_world(s[[i, j], 1], s[[i, j], 2]).icrs
             return np.array([sky[0].separation(sky[1]).arcsec,
                              sky[0].position_angle(sky[1]).deg % 360,
                              s[j, 0]/s[i, 0]])
         values = metrics(p)
+        if not np.isfinite(values).all() or values[0] <= 0 or values[2] <= 0:
+            raise PSFFitError('This calibration does not give finite, distinct sky positions and positive flux ratios.')
         jac = np.zeros((3, len(p)))
         for k in range(len(p)):
             step = max(abs(p[k])*1e-5, 1e-4) if k % 3 == 0 else .001
@@ -237,8 +243,11 @@ def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_sc
                          delta_mag_std=2.5/np.log(10)*errors[2]/values[2],
                          residual_rms=result.rms, pixel_origin=0,
                          highpass_fwhm_pixel=result.highpass_fwhm, psf_radius_pixel=result.radius,
-                         uncertainty_model='formal; independent residuals; exact PSF',
+                         measurement_method=result.method,
+                         uncertainty_model=result.metadata.get('uncertainty_model', 'formal; independent residuals; exact PSF'),
                          calibration_uncertainties_included=bool(scale_std or north_std)))
+        for key in ('aperture_radius_pixel', 'sky_inner_pixel', 'sky_outer_pixel'):
+            rows[-1][key] = result.metadata.get(key, np.nan)
     return Table(rows=rows)
 
 
@@ -260,15 +269,23 @@ def reference_stars(points, *, source='', matches=None):
     return Table(rows=rows)
 
 
-def export_measurements(directory, result, wcs, references, *, source='', psf_source='', **errors):
+def export_measurements(directory, result, wcs, references, *, source='', psf_source='', system_id='', system_type='', **errors):
     """Write exactly two CSVs in a new measurement folder; never overwrite."""
     pairs = pair_measurements(result, wcs, **errors)
     pairs['source_file'] = str(source)
-    pairs['psf_source_file'] = str(psf_source or source)
+    pairs['psf_source_file'] = str(psf_source or source) if result.method == 'psf' else ''
+    pairs['system_id'], pairs['system_type'] = str(system_id), str(system_type)
+    pairs['status'] = 'ok'
     pairs['psf_x_pixel'], pairs['psf_y_pixel'] = result.psf_position
     refs = references.copy()
+    refs['system_id'] = str(system_id)
     if not len(refs):
         raise PSFFitError('No reference-star coordinates are available for this calibration.')
+    return write_measurement_tables(directory, refs, pairs)
+
+
+def write_measurement_tables(directory, refs, pairs):
+    """Atomically clean up a failed two-table export; never replace a folder."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=False)
     try:

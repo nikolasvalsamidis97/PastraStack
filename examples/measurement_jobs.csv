@@ -1,0 +1,4 @@
+system_id,source_file,system_type,pixel_origin,x1,y1,x2,y2,x3,y3,psf_source_file,psf_x,psf_y,psf_radius,highpass_fwhm,search_radius,aperture_radius,sky_inner,sky_outer
+close_example,data/close_calibrated.fits,close_binary,0,100,100,108,104,,,data/reference.fits,150,150,20,10,4,10,15,25
+wide_example,data/wide_calibrated.fits,wide_binary,0,100,100,200,180,,,,,,20,10,4,10,15,25
+triple_example,data/triple_calibrated.fits,real_triple,0,100,100,108,104,96,112,data/reference.fits,150,150,20,10,4,10,15,25

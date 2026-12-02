@@ -82,15 +82,16 @@ The **PSF fitting** tab becomes available after opening/producing a stack.
 1. Select the same saved stack/group calibrated in the astrometry tab, or use
    **Open stacked FITS** to reopen a previously calibrated image. Calibration
    is tied to that exact output grid; it is not borrowed from another stack.
-2. Click component **A**, then **B**, in the target panel. Select **C** for a
-   triple. Approximate clicks are sufficient; the search radius bounds each
+2. Set **System type** to **Close binary**, **Real triple**, or **Wide binary**,
+   and give it a unique **System ID**. Click component **A**, then **B**, in the
+   target panel. Select **C** for a real triple. Approximate clicks are sufficient; the search radius bounds each
    component's movement in x and y. Labels retain click order, not brightness.
-3. Select an isolated **PSF reference** in the lower-left image. Alternatively,
+3. For close binaries/real triples, select an isolated **PSF reference** in the lower-left image. Alternatively,
    **Load PSF FITS** opens a separate stacked reference-star image. Use the same
    output pixel scale, filter and similar observing conditions. Known mismatched
    scales/filters are rejected; missing metadata must be checked by the user.
    Include wings in the PSF radius and exclude neighbours, saturation and edges.
-4. Click **Fit PSFs**. The app fits two/three shifted copies of that empirical
+4. Click **Measure system**. For close binaries/triples the app fits two/three shifted copies of that empirical
    PSF with positive amplitudes. Data, model, 2D residual and a rotatable 3D
    residual surface update on improving model evaluations. Fast fits may finish
    before intermediate views can be drawn. Smoothing FWHM **10 px** follows the
@@ -112,7 +113,7 @@ Pixel fitting works without WCS, but exporting sky measurements requires Gaia
 calibration or an existing celestial FITS WCS. Keep a live Gaia solution on the
 same selected image, or save/reopen its calibrated FITS for later sessions.
 Existing output folders are never overwritten. The two CSVs describe the
-current binary/triple fit; they do not automatically append unrelated targets.
+current binary/triple fit; use the batch window below to combine multiple systems.
 
 The implementation follows the empirical common-PSF, Fourier shifting and
 optional high-pass strategy supplied in `iterative_psf_fitting.zip`. The original
@@ -121,8 +122,11 @@ ambiguities, inconsistent return values and an undefined residual. PastraStack
 uses bounded **joint nonlinear least squares**, zero-padded shifts to avoid
 wraparound, background-subtracted PSF stamps, explicit (x,y) conventions and
 checks for bounds, nonconvergence and degenerate fits. It does not silently apply
-the supplied special false-triple corrections, aperture-photometry branches or
-contrast-curve routines; C means three physical PSF components.
+the supplied special false-triple corrections or contrast-curve routines; C
+means three physical PSF components. **Fake triple (unverified)** is explicitly
+rejected, including the original C3/W3/I3 classifications in input lists. The
+supplied corrections depend on component identities and assumptions that have
+not been independently established; they are not reported as physical triples.
 
 Fit covariance includes correlations between component parameters. Available
 Gaia scale/north standard deviations are added in quadrature to separation/angle
@@ -140,6 +144,73 @@ a celestial WCS and write the two tables. See `tests/test_binary_psf.py` and
 [SciPy Fourier shifts](https://docs.scipy.org/doc/scipy/reference/generated/scipy.ndimage.fourier_shift.html),
 [bounded least squares](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.least_squares.html),
 and [Astropy sky position angles](https://docs.astropy.org/en/stable/api/astropy.coordinates.position_angle.html).
+
+### Wide pairs and batches
+
+**Wide binary** uses separate Gaussian-fit centres and equal circular apertures;
+no reference PSF or PSF residual is required. Set **Aperture**, **Sky inner** and
+**Sky outer** in output pixels. The plot marks the aperture and annuli. A clipped
+local background plane is measured for each star and subtracted from the aperture
+sum. Fractional pixel areas use 8×8 subpixels. Annuli must be contained in the
+image and not overlap; masked source pixels and nonpositive flux fail explicitly.
+The reference CSV includes the measured component centres with that role marked.
+PSF residual RMS is unavailable for aperture photometry, not reported as zero.
+
+This retains the supplied `wide_pairs.py` centroid-plus-aperture approach while
+removing the hard-coded background of 2.3, the double DS9 coordinate subtraction,
+silent centroid failures and fixed-radius branching. Choose radii containing
+both stars' wings while avoiding neighbours. Wide-pair flux uncertainties include
+local sky scatter and background-fit uncertainty only, **not source shot noise**
+(gain/variance information is unavailable), aperture corrections, centroid-flux
+covariance or correlated stack noise. The centroid uncertainty has a 0.05-pixel
+floor. Useful background:
+[local aperture photometry](https://docs.astropy.org/projects/photutils/en/stable/user_guide/aperture.html).
+
+To process multiple classified systems:
+
+1. Select an image, class, ID, positions and settings in the PSF fitting tab.
+2. Open **Batch measurements…** and click **Add/update current**. Repeat for
+   each system. Reusing an ID replaces that queued system. Several systems can
+   share one FITS image by using different IDs. Each job captures its own
+   calibration; changing the main tab does not change already queued jobs.
+3. **Run all systems** processes the queue sequentially. The window shows row
+   statuses, overall progress and the latest PSF residual surface. **Cancel
+   batch** keeps completed measurements and marks unprocessed rows explicitly.
+4. **Export combined CSVs** creates a new folder containing exactly
+   `reference_stars.csv` and `binary_measurements.csv`, with **system_id** and
+   source paths joining the tables. Failed/cancelled/unprocessed jobs have
+   status/message rows and blank scientific fields; they are not silently dropped.
+5. **Edit selected** restores a job to the main fitting tab. After editing,
+   **Add/update current** replaces it. Editing the queue invalidates the old
+   combined results; rerun before exporting. Individual source images are untouched.
+
+**Save batch CSV / Load batch CSV** optionally persist the input list separately
+from the two output CSVs. Input columns are documented by
+[`examples/measurement_jobs.csv`](examples/measurement_jobs.csv). Paths are
+relative to that CSV (or absolute). `pixel_origin` is required: **0** for Python,
+**1** for DS9/FITS coordinates, converted exactly once on import. File-based
+lists should point to calibrated stacked FITS. Saved GUI lists also preserve
+captured WCS/reference metadata and the input file's size/modification stamp;
+changed source files require a fresh job rather than reusing a stale calibration.
+The reserved `calibration_*` and `source_stamp` columns are written by the GUI.
+Original C2/W2/I2/R3 classifications are accepted aliases; R3AB/R3AC/R3BC fit all
+three components but export only the named pair. Headerless legacy multlist.csv
+files and instrument-specific psfid mappings must be converted to explicit paths
+and coordinate columns; the app does not guess which PSF file was intended.
+
+```python
+from pastrastack import run_measurements
+from pastrastack.measurement_batch import read_jobs
+
+jobs = read_jobs('measurement_jobs.csv')
+measurements = run_measurements(jobs)
+measurements.save('combined_measurements')  # a new folder; two CSV files
+print(measurements.statuses)
+```
+
+Use `measure_wide(image, [(x1, y1), (x2, y2)])` for Python-only pixel photometry.
+The GUI and Python paths use the same fitting and export functions. Public
+desktop downloads still precede these development features.
 
 Version 0.1.3 includes the embedded browser, diagnostics, folder watching,
 experimental filtering and the reversible red observation theme described below.

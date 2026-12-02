@@ -40,6 +40,8 @@ jobs:
         run: .venv-app/Scripts/python packaging/smoke_astrometry.py
       - name: Test PSF fitting and CSV workflow
         run: .venv-app/Scripts/python packaging/smoke_binary.py
+      - name: Test classified measurement batches
+        run: .venv-app/Scripts/python packaging/smoke_measurement_batch.py
       - name: Test workbench and watched-folder workflow
         run: .venv-app/Scripts/python packaging/smoke_workbench.py
       - name: Test bundled window

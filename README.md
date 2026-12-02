@@ -52,8 +52,13 @@ To calibrate a stack:
    existing files are never overwritten. **Export reference CSV** also exports
    the selected reference-star positions and available Gaia matches.
 
-The catalogue is explicitly Gaia DR3, queried via ESA TAP with AIP and the
-[ARI Heidelberg mirror](https://gaia.ari.uni-heidelberg.de/tap.html) as fallbacks.
+The catalogue is explicitly Gaia DR3. Requests try ESA TAP, then the
+[Harvard VizieR mirror of I/355/gaiadr3](https://vizier.cfa.harvard.edu/viz-bin/VizieR-3?-source=I/355/gaiadr3),
+followed by AIP and the [ARI Heidelberg mirror](https://gaia.ari.uni-heidelberg.de/tap.html).
+VizieR responses are checked for the Gaia DR3 table and ICRS J2016 epoch; positions,
+proper motions, parallax, errors and all ten correlations are mapped to the same
+solver schema, with explicit unit conversion and integer source IDs. Truncated
+responses are rejected. The cone, G limit and RUWE/proper-motion filters still apply.
 Queries are cached under the user's cache directory. Busy services (HTTP 429 or
 transient 502/503/504 responses) trigger failover, then at most one retry per
 service. `Retry-After` seconds/dates are respected; waits over ten seconds are

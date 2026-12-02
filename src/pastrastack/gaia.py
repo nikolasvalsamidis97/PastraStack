@@ -22,8 +22,10 @@ from astropy.io.votable import parse
 from astropy.table import Table
 
 from .astrometry import CalibrationError
+from . import _gaia_vizier as vizier
 
 ENDPOINTS = ('https://gea.esac.esa.int/tap-server/tap/sync',
+             vizier.ENDPOINT,
              'https://gaia.aip.de/tap/sync',
              'https://gaia.ari.uni-heidelberg.de/tap/sync')
 # Avoid repeated button presses hammering a service that requested a cooldown.
@@ -110,14 +112,15 @@ def _wait_retry(delay, cancel):
         time.sleep(delay)
 
 
-def _parse_catalogue(raw):
+def _parse_catalogue(raw, *, vizier_field=None):
     document = parse(BytesIO(raw))
     infos = list(document.infos)
     for resource in document.resources:
         infos.extend(resource.infos)
     if any(info.name == 'QUERY_STATUS' and info.value in ('ERROR', 'OVERFLOW') for info in infos):
         raise CalibrationError('Gaia returned a truncated or failed query; narrow the field.')
-    table = document.get_first_table().to_table(use_names_over_ids=True)
+    table = (vizier.normalize(document, *vizier_field) if vizier_field is not None else
+             document.get_first_table().to_table(use_names_over_ids=True))
     for column in list(table.colnames):
         table.rename_column(column, column.lower())
     if not all(c in table.colnames for c in COLUMNS.split(',')):
@@ -168,9 +171,15 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
             return None
         if progress: progress('Querying Gaia DR3: '+host)
         try:
-            raw = _download(endpoint, payload)
+            if endpoint == vizier.ENDPOINT:
+                params = vizier.parameters(ra, dec, radius_arcmin, magnitude)
+                raw = _download(endpoint+'?'+urllib.parse.urlencode(params))
+                field = (center, radius_arcmin, magnitude)
+            else:
+                raw = _download(endpoint, payload)
+                field = None
             _check_cancel(cancel)
-            table = _parse_catalogue(raw)
+            table = _parse_catalogue(raw, vizier_field=field)
         except urllib.error.HTTPError as exc:
             if exc.code in _TRANSIENT_STATUS:
                 delay = _retry_delay(exc.headers)
@@ -211,7 +220,7 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
         if endpoint in _COOLDOWNS: retry.append(endpoint)
     for endpoint in retry:
         _check_cancel(cancel)
-        delay = max(0., _COOLDOWNS[endpoint]-time.monotonic())
+        delay = max(0., _COOLDOWNS.get(endpoint, 0.)-time.monotonic())
         if delay > _MAX_RETRY_WAIT: continue
         if progress:
             progress(f'Gaia service busy; retrying {urllib.parse.urlparse(endpoint).hostname} in {int(np.ceil(delay))} s…')

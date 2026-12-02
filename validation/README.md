@@ -179,3 +179,23 @@ single sequential runs and include full-source hashing in Compact mode.
 `tests/test_compact_storage.py` additionally checks exact mean/Drizzle equivalence,
 sigma clipping, saved calibration and Bayer/crop/saturation replay, source identity,
 relocation, array snapshots, HDU/file-list inputs, and disk-space checks.
+
+## Live M51 Gaia lookup through VizieR
+
+`gaia_m51_live_check.py` runs the real catalogue query and the same 30-candidate
+detection/centroid procedure used by the app on the saved MILAN M51 stack.
+[Recorded result](gaia-m51-live.json): 510 Gaia DR3 sources retrieved from Harvard
+VizieR after ESA returned HTTP 429; 13 image sources matched. The fitted scale
+was 1.2397771 arcsec/output-pixel, north angle 0.055321 degrees and RMS residual
+0.135743 arcsec. The fit rejected 17 candidate image sources. Errors in the report
+are conditional formal 1-sigma values; this is a real-data integration check,
+not an independent accuracy validation.
+
+The downloaded normalized catalogue is cached locally so matching the same field
+does not depend on continued server availability. Regression tests verify the
+VizieR DR3/epoch identity, all ten correlation mappings, integer source IDs, unit
+conversion, selection filters, overflow rejection and fallback/cache behavior.
+
+The rebuilt, installed macOS app worker also matched 13 stars using this cached
+real catalogue and reproduced the same scale and RMS; the normal bundled smoke
+checks and all 356 regression tests passed.

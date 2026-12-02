@@ -1,0 +1,21 @@
+{
+  "source": "../Test_files/MILAN/M51_2022-03-10/PastraStack_results/science_bc8be1d9/data/stack_0_100.fits",
+  "catalogue_sources": 510,
+  "catalogue_endpoint": "https://vizier.cfa.harvard.edu/viz-bin/votable",
+  "selected_stars": 30,
+  "matches": 13,
+  "scale_arcsec": 1.239777090759823,
+  "scale_std": 2.8727481853077778e-05,
+  "north_deg": 0.055320740537449925,
+  "north_std": 0.0013493478784728295,
+  "rms_arcsec": 0.13574288450849573,
+  "seconds": 12.465859916992486,
+  "warnings": [
+    "Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.",
+    "17 selected sources were not used."
+  ],
+  "target": "M51",
+  "date": "2022-03-10T20:30:13",
+  "radius_arcmin": 30,
+  "magnitude_limit": 18
+}

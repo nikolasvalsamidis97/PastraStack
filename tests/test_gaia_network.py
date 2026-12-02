@@ -19,6 +19,8 @@ def network(monkeypatch):
     clock = [0.]
     waits = []
     gaia._COOLDOWNS.clear()
+    # Exercise the TAP retry policy independently of the VizieR schema adapter.
+    monkeypatch.setattr(gaia, 'ENDPOINTS', tuple(e for e in gaia.ENDPOINTS if e != gaia.vizier.ENDPOINT))
     monkeypatch.setattr(gaia, 'time', SimpleNamespace(monotonic=lambda: clock[0], time=lambda: 1700000000.))
     def wait(delay, cancel):
         gaia._check_cancel(cancel)

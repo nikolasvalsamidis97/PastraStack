@@ -1,6 +1,7 @@
 # Run from the repository using python -m PyInstaller packaging/macos/PastraStack.spec.
 from pathlib import Path
 import os
+import platform
 import tomllib
 from PyInstaller.utils.hooks import copy_metadata, collect_data_files
 
@@ -25,7 +26,7 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [], exclude_binaries=True,
     name='PastraStack', debug=False, strip=False, upx=False,
-    console=False, argv_emulation=False, target_arch='arm64',
+    console=False, argv_emulation=False, target_arch=platform.machine(),
     codesign_identity=signing_identity, entitlements_file=None,
 )
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='PastraStack')
@@ -36,7 +37,7 @@ app = BUNDLE(
         'CFBundleDisplayName': 'PastraStack',
         'CFBundleShortVersionString': version,
         'CFBundleVersion': version,
-        'LSMinimumSystemVersion': '14.0',
+        'LSMinimumSystemVersion': '15.0' if platform.machine() == 'x86_64' else '14.0',
         'NSHighResolutionCapable': True,
         'NSHumanReadableCopyright': 'PastraStack contributors. BSD 3-Clause License.',
         'NSDocumentsFolderUsageDescription': 'Open astronomical observations and save processed images.',

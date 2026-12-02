@@ -12,8 +12,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--signing-identity', help='Developer ID Application certificate name in Keychain')
     args = parser.parse_args()
-    if sys.platform != 'darwin' or platform.machine() != 'arm64' or sys.version_info[:2] != (3,13):
-        raise SystemExit('This build configuration requires Python 3.13 on Apple Silicon macOS.')
+    if sys.platform != 'darwin' or platform.machine() not in ('arm64', 'x86_64') or sys.version_info[:2] != (3,13):
+        raise SystemExit('This build configuration requires Python 3.13 on Apple Silicon or Intel macOS.')
     if args.signing_identity:
         identities = subprocess.check_output(['security', 'find-identity', '-v', '-p', 'codesigning'], text=True)
         if not args.signing_identity.startswith('Developer ID Application:') or args.signing_identity not in identities:

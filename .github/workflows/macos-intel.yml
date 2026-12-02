@@ -1,0 +1,48 @@
+name: Intel Mac desktop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Build native Intel app
+        run: |
+          python -c "import platform; assert platform.machine() == 'x86_64'"
+          python packaging/macos/build_macos.py
+          lipo -verify_arch x86_64 dist/PastraStack.app/Contents/MacOS/PastraStack
+          codesign --verify --deep --strict dist/PastraStack.app
+      - name: Test source on Intel macOS
+        run: |
+          .venv-app/bin/python -m pip install pytest
+          .venv-app/bin/python -m pytest -q
+      - name: Test bundled processing without system Python
+        run: .venv-app/bin/python packaging/macos/smoke_test.py dist/PastraStack.app
+      - name: Test workbench and watched-folder workflow
+        run: .venv-app/bin/python packaging/smoke_workbench.py
+      - name: Create Intel download
+        run: |
+          .venv-app/bin/python packaging/macos/create_dmg.py dist/PastraStack.app dist/PastraStack-macOS-Intel.dmg
+          shasum -a 256 dist/PastraStack-macOS-Intel.dmg > dist/SHA256SUMS-Intel.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PastraStack-macOS-Intel
+          path: |
+            dist/PastraStack-macOS-Intel.dmg
+            dist/SHA256SUMS-Intel.txt
+          if-no-files-found: error
+          retention-days: 14

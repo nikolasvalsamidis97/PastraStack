@@ -145,39 +145,6 @@ class PastraStackApp:
         scroller.bind('<Configure>', lambda event: scroller.itemconfigure(content, width=event.width))
         settings = ttk.LabelFrame(parent, text='Stack settings', padding=12)
         settings.pack(fill='x', pady=(0, 10))
-        self.method = tk.StringVar(value='Drizzle')
-        method_help = 'Mean combines aligned images at native resolution. Drizzle projects original pixels onto an output grid using the footprint and pixel width below.'
-        help_tip(ttk.Label(settings, text='Method'), method_help).grid(row=0, column=0, sticky='w')
-        method = help_tip(ttk.Combobox(settings, textvariable=self.method, values=['Mean', 'Drizzle'], state='readonly', width=17), method_help)
-        method.grid(row=0, column=1, sticky='ew', pady=3)
-        method.bind('<<ComboboxSelected>>', self.method_changed)
-        self.pixfrac, self.scale = tk.StringVar(value='0.8'), tk.StringVar(value='0.5')
-        self.drizzle_inputs = []
-        for row, text, var, help_text in [
-                (1, 'Footprint', self.pixfrac, 'Drizzle only. Width of each input pixel footprint relative to its original width. A value of 0.8 shrinks the footprint to 80%.'),
-                (2, 'Output pixel width', self.scale, 'Drizzle only. 0.5 gives twice as many pixels per axis. Widths are relative to the prepared input.')]:
-            label = help_tip(ttk.Label(settings, text=text), help_text)
-            label.grid(row=row, column=0, sticky='w')
-            if row == 2:
-                self.output_scale_label = label
-            field = help_tip(entry(settings, textvariable=var, width=10), help_text)
-            field.grid(row=row, column=1, sticky='ew', pady=3)
-            self.drizzle_inputs.append(field)
-        self.alignment = tk.StringVar(value='Single star · translation')
-        alignment_help = 'Single-star alignment corrects translation. Multiple-star alignment also estimates rotation; three or more reference stars are recommended.'
-        help_tip(ttk.Label(settings, text='Alignment'), alignment_help).grid(row=3, column=0, columnspan=2, sticky='w', pady=(8, 0))
-        alignment = help_tip(ttk.Combobox(settings, textvariable=self.alignment, state='readonly', width=29,
-                                values=['Single star · translation', 'Multiple stars · rotation + shift']), alignment_help)
-        alignment.grid(row=4, column=0, columnspan=2, sticky='ew', pady=3)
-        alignment.bind('<<ComboboxSelected>>', self.alignment_changed)
-        self.bad_pixels = tk.BooleanVar(value=True)
-        self.clipping = tk.BooleanVar(value=False)
-        help_tip(ttk.Checkbutton(settings, text='Mask persistent bad pixels', variable=self.bad_pixels),
-                 'Detect and mask persistent isolated detector defects before measuring and aligning exposures.').grid(row=5, column=0, columnspan=2, sticky='w', pady=(6, 2))
-        help_tip(ttk.Checkbutton(settings, text='Reject outliers when stacking', variable=self.clipping),
-                 'Sigma clipping rejects outlier pixels when combining enough exposures. It can affect changing stellar cores. Set the threshold in Advanced settings.').grid(row=6, column=0, columnspan=2, sticky='w')
-        ttk.Button(settings, text='Advanced settings…', command=self.edit_advanced).grid(row=7, column=0, columnspan=2, sticky='w', pady=(6, 0))
-
         self.stack_all = tk.BooleanVar(value=True)
         self.observation_choices = {}
         self.observation_buttons = []
@@ -185,11 +152,44 @@ class PastraStackApp:
             settings, text='Stack all available observations', variable=self.stack_all,
             command=self.toggle_observation_list),
             'Process every science observation discovered in the input. Untick to choose a subset. Each observation is aligned and saved separately.')
-        self.stack_all_button.grid(row=8, column=0, columnspan=2, sticky='w', pady=(10, 0))
+        self.stack_all_button.grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 6))
         self.observation_list = ttk.Frame(settings)
-        self.observation_list.grid(row=9, column=0, columnspan=2, sticky='ew', pady=(4, 0))
+        self.observation_list.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(4, 0))
         self.refresh_observation_list()
         self.toggle_observation_list()
+
+        self.method = tk.StringVar(value='Drizzle')
+        method_help = 'Mean combines aligned images at native resolution. Drizzle projects original pixels onto an output grid using the footprint and pixel width below.'
+        help_tip(ttk.Label(settings, text='Method'), method_help).grid(row=2, column=0, sticky='w')
+        method = help_tip(ttk.Combobox(settings, textvariable=self.method, values=['Mean', 'Drizzle'], state='readonly', width=17), method_help)
+        method.grid(row=2, column=1, sticky='ew', pady=3)
+        method.bind('<<ComboboxSelected>>', self.method_changed)
+        self.pixfrac, self.scale = tk.StringVar(value='0.8'), tk.StringVar(value='0.5')
+        self.drizzle_inputs = []
+        for row, text, var, help_text in [
+                (3, 'Footprint', self.pixfrac, 'Drizzle only. Width of each input pixel footprint relative to its original width. A value of 0.8 shrinks the footprint to 80%.'),
+                (4, 'Output pixel width', self.scale, 'Drizzle only. 0.5 gives twice as many pixels per axis. Widths are relative to the prepared input.')]:
+            label = help_tip(ttk.Label(settings, text=text), help_text)
+            label.grid(row=row, column=0, sticky='w')
+            if row == 4:
+                self.output_scale_label = label
+            field = help_tip(entry(settings, textvariable=var, width=10), help_text)
+            field.grid(row=row, column=1, sticky='ew', pady=3)
+            self.drizzle_inputs.append(field)
+        self.alignment = tk.StringVar(value='Single star · translation')
+        alignment_help = 'Single-star alignment corrects translation. Multiple-star alignment also estimates rotation; three or more reference stars are recommended.'
+        help_tip(ttk.Label(settings, text='Alignment'), alignment_help).grid(row=5, column=0, columnspan=2, sticky='w', pady=(8, 0))
+        alignment = help_tip(ttk.Combobox(settings, textvariable=self.alignment, state='readonly', width=29,
+                                values=['Single star · translation', 'Multiple stars · rotation + shift']), alignment_help)
+        alignment.grid(row=6, column=0, columnspan=2, sticky='ew', pady=3)
+        alignment.bind('<<ComboboxSelected>>', self.alignment_changed)
+        self.bad_pixels = tk.BooleanVar(value=True)
+        self.clipping = tk.BooleanVar(value=False)
+        help_tip(ttk.Checkbutton(settings, text='Mask persistent bad pixels', variable=self.bad_pixels),
+                 'Detect and mask persistent isolated detector defects before measuring and aligning exposures.').grid(row=7, column=0, columnspan=2, sticky='w', pady=(6, 2))
+        help_tip(ttk.Checkbutton(settings, text='Reject outliers when stacking', variable=self.clipping),
+                 'Sigma clipping rejects outlier pixels when combining enough exposures. It can affect changing stellar cores. Set the threshold in Advanced settings.').grid(row=8, column=0, columnspan=2, sticky='w')
+        ttk.Button(settings, text='Advanced settings…', command=self.edit_advanced).grid(row=9, column=0, columnspan=2, sticky='w', pady=(6, 0))
 
         self.calibration = tk.StringVar()
         self.calibration_status = tk.StringVar(value='Choose data to discover nearby calibration files automatically.')

@@ -116,6 +116,16 @@ def load_jobs(path):
 
 
 def run_job(job, progress=None):
+    if job['action'] == 'binary_psf':
+        from astropy.io import fits
+        from .binary_psf import fit_binary
+        image = fits.getdata(job['path'])
+        psf_image = fits.getdata(job['psf_path']) if job.get('psf_path') else None
+        result = fit_binary(image, job['components'], job['psf_xy'], psf_image=psf_image,
+                            **job.get('options', {}))
+        return {'kind': 'binary_psf', 'positions': result.positions.tolist(),
+                'amplitudes': result.amplitudes.tolist(), 'rms': result.rms,
+                'evaluations': result.evaluations, 'warnings': result.warnings}
     if job['action'] == 'astrometry':
         from astropy.io import fits
         from astropy.table import Table

@@ -73,7 +73,10 @@ class AstrometryWorkspace:
         self.cancel_button.pack(side='left', padx=4)
         self.save_button = ttk.Button(actions, text='Save calibrated FITS', command=self.save, state='disabled')
         self.save_button.pack(side='left', padx=4)
-        self.widgets += [self.selector,self.match_button,self.pick_button,self.find_button,self.clear_button]
+        self.csv_button = help_tip(ttk.Button(actions, text='Export reference CSV', command=self.export_csv),
+            'Export selected reference-star positions in zero-based output pixels, plus Gaia IDs and residuals when matched.')
+        self.csv_button.pack(side='left', padx=4)
+        self.widgets += [self.selector,self.match_button,self.pick_button,self.find_button,self.clear_button,self.csv_button]
         self.figure = Figure(figsize=(10, 7), dpi=100, facecolor='#f8fafc')
         self.canvas = FigureCanvasTkAgg(self.figure, master=parent)
         self.canvas.get_tk_widget().grid(row=1, column=0, sticky='nsew')
@@ -189,6 +192,8 @@ class AstrometryWorkspace:
         self.solution = None
         self.save_button.configure(state='disabled')
         self.report.set('')
+        if hasattr(self.app, 'binary'):
+            self.app.binary.show_measurements()
 
     def clear(self):
         if self.busy:
@@ -350,6 +355,8 @@ class AstrometryWorkspace:
                         self.status.set(' '.join(r.warnings))
                         self.draw_stars()
                         self.save_button.configure(state='normal')
+                        if hasattr(self.app, 'binary'):
+                            self.app.binary.show_measurements()
         except queue.Empty:
             pass
         self.app.root.after(100,self.poll)
@@ -369,3 +376,21 @@ class AstrometryWorkspace:
             self.status.set(f'Saved calibrated image, WCS, Gaia matches and uncertainties: {saved}')
         except (OSError,ValueError) as exc:
             messagebox.showerror('Cannot save calibration',str(exc),parent=self.app.root)
+
+    def export_csv(self):
+        if self.busy or not self.points:
+            self.status.set('Select reference stars first.')
+            return
+        from .binary_psf import reference_stars
+        target = filedialog.asksaveasfilename(parent=self.app.root, title='Export reference-star coordinates',
+            initialdir=Path(self.current_path).parent, initialfile='reference_stars.csv',
+            defaultextension='.csv', filetypes=[('CSV', '*.csv')])
+        if not target:
+            return
+        try:
+            table = reference_stars(self.points, source=self.current_path,
+                matches=None if self.solution is None else self.solution.matches)
+            table.write(target, format='ascii.csv', overwrite=False)
+            self.status.set(f'Saved reference-star coordinates: {target}')
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('Cannot export coordinates', str(exc), parent=self.app.root)

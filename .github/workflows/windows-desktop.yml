@@ -38,6 +38,8 @@ jobs:
         run: .venv-app/Scripts/python packaging/macos/smoke_test.py dist/PastraStack
       - name: Test Gaia calibration workflow
         run: .venv-app/Scripts/python packaging/smoke_astrometry.py
+      - name: Test PSF fitting and CSV workflow
+        run: .venv-app/Scripts/python packaging/smoke_binary.py
       - name: Test workbench and watched-folder workflow
         run: .venv-app/Scripts/python packaging/smoke_workbench.py
       - name: Test bundled window

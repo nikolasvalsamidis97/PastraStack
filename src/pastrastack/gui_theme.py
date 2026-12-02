@@ -176,15 +176,22 @@ class ObservationTheme:
                 change(artist, 'cmap', self.cmap)
             elif isinstance(artist, Line2D):
                 # Preserve the original color when repeatedly styling an existing plot.
-                original = self.artists.get(artist, {}).get('color', artist.get_color())
+                # Auto marker colors follow line color: capture them BEFORE
+                # changing the line, otherwise switching back leaves red markers.
+                originals = {prop: self.artists.get(artist, {}).get(prop, getattr(artist, 'get_'+prop)())
+                             for prop in ('color', 'markerfacecolor', 'markeredgecolor')}
+                original = originals['color']
                 change(artist, 'color', red(original)[0])
                 for prop in ('markerfacecolor', 'markeredgecolor'):
-                    original = self.artists.get(artist, {}).get(prop, getattr(artist, 'get_'+prop)())
+                    original = originals[prop]
                     if not isinstance(original, str) or original != 'auto':
                         colors = red(original)
                         if len(colors):
+                            self.artists.setdefault(artist, {}).setdefault(prop, original)
                             change(artist, prop, colors[0])
             elif isinstance(artist, (Patch, Collection)):
+                if isinstance(artist, Collection) and artist.get_array() is not None:
+                    change(artist, 'cmap', self.cmap)
                 for prop in ('facecolor', 'edgecolor'):
                     original = self.artists.get(artist, {}).get(prop, getattr(artist, 'get_'+prop)())
                     colors = red(original)

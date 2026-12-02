@@ -1,0 +1,99 @@
+"""Exercise the Tk PSF workflow, live 3D rendering, themes and two CSV exports."""
+from pathlib import Path
+import tempfile
+import tkinter as tk
+from tkinter import messagebox
+from types import SimpleNamespace
+from unittest.mock import patch
+import traceback
+
+import numpy as np
+from astropy.coordinates import SkyCoord
+from astropy import units as u
+from astropy.io import fits
+from astropy.table import Table
+
+from pastrastack.astrometry import _wcs
+from pastrastack.gui import PastraStackApp
+from pastrastack.gui_preferences import DialogHistory
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix='pastrastack_binary_') as folder:
+        folder = Path(folder)
+        yy, xx = np.indices((210, 230))
+        xy = np.array([[63.35, 72.62], [69.72, 76.14]])
+        ref = (156.23, 149.65)
+        image = np.full(xx.shape, 80.)
+        for (x, y), amp in zip([*xy, ref], [2400, 800, 4000]):
+            image += amp*np.exp(-((xx-x)**2/5+(yy-y)**2/8))
+        image += np.random.default_rng(42).normal(0, .1, image.shape)
+        w = _wcs(np.array([.03, .04, 0, 0]), np.array([100, 100]), -1,
+                 SkyCoord(20*u.deg, 30*u.deg))
+        header = w.to_header()
+        header['ASTSERR'] = .00001; header['ASTNERR'] = .005; header['ASTSCALE'] = .05
+        header['ASTCAT'] = 'Gaia DR3'
+        matches = Table(dict(image_index=[1], source_id=[6000000000000000001],
+                             x=[156.23], y=[149.65], sigma_px=[.05], gaia_ra=[20.],
+                             gaia_dec=[30.], residual_arcsec=[.03]))
+        source = folder/'stack.fits'
+        fits.HDUList([fits.PrimaryHDU(image, header), fits.BinTableHDU(matches, name='ASTROMETRY')]).writeto(source)
+        import pastrastack.gui as gui
+        gui.DialogHistory = lambda: DialogHistory(folder/'history.json')
+        root = tk.Tk(); app = PastraStackApp(root)
+        b = app.binary
+        errors, completed = [], []
+        def fail(exc_type, value, tb):
+            traceback.print_exception(exc_type, value, tb)
+            errors.append(str(value)); root.destroy()
+        root.report_callback_exception = fail
+        messagebox.showerror = lambda *args, **kw: errors.append(str(args))
+        b.add_result({'images': [{'path': str(source), 'title': '100%'}], 'jobs': {}})
+        app.workspaces.tab(app.binary_workspace, state='normal')
+        app.workspaces.select(app.binary_workspace)
+        b.radius.set('16')
+        for role, point in [('A', xy[0]+.3), ('B', xy[1]+.3), ('PSF reference', ref)]:
+            b.role.set(role)
+            b.select_star(SimpleNamespace(button=1, inaxes=b.psf_ax if role=='PSF reference' else b.target_ax,
+                                          xdata=point[0], ydata=point[1]))
+        b.fit()
+        assert b.busy and b.selector.instate(['disabled'])
+        def finish():
+            if b.busy:
+                root.after(100, finish); return
+            assert b.result is not None, errors
+            np.testing.assert_allclose(b.result.positions, xy, atol=.01)
+            assert len(b.measurements.get_children()) == 1
+            assert b.preview is not None and b.surface_ax.collections
+            app.theme_switch.invoke(); root.update()
+            app.theme_switch.invoke(); root.update()
+            assert b.residual_ax.images[0].get_cmap().name == 'RdBu_r'
+            assert b.surface_ax.collections[0].get_cmap().name == 'RdBu_r'
+            from matplotlib.colors import to_rgba
+            assert to_rgba(b.target_ax.lines[0].get_markeredgecolor()) == to_rgba('#00a6c8')
+            saved = folder/'measurements'
+            with patch('pastrastack.gui_binary.filedialog.asksaveasfilename', return_value=str(saved)):
+                b.export()
+            assert (saved/'binary_measurements.csv').is_file(), errors
+            refs = Table.read(saved/'reference_stars.csv', format='ascii.csv')
+            assert list(refs['role']) == ['astrometric_reference', 'empirical_psf']
+            assert '6000000000000000001' in (saved/'reference_stars.csv').read_text()
+            b.figure.savefig('/tmp/pastrastack-binary-workbench.png', dpi=140)
+            b.smoothing.set('0'); assert b.result is None
+            assert b.export_button.instate(['disabled'])
+            b.fit(); b.cancel()
+            root.after(150, cancelled)
+        def cancelled():
+            if b.busy:
+                root.after(100, cancelled); return
+            assert b.result is None and b.status.get() == 'Cancelled.'
+            assert not errors, errors
+            completed.append(True); root.destroy()
+        root.after(100, finish)
+        root.after(60000, lambda: fail(RuntimeError, RuntimeError('Timeout'), None))
+        root.mainloop()
+        assert completed and not errors, errors
+    print('GUI PSF selection, fit, live 3D residuals, themes, calibrated CSV export, invalidation and cancellation: passed')
+
+
+if __name__ == '__main__': main()

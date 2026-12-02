@@ -98,6 +98,8 @@ class PastraStackApp:
         self.workspaces.add(self.align_workspace, text='Align and stack')
         self.astrometry_workspace = ttk.Frame(self.workspaces)
         self.workspaces.add(self.astrometry_workspace, text='Astrometric calibration', state='disabled')
+        self.binary_workspace = ttk.Frame(self.workspaces)
+        self.workspaces.add(self.binary_workspace, text='PSF fitting', state='disabled')
         body = ttk.Panedwindow(self.align_workspace, orient='horizontal')
         body.grid(row=0, column=0, sticky='nsew')
         from .gui_browser import FileBrowser
@@ -113,6 +115,8 @@ class PastraStackApp:
         self._build_status(self.align_workspace)
         from .gui_astrometry import AstrometryWorkspace
         self.astrometry = AstrometryWorkspace(self.astrometry_workspace, self)
+        from .gui_binary import BinaryWorkspace
+        self.binary = BinaryWorkspace(self.binary_workspace, self)
         self.change_theme(save=False)
         root.after(200, lambda: (body.sashpos(0, 240), body.sashpos(1, 560)))
         root.after(100, self.poll)
@@ -137,6 +141,8 @@ class PastraStackApp:
             canvas.draw_idle()
         if hasattr(self, 'astrometry'):
             self.astrometry.apply_theme()
+        if hasattr(self, 'binary'):
+            self.binary.apply_theme()
 
     def _build_setup(self, parent):
         actions = ttk.Frame(parent)
@@ -1031,6 +1037,8 @@ class PastraStackApp:
         self.status.set('Ready')
         self.astrometry.add_result(result)
         self.workspaces.tab(self.astrometry_workspace, state='normal')
+        self.binary.add_result(result)
+        self.workspaces.tab(self.binary_workspace, state='normal')
 
     def render_diagnostics(self, result):
         from .diagnostics import draw_quality
@@ -1132,6 +1140,7 @@ class PastraStackApp:
         if self.watching:
             self.stop_watch()
         self.astrometry.cancel()
+        self.binary.cancel()
         self.root.destroy()
 
 

@@ -137,6 +137,20 @@ def main():
         assert calibrated.is_file() and fits.getheader(calibrated)['ASTNMAT']==5
         print('Bundled Gaia astrometric matching and calibrated FITS export: passed',flush=True)
 
+        yy, xx = np.indices((210, 230))
+        points = np.array([[63.35, 72.62], [69.72, 76.14]])
+        reference = [156.23, 149.65]
+        image = np.full(xx.shape, 80.)
+        for (x, y), amplitude in zip([*points, reference], [2400, 800, 4000]):
+            image += amplitude*np.exp(-((xx-x)**2/5+(yy-y)**2/8))
+        binary_path = folder/'binary.fits'; fits.writeto(binary_path, image)
+        binary = worker({'action': 'binary_psf', 'path': str(binary_path),
+                         'components': (points+.3).tolist(), 'psf_xy': reference,
+                         'options': {'radius': 16}})
+        np.testing.assert_allclose(binary['positions'], points, atol=.005)
+        assert abs(binary['amplitudes'][1]/binary['amplitudes'][0]-1/3) < .001
+        print('Bundled empirical binary PSF fitting: passed', flush=True)
+
 
 if __name__ == '__main__':
     main()

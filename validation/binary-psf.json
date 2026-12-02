@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-02",
+  "method": "Common empirical PSF; padded Fourier shifts; bounded joint least squares; matched high-pass FWHM 10 pixels",
+  "pytest": {
+    "passed": 312
+  },
+  "gui_checks": [
+    "component and reference selection",
+    "live 2D and 3D residual rendering",
+    "observation theme round trip",
+    "calibrated two-CSV export",
+    "setting invalidation",
+    "cancellation"
+  ],
+  "bundled_worker": "passed on local Apple Silicon macOS build",
+  "synthetic_tests": "Independent analytic elliptical Gaussian plus asymmetric wing, binary and triple, high-pass 0 and 10; position tolerance 0.008 px, ratio tolerance 0.002",
+  "additional_moffat_tests": {
+    "noise_sigma": 1.5,
+    "primary_amplitude": 2400,
+    "reference_amplitude": 4000,
+    "reference_has_same_psf": true,
+    "rows": [
+      {
+        "separation_pixel": 2.5,
+        "ratio": 0.05,
+        "max_position_error_pixel": 0.020857136045364943,
+        "ratio_error": 0.00011691996681704314,
+        "seconds": 0.022402458358556032
+      },
+      {
+        "separation_pixel": 2.5,
+        "ratio": 0.3,
+        "max_position_error_pixel": 0.00368058745188946,
+        "ratio_error": -0.0001146398428317208,
+        "seconds": 0.022864459082484245
+      },
+      {
+        "separation_pixel": 2.5,
+        "ratio": 0.9,
+        "max_position_error_pixel": 0.0019017783869608664,
+        "ratio_error": -0.001016502782754114,
+        "seconds": 0.018871666863560677
+      },
+      {
+        "separation_pixel": 5.0,
+        "ratio": 0.05,
+        "max_position_error_pixel": 0.029452556929185802,
+        "ratio_error": 0.00016645748672003413,
+        "seconds": 0.03259466681629419
+      },
+      {
+        "separation_pixel": 5.0,
+        "ratio": 0.3,
+        "max_position_error_pixel": 0.004901174659798256,
+        "ratio_error": 0.00015821529241460963,
+        "seconds": 0.02860433328896761
+      },
+      {
+        "separation_pixel": 5.0,
+        "ratio": 0.9,
+        "max_position_error_pixel": 0.0017163780438582904,
+        "ratio_error": 0.00021850079066043637,
+        "seconds": 0.029356416780501604
+      },
+      {
+        "separation_pixel": 10.0,
+        "ratio": 0.05,
+        "max_position_error_pixel": 0.020801255469581902,
+        "ratio_error": -7.397005960883829e-05,
+        "seconds": 0.03274016734212637
+      },
+      {
+        "separation_pixel": 10.0,
+        "ratio": 0.3,
+        "max_position_error_pixel": 0.003550083777343412,
+        "ratio_error": -0.0001032615648059454,
+        "seconds": 0.03243195824325085
+      },
+      {
+        "separation_pixel": 10.0,
+        "ratio": 0.9,
+        "max_position_error_pixel": 0.0019540540271897173,
+        "ratio_error": -0.00023615646643926347,
+        "seconds": 0.029972207732498646
+      }
+    ]
+  },
+  "limitations": [
+    "No independent real-binary astrometry or photometry validation",
+    "Formal covariance excludes template uncertainty and correlated noise",
+    "No false-triple correction or contrast curves",
+    "Supervisor email screenshot was not available during this implementation"
+  ]
+}

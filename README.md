@@ -49,8 +49,8 @@ To calibrate a stack:
 6. **Save calibrated FITS** writes a new image with celestial WCS, pixel scale,
    north angle, formal 1-sigma uncertainties, an `ASTROMETRY` match table and
    `ASTROCOV` fit covariance. Original pixels and other HDUs are preserved;
-   existing files are never overwritten. Binary-star PSF fitting/CSV export is
-   a separate future feature.
+   existing files are never overwritten. **Export reference CSV** also exports
+   the selected reference-star positions and available Gaia matches.
 
 The catalogue is explicitly Gaia DR3, queried via ESA TAP with AIP as a fallback.
 Queries are cached under the user's cache directory. Quality filtering requires
@@ -74,6 +74,72 @@ At least six matched stars are recommended. Rejected candidates remain visible.
 [Astrometry validation](validation/astrometry-gaia.json) records synthetic checks
 and the real M51 catalogue fit. Existing public desktop downloads precede this
 feature; use the updated source/local development app until the next release.
+
+### Binary and triple PSF fitting
+
+The **PSF fitting** tab becomes available after opening/producing a stack.
+
+1. Select the same saved stack/group calibrated in the astrometry tab, or use
+   **Open stacked FITS** to reopen a previously calibrated image. Calibration
+   is tied to that exact output grid; it is not borrowed from another stack.
+2. Click component **A**, then **B**, in the target panel. Select **C** for a
+   triple. Approximate clicks are sufficient; the search radius bounds each
+   component's movement in x and y. Labels retain click order, not brightness.
+3. Select an isolated **PSF reference** in the lower-left image. Alternatively,
+   **Load PSF FITS** opens a separate stacked reference-star image. Use the same
+   output pixel scale, filter and similar observing conditions. Known mismatched
+   scales/filters are rejected; missing metadata must be checked by the user.
+   Include wings in the PSF radius and exclude neighbours, saturation and edges.
+4. Click **Fit PSFs**. The app fits two/three shifted copies of that empirical
+   PSF with positive amplitudes. Data, model, 2D residual and a rotatable 3D
+   residual surface update on improving model evaluations. Fast fits may finish
+   before intermediate views can be drawn. Smoothing FWHM **10 px** follows the
+   supplied method; **0** disables high-pass filtering and fits a constant
+   background. The residual panels show the actual fitting domain (filtered
+   data when smoothing is enabled), not the raw stack. Changing display panels
+   does not change the stored stack.
+5. Inspect the residuals and the measurement table. **Export two CSVs** asks for
+   a new measurement-folder name and writes exactly:
+   - `reference_stars.csv`: selected astrometric references, matched/unmatched
+     flags, Gaia IDs and residuals where available, plus the empirical PSF
+     reference. Includes source paths and **zero-based output x/y pixels**.
+   - `binary_measurements.csv`: one row per pair (A–B, or A–B/A–C/B–C), fitted
+     component coordinates, separation in pixels and arcseconds, position angle
+     **east of north, 0–360 degrees**, brightness ratio **second / first**,
+     magnitude difference, formal uncertainties, residual RMS and fit settings.
+
+Pixel fitting works without WCS, but exporting sky measurements requires Gaia
+calibration or an existing celestial FITS WCS. Keep a live Gaia solution on the
+same selected image, or save/reopen its calibrated FITS for later sessions.
+Existing output folders are never overwritten. The two CSVs describe the
+current binary/triple fit; they do not automatically append unrelated targets.
+
+The implementation follows the empirical common-PSF, Fourier shifting and
+optional high-pass strategy supplied in `iterative_psf_fitting.zip`. The original
+scripts are not vendored: their optimizer had missing loop variables, axis
+ambiguities, inconsistent return values and an undefined residual. PastraStack
+uses bounded **joint nonlinear least squares**, zero-padded shifts to avoid
+wraparound, background-subtracted PSF stamps, explicit (x,y) conventions and
+checks for bounds, nonconvergence and degenerate fits. It does not silently apply
+the supplied special false-triple corrections, aperture-photometry branches or
+contrast-curve routines; C means three physical PSF components.
+
+Fit covariance includes correlations between component parameters. Available
+Gaia scale/north standard deviations are added in quadrature to separation/angle
+errors; other WCS files may lack calibration errors. All errors are **formal**:
+template noise, PSF mismatch, correlated drizzle/high-pass noise and astrometric
+systematics are not included. Different PSFs across the field, saturated cores,
+undersampling and unresolved blends can bias results even with small errors.
+Use the residuals and repeat with suitable independent PSF references.
+
+Python access: `from pastrastack import fit_binary`; the returned `BinaryFit`
+contains positions, amplitudes, covariance, fitted data/model and residual.
+`pastrastack.binary_psf.pair_measurements` and `export_measurements` convert via
+a celestial WCS and write the two tables. See `tests/test_binary_psf.py` and
+`packaging/smoke_binary.py` for deterministic examples. Algorithm references:
+[SciPy Fourier shifts](https://docs.scipy.org/doc/scipy/reference/generated/scipy.ndimage.fourier_shift.html),
+[bounded least squares](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.least_squares.html),
+and [Astropy sky position angles](https://docs.astropy.org/en/stable/api/astropy.coordinates.position_angle.html).
 
 Version 0.1.3 includes the embedded browser, diagnostics, folder watching,
 experimental filtering and the reversible red observation theme described below.

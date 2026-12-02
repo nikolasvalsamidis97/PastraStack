@@ -39,7 +39,7 @@ def test_calibration_recovers_known_science_before_ranking_and_resampling(tmp_pa
     with pytest.warns(UserWarning, match='not Strehl'):
         expected = stack(truth, method=method, output_dir=tmp_path/'expected', verbose=False)
     with pytest.warns(UserWarning, match='not Strehl'):
-        actual = stack(source, method=method, calibration=options,
+        actual = stack(source, method=method, calibration=options, storage='cached',
                        output_dir=tmp_path/'actual', batch_size=2, verbose=False)
     assert actual.reference_index == expected.reference_index
     np.testing.assert_array_equal(actual.ranked_indices, expected.ranked_indices)

@@ -43,7 +43,7 @@ def test_automatic_dark_build_snapshot_and_reopen(tmp_path):
     dark=write(tmp_path/'Dark.fits',np.full((5,64,64),130.),IMAGETYP='DARK',EXPTIME=10.)
     source=write(tmp_path/'target.fits',np.stack([star(),star(33,32)])+130,EXPTIME=10.)
     with pytest.warns(UserWarning):
-        r=stack(source,calibration=tmp_path,output_dir=tmp_path/'out',verbose=False)
+        r=stack(source,calibration=tmp_path,output_dir=tmp_path/'out',verbose=False,storage='cached')
     with fits.open(r.output_dir/'data/calibration.fits') as hdus:
         np.testing.assert_array_equal(hdus['DARK'].data,30.)
     assert fits.getheader(r.all_image.path)['DARKCOR']

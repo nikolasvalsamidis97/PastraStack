@@ -234,6 +234,7 @@ def run_job(job, progress=None):
             'reference_xy': reference_xy, 'anchors': anchors, 'reference_index': result.reference_index,
             'accepted': len(result.ranked_indices), 'total': len(result.diagnostics),
             'quality': result.quality_method, 'method': result.method,
+            'storage': result.storage,
             'bad_pixels': result.processing.get('masked_pixels', 0),
             'diagnostics': quality, 'comparison': comparison}
     result.close()

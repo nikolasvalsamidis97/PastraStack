@@ -46,7 +46,7 @@ def main():
         for method in ('mean', ['drizzle',.8,.5]):
             name = method if isinstance(method,str) else method[0]
             result = worker({'action':'stack', 'source':str(source), 'groups':'5,30,100',
-                             'options':{'output_dir':str(folder/name), 'method':method,
+                             'options':{'output_dir':str(folder/name), 'method':method, 'storage':'cached',
                                         'calibration':str(empty_calibration),
                                         'alignment':'core', 'core':{}, 'reference_index':0,
                                         'processing':{'bad_pixels':False}}})
@@ -78,7 +78,20 @@ def main():
         assert filtered['quality'] == 'filtered_peak_ratio'
         assert filtered['accepted'] == 10
         print('Bundled experimental PSF Fourier measurements: passed', flush=True)
+        compact = worker({'action':'stack', 'source':str(source), 'groups':'5,100',
+                          'options':{'output_dir':str(folder/'compact'), 'method':['drizzle',.8,.5],
+                                     'alignment':'core', 'core':{}, 'reference_index':0,
+                                     'processing':{'bad_pixels':False}}})
+        assert compact['storage'] == 'compact'
+        assert not list((folder/'compact/data').glob('*.npy'))
+        compact = worker({'action':'open', 'path':str(folder/'compact'), 'groups':'43'})
+        cached = worker({'action':'open', 'path':str(folder/'drizzle'), 'groups':'43'})
+        with fits.open(compact['images'][0]['path']) as a, fits.open(cached['images'][0]['path']) as b:
+            for ext in (0, 'WEIGHT', 'COVERAGE', 'REJECTED'):
+                np.testing.assert_array_equal(a[ext].data, b[ext].data)
         source.unlink()
+        worker({'action':'open', 'path':str(folder/'compact'), 'groups':'lucky,43,100'})
+        print('Compact bundled resampling matches cached pixels; saved groups open without source: passed', flush=True)
         result = worker({'action':'open', 'path':str(folder/'drizzle'), 'groups':'lucky,43,100'})
         assert [image['frames'] for image in result['images']] == [1,5,10]
         print('Reopening and new percentile selection without source FITS: passed', flush=True)

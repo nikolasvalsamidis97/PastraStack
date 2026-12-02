@@ -1,0 +1,179 @@
+"""Reproducible, source-backed resampling without persistent aligned cubes."""
+from contextlib import contextmanager
+from dataclasses import fields
+import hashlib
+import os
+from pathlib import Path
+
+import numpy as np
+from astropy.io import fits
+
+from .calibration import _Calibration
+from .inputs import exposure_source
+from .processing import ProcessingConfig, prepare, clipped_combine
+from .resampling import resample_frame
+from .drizzling import drizzle_frame
+
+
+def digest(path):
+    value = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for block in iter(lambda: stream.read(8*1024**2), b''): value.update(block)
+    return value.hexdigest()
+
+
+def snapshot_source(source, output):
+    """File inputs stay external; array inputs get one lossless native copy."""
+    output = Path(output)
+    if isinstance(source, (str, Path)):
+        kind, paths = 'fits', [source]
+    elif isinstance(source, (list, tuple)) and source and isinstance(source[0], (str, Path)):
+        kind, paths = 'files', source
+    else:
+        path = output/'data/source.npy'
+        np.save(path, np.asarray(source), allow_pickle=False)
+        kind, paths = 'array', [path]
+    files = []
+    for path in paths:
+        path = Path(path).expanduser().resolve()
+        before = path.stat()
+        sha = digest(path)
+        after = path.stat()
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            raise OSError('Source changed while recording compact storage: '+str(path))
+        try: relative = os.path.relpath(path, output)
+        except ValueError: relative = None  # Different Windows drive.
+        files.append(dict(path=str(path), relative=relative, size=after.st_size, sha256=sha))
+    return dict(kind=kind, files=files)
+
+
+def resolve_source(result):
+    """Verify content before new calculations, also accepting relocated inputs."""
+    spec = result._metadata['source_manifest']
+    override = result._source_override
+    if override is not None:
+        supplied = list(override) if isinstance(override, (list, tuple)) else [override]
+        if len(supplied) != len(spec['files']):
+            raise ValueError('Replacement source must have the same number and order of exposure files.')
+    else: supplied = None
+    resolved = []
+    for index, info in enumerate(spec['files']):
+        candidates = ([Path(supplied[index]).expanduser().resolve()] if supplied is not None else
+                      ([result.output_dir/info['relative']] if info.get('relative') else []) + [Path(info['path'])])
+        selected = None
+        for path in candidates:
+            path = path.resolve()
+            if not path.is_file(): continue
+            stat = path.stat()
+            stamp = (str(path), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+            if stat.st_size != info['size']: continue
+            if result._verified_sources.get(stamp) != info['sha256']:
+                if digest(path) != info['sha256']: continue
+                result._verified_sources[stamp] = info['sha256']
+            selected = path
+            break
+        if selected is None:
+            raise FileNotFoundError('Compact result needs the unchanged original data to create a new percentage: '
+                +info['path']+'. Restore it or use StackResult.open(folder, source=original_path). Saved stacks still open without it.')
+        resolved.append(selected)
+    if spec['kind'] == 'array': return np.load(resolved[0], mmap_mode='r', allow_pickle=False)
+    return resolved if spec['kind'] == 'files' else resolved[0]
+
+
+@contextmanager
+def prepared_source(result):
+    """Replay the saved calibration, saturation, Bayer, crop and defect mask."""
+    folder = result.output_dir/'data'
+    source = resolve_source(result)
+    metadata = result._metadata
+    header = fits.Header.fromtextfile(folder/'observation_header.txt')
+    options = {f.name: result.processing[f.name] for f in fields(ProcessingConfig) if f.name in result.processing}
+    config = ProcessingConfig(**options)
+    bad = fits.getdata(folder/'bad_pixels.fits').astype(bool)
+    masters = None
+    if result.calibration:
+        with fits.open(folder/'calibration.fits', memmap=False) as hdus:
+            get = lambda key: hdus[key].data.copy() if key in hdus else None
+            masters = _Calibration(get('BIAS'), get('FLAT'), get('BADPIX').astype(bool),
+                                   result.calibration, {}, get('DARK'))
+    saturation = metadata.get('raw_saturation')
+    with exposure_source(source, 0 if metadata['source_manifest']['kind'] == 'array' else metadata['hdu']) as (shape, read, _):
+        if tuple(shape) != tuple(metadata['source_shape']):
+            raise ValueError('Original source dimensions differ from the compact result.')
+        def prepared(index):
+            raw = read([int(index)])
+            if masters is not None: data = masters.apply(raw, saturation=saturation)
+            else:
+                data = raw.copy()
+                if saturation is not None: data[raw >= saturation] = np.nan
+            data = prepare(data, header, config)[0]
+            if data.shape != bad.shape: raise ValueError('Saved preparation/mask dimensions are inconsistent.')
+            data[bad] = np.nan
+            return data
+        yield prepared
+
+
+def resampled(result, read, position):
+    index = int(result.ranked_indices[position])
+    frame = read(index)
+    matrix = result._matrices[index]
+    shape, origin = tuple(result._metadata['output_shape']), tuple(result._metadata['origin_xy'])
+    if result.method == 'drizzle':
+        values, weights = drizzle_frame(frame, matrix, shape, origin, result.output_scale, result.pixfrac)
+    else: values, weights = resample_frame(frame, matrix, shape, origin)
+    # Match the existing cache's precision exactly before float64 accumulation.
+    return np.asarray(values, np.float32), np.asarray(weights, np.float32)
+
+
+class _Tiles:
+    """Pair of virtual cache arrays for the unchanged median/MAD clipper.
+
+    Exact clipping uses bounded row tiles across all exposures. Compact mode
+    recomputes resampling per tile; cached mode is preferable for large clipped
+    jobs. No approximate/replacement rejection algorithm is introduced.
+    """
+    def __init__(self, result, read):
+        self.result, self.read = result, read
+        self.shape = (len(result.ranked_indices), *result._metadata['output_shape'])
+        self.key = self.pair = None
+
+    def get(self, frames, rows):
+        key = (frames.start, frames.stop, frames.step, rows.start, rows.stop, rows.step)
+        if key != self.key:
+            self.pair = None
+            indices = range(*frames.indices(self.shape[0]))
+            height = len(range(*rows.indices(self.shape[1])))
+            a = np.empty((len(indices), height, self.shape[2]), np.float32)
+            b = np.empty_like(a)
+            for i, position in enumerate(indices):
+                values, weights = resampled(self.result, self.read, position)
+                a[i], b[i] = values[rows], weights[rows]
+            self.key, self.pair = key, (a, b)
+        return self.pair
+
+
+class _TileArray:
+    def __init__(self, tiles, which): self.tiles, self.which, self.shape = tiles, which, tiles.shape
+    def __getitem__(self, key): return self.tiles.get(*key)[self.which]
+
+
+def combine(result, start, stop):
+    shape = tuple(result._metadata['output_shape'])
+    with prepared_source(result) as read:
+        sigma, minimum = result.processing.get('clip_sigma'), result.processing.get('clip_min_frames', 8)
+        if sigma is not None and stop-start >= minimum:
+            tiles = _Tiles(result, read)
+            return clipped_combine(_TileArray(tiles, 0), _TileArray(tiles, 1), start, stop,
+                                   sigma, minimum, result._report)
+        total, weight = np.zeros(shape), np.zeros(shape)
+        coverage = np.zeros(shape, np.int32)
+        # Preserve the cached combiner's grouping and float64 summation order.
+        for offset in range(start, stop, 32):
+            subtotal, subweight = np.zeros(shape), np.zeros(shape)
+            for position in range(offset, min(offset+32, stop)):
+                values, weights = resampled(result, read, position)
+                subtotal += values; subweight += weights
+                coverage += weights > 1e-8
+                result._report('Resampling selected exposures', position-start+1, stop-start)
+            total += subtotal; weight += subweight
+    return total, weight, coverage, np.zeros(shape, np.int32)

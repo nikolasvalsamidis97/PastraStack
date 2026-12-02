@@ -76,7 +76,7 @@ def test_generated_strehl_pipeline_and_reopen_without_inputs(tmp_path):
     fits.writeto(source, cube)
     profile_path = tmp_path/'instrument.json'
     profile_path.write_text(json.dumps(PROFILE))
-    result = stack(source, output_dir=tmp_path/'run', verbose=False, reference_index=0)
+    result = stack(source, output_dir=tmp_path/'run', verbose=False, reference_index=0, storage='cached')
     assert result.quality_method == 'strehl_estimate'
     assert result.diagnostics['quality'][0] == pytest.approx(1., abs=.003)
     assert result.diagnostics['quality'][1] < .6

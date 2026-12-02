@@ -355,7 +355,9 @@ time estimate and reaches 100% only after the requested groups are ready.
 
 Use **Open saved result** to reopen a result or batch folder. Enter groups such
 as `5, 30, 100` or `lucky, 10-20, 43`, then click **Show**. New selections use the
-saved aligned cache. Pan, zoom, scaling, brightness and contrast affect only the
+saved alignment and ranking. Compact storage resamples original exposures for new
+groups; Cached storage reads saved aligned pixels. Choose Storage in the stacking
+settings (Compact is the default). Pan, zoom, scaling, brightness and contrast affect only the
 display. Labelled **Pan** and **Zoom** buttons highlight the active mode; enabling
 anchor selection turns navigation off. Black and white percentile sliders update
 the display and remain synchronized with the numeric entries. **Save figure** exports the displayed figure; stack FITS files
@@ -423,7 +425,7 @@ through reused matching calculations and background statistics. Automatic calibr
 PSF estimation and the desktop interface remain available. Upgrade with
 `python -m pip install --upgrade "pastrastack[plot,drizzle]"`.
 
-To reopen an existing run without repeating alignment or Drizzle:
+To reopen an existing run without repeating alignment or ranking:
 
 ```python
 from pastrastack import StackResult, pastraPlot
@@ -432,9 +434,10 @@ result = StackResult.open("test_stack")
 pastraPlot(result.group["10"])
 ```
 
-The original output-folder format is restored: keep the whole folder to request
-new percentage groups. Each group is saved as FITS; aligned pixel contributions,
-weights, ranking and settings remain in the run's `data/` directory.
+Keep the whole output folder and the original science files to request new
+percentage groups. Each group is saved as FITS; ranking, transformations, settings
+and calibration snapshots remain in the run's `data/` directory. Already saved
+stacks open without the original science files.
 
 ## Stack, plot, and access FITS files
 
@@ -443,7 +446,7 @@ from pastrastack import stack, pastraPlot, StackResult
 
 result = stack("observation.fits")
 pastraPlot(result.lucky_image)      # Best 5% of accepted exposures
-pastraPlot(result.group["43"])      # Best 43%, using the existing aligned cache
+pastraPlot(result.group["43"])      # Best 43%, reusing alignment and ranking
 pastraPlot(result.group["10-20"])   # Only ranks between 10% and 20%
 pastraPlot(result.all_image)        # All accepted exposures
 
@@ -455,7 +458,7 @@ fits_path = result.lucky_image.path
 print(result.output_dir)
 print(result.diagnostics)          # Includes rejected frames and reasons
 
-# In a later session; the original cube is no longer needed:
+# In a later session; keep originals for percentages not yet saved:
 result = StackResult.open("path/to/saved_output_folder")
 pastraPlot(result.group["43"])
 ```
@@ -501,7 +504,7 @@ to apply the check to old results.
 4. Reject low signal, ambiguous competing cores, isolated spikes, incomplete
    photometry apertures, and weak coarse correlations. Keep rejection reasons.
 5. Rank accepted frames by background-subtracted peak divided by aperture flux.
-6. Interpolate each accepted original exposure once, then average selected
+6. Resample accepted original exposures onto the output grid, then average selected
    exposures with equal input exposure weights. Pixel validity weights exclude
    missing data. The optional Drizzle method replaces bilinear interpolation with
    direct pixel-drop overlap weighting. All selections share the full union canvas; there is no trimming.
@@ -583,13 +586,15 @@ Both interfaces use the same resampler. FITS products record `COMBINE`, `OUTSCAL
 cover the same physical field when comparing native and oversampled grids.
 These are relative pixel coordinates, not an angular/WCS calibration.
 
-Each run fixes its method, output scale, and pixfrac. New percentage groups use
-the cached Drizzle contributions without rereading the cube or rerunning Drizzle;
-completed caches can even be reopened without the optional dependency installed.
-Changing method/scale/pixfrac requires a new run from the original pixels.
-Earlier mean-stack caches remain readable. At half-size pixels, the two caches
-use approximately **four times** the native-grid disk space; the pipeline checks
-available space before allocating them.
+Each run fixes its method, output scale, and pixfrac. Compact mode resamples the
+original pixels using saved transforms for new percentage groups, without repeating
+alignment or ranking. Cached mode stores Drizzle contributions, allowing new groups
+without the source cube or optional Drizzle dependency. Changing method/scale/pixfrac
+requires a new run from original pixels. Earlier caches remain readable.
+
+In Cached mode, half-size output pixels use approximately **four times** the
+native-grid cache space; the pipeline checks available space before allocation.
+Compact mode avoids these expanded per-exposure cubes entirely.
 
 ### Automatic calibration from an observing folder
 
@@ -706,13 +711,14 @@ the explicit-master mode does not select these automatically. Neither mode crops
 or flips masters or converts amplifier gains. Dark exposure times must agree,
 and available temperatures must agree within two degrees.
 
-The run stores the bias and normalized flat actually used, their original headers,
+The run stores the bias, dark and normalized flat actually used, their original headers,
 and a combined bad-pixel mask in one `data/calibration.fits`. Input paths and SHA-256
 hashes are recorded in `processing.json`; each stacked FITS records `BIASCOR`,
 `DARKCOR`, `FLATCOR`, master hashes and the flat normalization. Reopening a run or requesting
-new percentile groups uses the calibrated cache and needs neither the raw science
-cube nor the original master files. Existing uncalibrated runs remain readable.
-New runs use cache format 4 and require this processing-aware version of
+new percentile groups needs no original master files. Compact runs replay the saved
+calibration on the unchanged science source; Cached runs use calibrated aligned
+pixels without the source. Existing uncalibrated runs remain readable.
+New runs use format 5 and require this storage-aware version of
 PastraStack; older releases reject them instead of dropping the provenance.
 
 
@@ -760,8 +766,7 @@ silently reuse an existing batch output folder.
   compares normalized aligned samples against the pixelwise median with MAD
   scatter, using one rejection pass and a float32 roundoff floor. It needs at
   least `clip_min_frames=8` valid samples per pixel and retains at least three.
-  Surviving numerator and overlap weights are summed without changing the input
-  cache. This can reject real variable sources or changing PSF cores; inspect the
+  Surviving numerator and overlap weights are summed without changing the inputs. This can reject real variable sources or changing PSF cores; inspect the
   result before quantitative photometry. Clipped groups are not additive.
 - `bayer="auto"`: if a supported `BAYERPAT` exists, average the two green samples
   in each 2x2 block, after calibration in raw detector coordinates. BGGR, RGGB,
@@ -938,16 +943,43 @@ The `data/` subfolder contains:
   scores, confidence measurements and forward transformation matrices.
 - `ranking.fits`: diagnostics for every processed exposure, including rejections.
 - `processing.json` and `source_header.txt`: settings and original metadata.
-- `observation_header.txt`, only when companions were read: supplemented metadata.
+- `observation_header.txt`: supplemented metadata (always saved in Compact mode).
 - `ideal_psf.fits`, only when generated or supplied: PSF used for Strehl normalization.
 - `calibration.fits`, only when requested: applied master images and bad-pixel mask.
-- `aligned_values.npy` and `aligned_weights.npy`: reusable, memory-mapped caches
-  in ranked order. Keep these to create additional groups after reopening a run.
+- `bad_pixels.fits`: the persistent defect mask used during processing.
+- `unaligned.fits`: the native-grid comparison image and coverage.
+- `source.npy`, only for Compact runs with NumPy input: a lossless copy in the
+  original shape and dtype. FITS inputs are referenced, not duplicated.
+- `aligned_values.npy` and `aligned_weights.npy`, **Cached mode only**: reusable,
+  memory-mapped contributions in ranked order.
 
-These caches use about `8 * N * height * width` bytes, where height/width describe
-the expanded canvas and N is the accepted count. Inputs are read in bounded
-batches; cached samples are float32 and sums are accumulated in float64. Creating
-a new range sums cached exposures; it never repeats alignment or interpolation.
+Compact mode saves final requested stacks and the information needed to reproduce
+them. Its disk use does not grow with the number of exposures, apart from the small
+ranking/transform tables (and a native copy for NumPy inputs). Keep the original
+FITS files unchanged to generate new percentages. Source size and SHA-256 are
+verified before new calculations, and relative paths support moving a complete
+observation folder. To relink a moved source:
+
+```python
+result = StackResult.open('saved_run', source='/new/location/observation.fits')
+pastraPlot(result.group['12'])
+# For a file sequence, supply the replacement paths in the original order.
+```
+
+For faster repeated selections, or independence from the science source, opt in:
+
+```python
+result = stack('observation.fits', method=('drizzle', .8, .5), storage='cached')
+```
+
+Cached mode uses about `8 * N * height * width` bytes, where height/width describe
+the expanded canvas and N is the accepted count. Existing runs retain their cached
+behavior. Both modes use the same float32 resampled samples and float64 sums;
+Compact mode does not lower precision or change alignment, ranking, or the grid.
+Ordinary groups stream one exposure at a time. Exact median/MAD sigma clipping
+uses bounded row tiles in both modes; Compact mode may repeat resampling for
+each tile, making Cached preferable for large clipped jobs. Saved group FITS
+images open immediately in either mode, even when original files are unavailable.
 New group FITS files are written through unique temporary files and atomically
 replaced, so failed or concurrent group writes do not expose a partial product.
 Sky-background subtraction is only used for alignment and quality measurement.

@@ -63,27 +63,29 @@ class PercentileGroups:
 
 
 class StackResult:
-    """Persistent aligned cache. Reopen with StackResult.open(output_dir).
+    """Persistent compact or cached result. Reopen with StackResult.open(output_dir).
 
     Percentages refer to the accepted, quality-ranked exposures. Adjacent groups
     use shared ceil(N * percentage / 100) boundaries, so never overlap. A group
-    containing no exposures raises ValueError. Later groups sum cached pixels;
-    they do not rerun detection, alignment, ranking, or interpolation.
+    containing no exposures raises ValueError. Alignment and ranking are reused.
+    Compact groups resample originals; cached groups sum saved aligned pixels.
     """
 
     @classmethod
-    def open(cls, output_dir, *, verbose=True):
-        """Reopen a complete saved run without realigning or rerunning Drizzle.
+    def open(cls, output_dir, *, verbose=True, source=None):
+        """Reopen without realigning; compact mode resamples for new groups.
 
         output_dir is the run folder containing data/, not an individual FITS
         file. Keep the whole folder to compute new percentile groups. Existing
-        images load immediately; new groups report progress unless verbose=False.
+        images load immediately even without originals. In compact mode, new
+        groups need unchanged source data. source optionally relinks the original
+        cube/file list; its content is verified before use.
         """
         result = cls()
         result.output_dir = Path(output_dir).expanduser().resolve()
         data_dir = result.output_dir / 'data'
         result._metadata = json.loads((data_dir / 'processing.json').read_text())
-        if result._metadata.get('format_version') not in (1, 2, 3, 4):
+        if result._metadata.get('format_version') not in (1, 2, 3, 4, 5):
             raise ValueError('Unsupported PastraStack cache format')
         result.diagnostics = Table.read(data_dir / 'ranking.fits')
         result.ranked_indices = np.asarray(result._metadata['ranked_indices'], dtype=int)
@@ -98,11 +100,20 @@ class StackResult:
         result.processing = result._metadata.get('processing') or {}
         result.header_info = result._metadata.get('header_info') or {'files': [], 'issues': []}
         result._report = _progress_reporter(verbose, method=result.method)
-        result._values = np.load(data_dir / 'aligned_values.npy', mmap_mode='r')
-        result._weights = np.load(data_dir / 'aligned_weights.npy', mmap_mode='r')
-        expected = (len(result.ranked_indices), *result._metadata['output_shape'])
-        if result._values.shape != expected or result._weights.shape != expected:
-            raise ValueError('Incomplete or inconsistent aligned cache')
+        result.storage = result._metadata.get('storage', 'cached')
+        result._closed = False
+        result._source_override = source
+        result._verified_sources = {}
+        result._matrices = {int(row['frame_index']): np.array(row['matrix']) for row in result.diagnostics}
+        result._values = result._weights = None
+        if result.storage == 'cached':
+            result._values = np.load(data_dir / 'aligned_values.npy', mmap_mode='r')
+            result._weights = np.load(data_dir / 'aligned_weights.npy', mmap_mode='r')
+            expected = (len(result.ranked_indices), *result._metadata['output_shape'])
+            if result._values.shape != expected or result._weights.shape != expected:
+                raise ValueError('Incomplete or inconsistent aligned cache')
+        elif result.storage != 'compact':
+            raise ValueError('Unsupported result storage mode')
         result.group = PercentileGroups(result)
         return result
 
@@ -114,9 +125,10 @@ class StackResult:
         """
         self._values = None
         self._weights = None
+        self._closed = True
 
     def __enter__(self):
-        if self._values is None:
+        if self._closed:
             raise ValueError('StackResult is closed; reopen the saved run')
         return self
 
@@ -133,7 +145,7 @@ class StackResult:
         return self.group['100']
 
     def _group(self, low, high):
-        if self._values is None:
+        if self._closed:
             raise ValueError('StackResult is closed; reopen the saved run')
         n = len(self.ranked_indices)
         start, stop = int(np.ceil(n*low/100)), int(np.ceil(n*high/100))
@@ -144,12 +156,15 @@ class StackResult:
         if not path.exists():
             stage = f'Stacking {low:g}–{high:g}%'
             self._report(stage, 0, stop-start)
-            shape = self._values.shape[1:]
+            shape = tuple(self._metadata['output_shape'])
             total, weight = np.zeros(shape), np.zeros(shape)
             coverage = np.zeros(shape, dtype=np.int32)
             clipping = self.processing.get('clip_sigma')
             rejected = np.zeros(shape, dtype=np.int32)
-            if clipping is not None and stop-start >= self.processing.get('clip_min_frames', 8):
+            if self.storage == 'compact':
+                from .compact import combine
+                total, weight, coverage, rejected = combine(self, start, stop)
+            elif clipping is not None and stop-start >= self.processing.get('clip_min_frames', 8):
                 total, weight, coverage, rejected = clipped_combine(
                     self._values, self._weights, start, stop, clipping,
                     self.processing.get('clip_min_frames', 8), self._report)
@@ -316,9 +331,9 @@ def _diagnostic_table(diagnostics, scores):
 
 
 def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = 'mean',
-          verbose=True, calibration=None, config=None, ideal_psf=None, instrument=None, frame_indices=None,
+          verbose=True, storage='compact', calibration=None, config=None, ideal_psf=None, instrument=None, frame_indices=None,
           reference_index=None, hdu=0, batch_size=32, processing=None):
-    """Align a cube, rank it, cache aligned pixels, save best 5% and all-frame means.
+    """Align and rank a cube, saving best 5% and all-frame means.
 
     Default local-core alignment assumes translation only. Pass an explicit
     AlignmentConfig(model='rigid') for fields with distinct reference stars.
@@ -334,11 +349,11 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
     are scaled by output_scale**2 to account for the output pixel area.
     Small pixfrac or insufficient subpixel coverage can leave NaN holes.
 
-    Every accepted original exposure is resampled once onto the same full
-    union canvas. On-disk float32 numerator/validity caches allow later groups
-    without rereading the original cube or repeating registration/interpolation.
-    Means are accumulated in float64. Cache size is approximately
-    8 * accepted_frames * canvas_height * canvas_width bytes.
+    Compact storage retains source references, transformations and calibration,
+    and resamples requested groups on demand without aligned-cube files. Array
+    inputs get a lossless native copy. Cached storage instead saves float32
+    numerator/validity cubes (~8 * accepted_frames * canvas_height * canvas_width
+    bytes). Both use the same float32 resampled values and float64 accumulation.
     Parameters
     ----------
     source : path, sequence of paths, or ndarray
@@ -359,6 +374,11 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
     verbose : bool, default True
         Print stage progress and the saved output location. False silences these
         messages, including later group creation. Scientific warnings remain.
+    storage : {'compact', 'cached'}, default 'compact'
+        Compact needs original files only when creating new groups; existing
+        saved stacks open independently. Cached uses more disk but avoids later
+        resampling and works without originals. Exact sigma clipping in compact
+        mode can require many resampling passes; cached is faster for large clipped jobs.
     calibration : mapping or folder path, optional
         Master FITS paths with optional bias, dark, flat and bad_pixels keys.
         Masters must be 2-D primary-HDU images matching
@@ -421,8 +441,11 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
     >>> result = stack('observation.fits', method=('drizzle', 0.8, 0.5))
     >>> pastraPlot(result.group['10'])
     """
+    if storage not in ('compact', 'cached'):
+        raise ValueError("storage must be 'compact' or 'cached'")
     if isinstance(source, (str, Path)) and Path(source).expanduser().is_dir():
         return stack_folder(source, dict(output_dir=output_dir, method=method, verbose=verbose,
+            storage=storage,
             calibration=calibration, config=config, ideal_psf=ideal_psf, instrument=instrument,
             frame_indices=frame_indices, reference_index=reference_index, hdu=hdu,
             batch_size=batch_size, processing=processing))
@@ -447,6 +470,7 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
     report = _progress_reporter(verbose, method=method)
     report('preparation', 0, 1)
     with _source(source, hdu) as (shape, read, source_header):
+        source_shape = shape
         observation_header, header_info = _observation_header(source_anchor, source_header)
         if ideal_psf is None and processing.bayer != 'none' and observation_header.get('BAYERPAT'):
             psf_info = {'status':'fallback', 'reason':'Bayer superpixels need a supplied PSF matched to the green response and sampling.'}
@@ -591,12 +615,23 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
             raise ValueError('Expanded canvas exceeds the internal pixel limit; inspect alignment shifts or output scale')
         output = _output_folder(source, output_dir)
         data_dir = output / 'data'
-        required_bytes = len(accepted)*math.prod(output_shape)*8
+        required_bytes = len(accepted)*math.prod(output_shape)*8 if storage == 'cached' else 0
+        # Two final images, each with float64 science/weight + int32 maps.
+        required_bytes += 2*math.prod(output_shape)*24
+        if storage == 'compact' and not isinstance(source, (str, Path)) and not (
+                isinstance(source, (list, tuple)) and source and isinstance(source[0], (str, Path))):
+            required_bytes += np.asarray(source).nbytes
         required_bytes += math.prod(shape[1:])*8  # Native comparison + coverage.
         if masters is not None:
             required_bytes += sum(a.nbytes for a in (masters.bias, masters.dark, masters.flat, masters.invalid) if a is not None)
         if shutil.disk_usage(output).free < required_bytes + 64*1024**2:
-            raise OSError(f'Aligned cache needs about {required_bytes/1024**3:.2f} GiB of free disk space')
+            raise OSError(f'{storage.capitalize()} output needs about {required_bytes/1024**3:.2f} GiB of free disk space')
+        source_manifest = None
+        if storage == 'compact':
+            from .compact import snapshot_source
+            report('Recording original source', 0, 1)
+            source_manifest = snapshot_source(source, output)
+            report('Recording original source', 1, 1)
         fits.writeto(data_dir / 'bad_pixels.fits', bad_mask.astype(np.uint8), checksum=True)
         if isinstance(source,(list,tuple)) and source and isinstance(source[0],(str,Path)):
             (data_dir / 'input_files.json').write_text(json.dumps([str(Path(p).resolve()) for p in source],indent=2)+'\n')
@@ -605,14 +640,15 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
         if masters is not None:
             masters.save(data_dir)
         source_header.tofile(data_dir / 'source_header.txt', sep='\n', endcard=True, padding=False)
-        if header_info['files']:
+        if header_info['files'] or storage == 'compact':
             observation_header.tofile(data_dir / 'observation_header.txt', sep='\n', endcard=True, padding=False)
         _diagnostic_table(diagnostics, scores).write(data_dir / 'ranking.fits')
         cache_shape = (len(accepted), *output_shape)
-        values = np.lib.format.open_memmap(data_dir / 'aligned_values.npy', mode='w+',
-                                          dtype=np.float32, shape=cache_shape)
-        weights = np.lib.format.open_memmap(data_dir / 'aligned_weights.npy', mode='w+',
-                                           dtype=np.float32, shape=cache_shape)
+        if storage == 'cached':
+            values = np.lib.format.open_memmap(data_dir / 'aligned_values.npy', mode='w+',
+                                              dtype=np.float32, shape=cache_shape)
+            weights = np.lib.format.open_memmap(data_dir / 'aligned_weights.npy', mode='w+',
+                                               dtype=np.float32, shape=cache_shape)
         report('resampling', 0, len(ranked))
         unaligned_sum = np.zeros(shape[1:], dtype=np.float64)
         unaligned_count = np.zeros(shape[1:], dtype=np.int32)
@@ -623,6 +659,8 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
                 finite = np.isfinite(frame)
                 unaligned_sum += np.where(finite, frame, 0.)
                 unaligned_count += finite
+                if storage == 'compact':
+                    continue
                 if method == 'drizzle':
                     numerator, validity = drizzle_frame(
                         frame, diagnostics[i].matrix, output_shape, origin, output_scale, pixfrac,
@@ -631,9 +669,10 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
                     numerator, validity = resample_frame(frame, diagnostics[i].matrix, output_shape, origin)
                 values[start+offset], weights[start+offset] = numerator, validity
             report('resampling', min(start+batch_size, len(ranked)), len(ranked))
-        values.flush()
-        weights.flush()
-        del values, weights
+        if storage == 'cached':
+            values.flush()
+            weights.flush()
+            del values, weights
         unaligned = np.full(shape[1:], np.nan)
         np.divide(unaligned_sum, unaligned_count, out=unaligned, where=unaligned_count > 0)
         comparison_header = fits.Header({'NCOMBINE': len(ranked), 'OUTSCALE': 1.,
@@ -644,7 +683,9 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
                       fits.ImageHDU(unaligned_count, name='COVERAGE')]).writeto(data_dir/'unaligned.fits', checksum=True)
         metadata = {
             # Older readers must not create groups that omit calibration provenance.
-            'format_version': 4, 'created': datetime.now().isoformat(),
+            'format_version': 5, 'created': datetime.now().isoformat(),
+            'storage': storage, 'source_manifest': source_manifest,
+            'source_shape': source_shape, 'raw_saturation': saturation,
             'source': str(Path(source).resolve()) if isinstance(source, (str, Path)) else '<array>',
             'hdu': hdu, 'n_input': len(indices), 'reference_index': reference_index,
             'reference_xy': reference_core.xy.tolist(),

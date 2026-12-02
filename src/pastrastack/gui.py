@@ -208,6 +208,13 @@ class PastraStackApp:
         help_tip(ttk.Checkbutton(settings, text='Reject outliers when stacking', variable=self.clipping),
                  'Sigma clipping rejects outlier pixels when combining enough exposures. It can affect changing stellar cores. Set the threshold in Advanced settings.').grid(row=8, column=0, columnspan=2, sticky='w')
         ttk.Button(settings, text='Advanced settings…', command=self.edit_advanced).grid(row=9, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        self.storage = tk.StringVar(value='Compact')
+        storage_help = ('Compact keeps rankings, transforms and calibration; keep the original FITS for new percentages. '
+                        'Saved stacks open without originals. Cached keeps all aligned exposures for faster new groups but uses much more disk. '
+                        'Exact sigma clipping can require many resampling passes in compact mode.')
+        help_tip(ttk.Label(settings, text='Storage'), storage_help).grid(row=10, column=0, sticky='w', pady=(8, 0))
+        help_tip(ttk.Combobox(settings, textvariable=self.storage, values=['Compact', 'Cached'], state='readonly', width=17),
+                 storage_help).grid(row=10, column=1, sticky='ew', pady=(8, 0))
 
         self.calibration = tk.StringVar()
         self.calibration_status = tk.StringVar(value='Choose data to discover nearby calibration files automatically.')
@@ -769,6 +776,7 @@ class PastraStackApp:
         if self.optics_filter.get() and self.alignment.get().startswith('Multiple'):
             raise ValueError('Experimental PSF filtering supports single-star alignment only.')
         options = {'output_dir': str(output), 'method': method, 'calibration': calibration,
+                   'storage': self.storage.get().lower(),
                    'alignment': 'rigid' if self.alignment.get().startswith('Multiple') else 'core',
                    'reference_index': advanced['reference_index'], 'batch_size': 4,
                    'core': {'optics_filter': self.optics_filter.get(),

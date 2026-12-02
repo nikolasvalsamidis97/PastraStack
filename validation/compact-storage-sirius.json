@@ -1,0 +1,50 @@
+{
+  "source": "Sirius_18_09_54.fits",
+  "source_bytes": 2551795200,
+  "selection": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "method": [
+    "drizzle",
+    0.8,
+    0.5
+  ],
+  "scope": "12 real exposures; full-run disk size is an estimate, not a full-cube reduction",
+  "cached": {
+    "seconds": 7.420861457940191,
+    "bytes": 259067744,
+    "accepted": 12,
+    "shape": [
+      1344,
+      1318
+    ]
+  },
+  "compact": {
+    "seconds": 10.138154041022062,
+    "bytes": 89016533,
+    "accepted": 12,
+    "shape": [
+      1344,
+      1318
+    ]
+  },
+  "exact_equal_groups": [
+    "5",
+    "100",
+    "43"
+  ],
+  "estimated_full_cached_contributions_gib": 77.80161380767822,
+  "two_standard_fits_pixel_arrays_mib": 81.087890625,
+  "timing_note": "Single sequential runs, cached first; includes full-source checksums for compact. Not a controlled speed benchmark."
+}

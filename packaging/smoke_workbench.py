@@ -34,6 +34,7 @@ def main():
         import pastrastack.gui as gui
         gui.DialogHistory = lambda: DialogHistory(folder/'history.json')
         app = PastraStackApp(root)
+        assert app.storage.get() == 'Compact'
         assert app.workspaces.tab(app.align_workspace, 'text') == 'Align and stack'
         assert app.workspaces.tab(app.astrometry_workspace, 'text') == 'Astrometric calibration'
         assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'disabled'

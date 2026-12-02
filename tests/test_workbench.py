@@ -114,7 +114,7 @@ def test_fourier_refinement_and_unit_psf_ratio(tmp_path):
     assert 0 < fraction < psf.max()/psf.sum()
     cube = np.stack([star(), star(xy=(40.37,39.76))])
     config = AlignmentConfig(model='core', core=CoreConfig(aperture_radius=12., optics_filter=True))
-    result = stack(cube, output_dir=tmp_path/'filtered', config=config, ideal_psf=psf, reference_index=0,
+    result = stack(cube, output_dir=tmp_path/'filtered', storage='cached', config=config, ideal_psf=psf, reference_index=0,
                    processing=ProcessingConfig(bad_pixels=False), verbose=False)
     assert result.quality_method == 'filtered_peak_ratio'
     np.testing.assert_allclose(result.diagnostics['matrix'][1][:2,2], [-.37,.24], atol=.01)
@@ -132,7 +132,7 @@ def test_experimental_filter_falls_back_without_psf(tmp_path):
     cube = np.stack([star(), star(xy=(40.4,40.2))])
     for enabled in (False, True):
         with pytest.warns(UserWarning):
-            result = stack(cube, output_dir=tmp_path/str(enabled), reference_index=0, verbose=False,
+            result = stack(cube, output_dir=tmp_path/str(enabled), reference_index=0, verbose=False, storage='cached',
                            config=AlignmentConfig(model='core', core=CoreConfig(optics_filter=enabled)))
         result.close()
     for name in ('aligned_values.npy', 'aligned_weights.npy'):

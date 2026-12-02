@@ -50,7 +50,7 @@ def test_folder_builds_correct_masters_before_science_processing(tmp_path, metho
     with pytest.warns(UserWarning):
         expected = stack(truth, output_dir=tmp_path/'expected', method=method, verbose=False)
     with pytest.warns(UserWarning):
-        actual = stack(source, output_dir=folder/'result', calibration=folder, method=method, verbose=False)
+        actual = stack(source, output_dir=folder/'result', calibration=folder, method=method, verbose=False, storage='cached')
     np.testing.assert_array_equal(actual.ranked_indices, expected.ranked_indices)
     np.testing.assert_allclose(actual.diagnostics['matrix'], expected.diagnostics['matrix'], atol=1e-12)
     np.testing.assert_allclose(actual.diagnostics['quality'], expected.diagnostics['quality'], rtol=1e-12)

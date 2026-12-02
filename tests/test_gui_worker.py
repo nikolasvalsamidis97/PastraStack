@@ -47,7 +47,7 @@ def test_desktop_stack_then_open_arbitrary_groups_without_source(tmp_path, metho
     fits.writeto(source, cube)
     destination = tmp_path/'saved'
     result, log = worker({'action': 'stack', 'source': str(source), 'groups': 'lucky,30,100',
-                         'options': {'output_dir': str(destination), 'method': method,
+                         'options': {'output_dir': str(destination), 'method': method, 'storage': 'cached',
                                      'alignment': 'core', 'core': {}, 'reference_index': 0,
                                      'processing': {'bad_pixels': False}}})
     assert 'PastraStack:' in log

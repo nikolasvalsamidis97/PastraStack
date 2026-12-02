@@ -164,3 +164,18 @@ alignment; the separate core/template matcher already reused its statistics.
 [Release 0.1.2 verification](release-0.1.2-verification.json) records successful
 Mac, Linux installed-wheel and Windows checks, the published source commit,
 desktop asset hashes and fresh public PyPI installation verification.
+
+## Compact storage
+
+`compact_storage_check.py` compares Cached and Compact mode on 12 real Sirius B
+exposures with Drizzle (pixfrac 0.8, output scale 0.5).
+[Recorded result](compact-storage-sirius.json): exact agreement for pixels, weights
+and coverage in the 5%, 100% and newly generated 43% groups. Standard outputs
+used 259,067,744 bytes in Cached mode and 89,016,533 bytes in Compact mode, excluding
+the unchanged 2.55 GB source in both cases. The full-cube cache size in the report
+is an estimate using the sample canvas, not a full-cube reduction. Timings are
+single sequential runs and include full-source hashing in Compact mode.
+
+`tests/test_compact_storage.py` additionally checks exact mean/Drizzle equivalence,
+sigma clipping, saved calibration and Bayer/crop/saturation replay, source identity,
+relocation, array snapshots, HDU/file-list inputs, and disk-space checks.

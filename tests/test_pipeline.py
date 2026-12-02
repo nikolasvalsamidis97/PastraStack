@@ -60,7 +60,7 @@ def test_saved_groups_reuse_cache_and_keep_full_canvas(tmp_path, monkeypatch):
     source = tmp_path / 'input.fits'
     fits.writeto(source, cube.astype(np.uint16))
     with pytest.warns(UserWarning, match='not Strehl'):
-        result = stack(source, output_dir=tmp_path / 'run', reference_index=0, batch_size=7)
+        result = stack(source, output_dir=tmp_path / 'run', reference_index=0, batch_size=7, storage='cached')
     assert len(result.ranked_indices) == 20
     assert len(result.lucky_image.frame_indices) == 1
     assert len(result.all_image.frame_indices) == 20

@@ -145,7 +145,7 @@ def test_drizzle_groups_reopen_without_input_or_drizzle_and_preserve_metadata(tm
     path = tmp_path/'input.fits'
     fits.writeto(path, frames)
     with pytest.warns(UserWarning):
-        result = stack(path, output_dir=tmp_path/'drizzle', method='drizzle', reference_index=0)
+        result = stack(path, output_dir=tmp_path/'drizzle', method='drizzle', reference_index=0, storage='cached')
     with pytest.warns(UserWarning):
         baseline = stack(frames, output_dir=tmp_path/'mean', reference_index=0)
     np.testing.assert_array_equal(result.ranked_indices, baseline.ranked_indices)
@@ -189,10 +189,10 @@ def test_drizzle_groups_reopen_without_input_or_drizzle_and_preserve_metadata(tm
 
 def test_original_version_one_cache_remains_readable(tmp_path):
     with pytest.warns(UserWarning):
-        result = stack(np.stack([star(), star(sigma=2)]), output_dir=tmp_path/'old')
+        result = stack(np.stack([star(), star(sigma=2)]), output_dir=tmp_path/'old', storage='cached')
     metadata_path = result.output_dir/'data'/'processing.json'
     metadata = json.loads(metadata_path.read_text())
-    for key in ('method', 'output_scale', 'pixfrac', 'drizzle_version'):
+    for key in ('method', 'output_scale', 'pixfrac', 'drizzle_version', 'storage', 'source_manifest'):
         metadata.pop(key)
     metadata['format_version'] = 1
     metadata_path.write_text(json.dumps(metadata))

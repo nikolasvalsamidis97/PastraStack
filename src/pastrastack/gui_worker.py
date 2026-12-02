@@ -141,8 +141,11 @@ def run_job(job, progress=None):
             from .inputs import stack_folder
             overrides = {name: selected_options(options, value) for name, value in selections.items()}
             result = stack_folder(job['source'], options, _job_overrides=overrides,
-                                  _append=job.get('automatic_output', False))
+                                  _append=job.get('automatic_output', False),
+                                  _selected_observations=job.get('selected_observations'))
         else:
+            if job.get('selected_observations') is not None and set(job['selected_observations']) != {'input'}:
+                raise ValueError('Select the input observation to align and stack.')
             if 'input' in selections:
                 options.update(selected_options(options, selections['input']))
             collection = None

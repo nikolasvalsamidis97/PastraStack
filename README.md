@@ -130,7 +130,12 @@ with `config=AlignmentConfig(model='core', core=CoreConfig(optics_filter=True))`
 Choosing input automatically previews one exposure. **Previous/Next** browse
 exposures within the previewed cube. Use the left file browser to choose another
 cube or open an individual saved observation; the viewer has no observation
-dropdowns. Selecting a folder still processes all its discovered observations. The
+dropdowns. **Stack all available observations** in Stack settings is checked by
+default. Untick it to reveal a checklist and choose which observations to align
+and stack. Each checked observation gets its own result folder; unchecked ones
+are skipped. The preview does not determine the selection. Hover over a checklist
+entry to see its observation name and source paths. Folder watching continues to
+process newly arriving cubes independently of this selection. The
 preview applies Bayer handling, crop and saturation settings, but calibration
 and persistent-defect masking are performed during stacking. Axes are prepared
 image pixels, matching alignment coordinates.

@@ -144,7 +144,7 @@ def _index_result_collection(output):
         temporary.unlink(missing_ok=True)
 
 
-def stack_folder(folder, options, *, _job_overrides=None, _append=False):
+def stack_folder(folder, options, *, _job_overrides=None, _append=False, _selected_observations=None):
     from .auto_calibration import _discover, _OptionalCalibrationFolder
     from .pipeline import stack
     from ._progress import _progress_reporter
@@ -154,6 +154,15 @@ def stack_folder(folder, options, *, _job_overrides=None, _append=False):
     if output.exists() and (not output.is_dir() or (not _append and any(output.iterdir()))):
         raise FileExistsError(f'Batch output is not empty: {output}')
     jobs=discover_science(root, output=output, hdu=options.get('hdu',0))
+    if _selected_observations is not None:
+        selected = set(_selected_observations)
+        if not selected:
+            raise ValueError('Select at least one observation to align and stack.')
+        missing = selected.difference(jobs)
+        if missing:
+            raise ValueError('Selected observations are no longer available. Reload the input folder: '
+                             + ', '.join(sorted(missing)))
+        jobs = {name: source for name, source in jobs.items() if name in selected}
     calibrations=_discover(root, None)
     report=_progress_reporter(options.get('verbose',True))
     results={}

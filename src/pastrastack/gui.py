@@ -178,6 +178,19 @@ class PastraStackApp:
                  'Sigma clipping rejects outlier pixels when combining enough exposures. It can affect changing stellar cores. Set the threshold in Advanced settings.').grid(row=6, column=0, columnspan=2, sticky='w')
         ttk.Button(settings, text='Advanced settings…', command=self.edit_advanced).grid(row=7, column=0, columnspan=2, sticky='w', pady=(6, 0))
 
+        self.stack_all = tk.BooleanVar(value=True)
+        self.observation_choices = {}
+        self.observation_buttons = []
+        self.stack_all_button = help_tip(ttk.Checkbutton(
+            settings, text='Stack all available observations', variable=self.stack_all,
+            command=self.toggle_observation_list),
+            'Process every science observation discovered in the input. Untick to choose a subset. Each observation is aligned and saved separately.')
+        self.stack_all_button.grid(row=8, column=0, columnspan=2, sticky='w', pady=(10, 0))
+        self.observation_list = ttk.Frame(settings)
+        self.observation_list.grid(row=9, column=0, columnspan=2, sticky='ew', pady=(4, 0))
+        self.refresh_observation_list()
+        self.toggle_observation_list()
+
         self.calibration = tk.StringVar()
         self.calibration_status = tk.StringVar(value='Choose data to discover nearby calibration files automatically.')
         calibration_help = lambda: self.calibration_status.get()+'\nLeave the override blank to discover bias, dark and flat files automatically.'
@@ -215,10 +228,47 @@ class PastraStackApp:
         for sequence in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
             self.root.bind_class(tag, sequence, scroll)
         def attach(widget):
-            widget.bindtags((tag, *widget.bindtags()))
+            if tag not in widget.bindtags():
+                widget.bindtags((tag, *widget.bindtags()))
             for child in widget.winfo_children():
                 attach(child)
         attach(scroller)
+
+    def toggle_observation_list(self):
+        if self.stack_all.get():
+            self.observation_list.grid_remove()
+        else:
+            self.observation_list.grid()
+
+    def refresh_observation_list(self):
+        previous = self.observation_choices
+        self.observation_choices = {}
+        self.observation_buttons = []
+        for widget in self.observation_list.winfo_children():
+            widget.destroy()
+        for name, source in self.preview_jobs.items():
+            choice = previous.get(name) or tk.BooleanVar(value=True)
+            self.observation_choices[name] = choice
+            paths = source if isinstance(source, list) else [source]
+            first = Path(paths[0])
+            label = first.name if len(paths) == 1 else f'{first.parent.name} ({len(paths)} exposures)'
+            label = label if len(label) <= 35 else label[:32]+'…'
+            button = help_tip(ttk.Checkbutton(self.observation_list, text=label, variable=choice),
+                              name+'\n'+'\n'.join(str(path) for path in paths))
+            button.pack(anchor='w', fill='x')
+            button.configure(state='disabled' if self.busy or self.watching else 'normal')
+            self.observation_buttons.append(button)
+        if not self.observation_choices:
+            ttk.Label(self.observation_list, text='No observations discovered yet.').pack(anchor='w')
+        self.bind_sidebar_wheel(self.sidebar_scroller)
+
+    def selected_observations(self):
+        if self.stack_all.get():
+            return None
+        names = [name for name, choice in self.observation_choices.items() if choice.get()]
+        if not names:
+            raise ValueError('Select at least one observation to align and stack.')
+        return names
 
     def _build_viewer(self, parent):
         from matplotlib.figure import Figure
@@ -421,6 +471,8 @@ class PastraStackApp:
         self.calibration.set('')
         self.calibration_status.set('Looking for calibration files in this observation…')
         self.preview_jobs = {}
+        self.observation_choices = {}
+        self.refresh_observation_list()
         self.preview_info = None
         self.selections = {}
         self.advanced['reference_index'] = None
@@ -551,6 +603,7 @@ class PastraStackApp:
         self.calibration_info = info.get('calibration_info')
         self.update_calibration_status()
         self.preview_jobs = info['preview_jobs']
+        self.refresh_observation_list()
         self.preview_selected.set(info['preview_selected'])
         choice = self.selections.get(info['preview_selected'], {})
         if choice.get('anchors'):
@@ -676,6 +729,7 @@ class PastraStackApp:
         from .resampling import resolve_method
         if not self.source:
             raise ValueError('Choose input data first.')
+        observations = self.selected_observations()
         parse_groups(self.groups.get())
         self.browser.validate_output()
         output = Path(self.output.get()).expanduser()
@@ -707,6 +761,7 @@ class PastraStackApp:
         return {'action': 'stack', 'source': self.source, 'options': options,
                         'automatic_output': automatic_output,
                         'automatic_calibration': not bool(self.calibration.get().strip()),
+                        'selected_observations': observations,
                         'selections': self.selections, 'groups': self.groups.get()}
 
     def toggle_watch(self):
@@ -761,7 +816,8 @@ class PastraStackApp:
         import hashlib
         source = self.watch_queue.pop(0)
         job = copy.deepcopy(self.watch_job)
-        job.update(source=source, selections={}, watched=True, discover_calibration=True)
+        job.update(source=source, selections={}, selected_observations=None,
+                   watched=True, discover_calibration=True)
         options = job['options']
         options['reference_index'] = None
         options['core']['reference_xy'] = None
@@ -785,6 +841,8 @@ class PastraStackApp:
             button.configure(state='disabled' if busy or self.watching else 'normal')
         self.cancel_button.configure(state='normal' if busy else 'disabled')
         self.browser.set_busy(busy or self.watching)
+        for button in [self.stack_all_button, *self.observation_buttons]:
+            button.configure(state='disabled' if busy or self.watching else 'normal')
         self.show_button.configure(state='normal' if self.jobs and not busy else 'disabled')
         for button in self.preview_buttons:
             button.configure(state='normal' if self.source is not None and not busy else 'disabled')

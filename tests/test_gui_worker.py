@@ -177,7 +177,8 @@ def test_preview_bayer_crop_and_frame_navigation(tmp_path):
     worker(job, expect_success=False)
 
 
-def test_folder_manual_anchors_are_scoped_and_progress_is_monotonic(tmp_path):
+@pytest.mark.parametrize('subset', [False, True])
+def test_folder_manual_anchors_are_scoped_and_progress_is_monotonic(tmp_path, subset):
     from pastrastack.inputs import discover_science
     folder = tmp_path/'observations'
     (folder/'science').mkdir(parents=True)
@@ -187,17 +188,22 @@ def test_folder_manual_anchors_are_scoped_and_progress_is_monotonic(tmp_path):
                          for i in range(3)])
         fits.writeto(folder/'science'/f'{name}.fits', cube, fits.Header({'OBJECT': name}))
     jobs = discover_science(folder)
+    chosen = [list(jobs)[-1]] if subset else None
     selections = {key: {'reference_index': 1, 'anchors': [[30.1,30]] if key.startswith('A_') else [[45.1,45]]}
                   for key in jobs}
     result, log = worker({'action': 'stack', 'source': str(folder), 'groups': '100',
                          'selections': selections,
+                         'selected_observations': chosen,
                          'options': {'output_dir': str(tmp_path/'output'), 'method': 'mean',
                                      'alignment': 'core', 'core': {'aperture_radius': 10},
                                      'processing': {'bad_pixels': False}}})
     progress = [json.loads(line[len(PROGRESS_PREFIX):]) for line in log.splitlines() if line.startswith(PROGRESS_PREFIX)]
     values = [item['percent'] for item in progress]
     assert values == sorted(values)
-    assert progress[-1]['completed'] == progress[-1]['total'] == 11
+    assert progress[-1]['completed'] == progress[-1]['total'] == (6 if subset else 11)
+    assert set(result['jobs']) == set(chosen if subset else jobs)
+    assert set(load_jobs(tmp_path/'output')) == set(result['jobs'])
+    assert {path.name for path in (tmp_path/'output').iterdir() if path.is_dir()} == set(result['jobs'])
     for name,path in result['jobs'].items():
         meta = json.loads((Path(path)/'data/processing.json').read_text())
         assert meta['reference_index'] == 1
@@ -205,6 +211,18 @@ def test_folder_manual_anchors_are_scoped_and_progress_is_monotonic(tmp_path):
     preview, _ = worker({'action': 'preview', 'source': str(folder), 'index': 1,
                         'preview_path': str(tmp_path/'preview.npy')})
     assert preview['preview_jobs'] == jobs
+
+
+@pytest.mark.parametrize('selected', [[], ['missing_observation']])
+def test_unavailable_observation_selection_creates_no_outputs(tmp_path, selected):
+    from pastrastack.inputs import stack_folder
+    folder = tmp_path/'science'
+    folder.mkdir()
+    fits.writeto(folder/'cube.fits', np.ones((3, 32, 32)))
+    output = tmp_path/'output'
+    with pytest.raises(ValueError, match='[Ss]elect'):
+        stack_folder(folder, {'output_dir': output}, _selected_observations=selected, _append=True)
+    assert not output.exists()
 
 
 def test_selected_rigid_anchors_drive_alignment(tmp_path):

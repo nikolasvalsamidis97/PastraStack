@@ -23,6 +23,10 @@ def main():
         yy, xx = np.indices((80,80))
         cube = np.stack([100+2000*np.exp(-((xx-40-d)**2+(yy-40)**2)/5) for d in np.linspace(-2,2,12)])
         fits.writeto(folder/'science.fits', cube)
+        batch = folder/'batch'
+        batch.mkdir()
+        for name in ('first', 'second'):
+            fits.writeto(batch/f'{name}.fits', cube)
         incoming = folder/'incoming'
         incoming.mkdir()
         root = tk.Tk()
@@ -52,6 +56,9 @@ def main():
                 return
             if state == 0:
                 assert app.preview_info['count'] == 12
+                assert app.stack_all.get()
+                assert not app.observation_list.winfo_manager()
+                assert app.selected_observations() is None
                 assert Path(app.output.get()).parent == folder
                 assert Path(app.output.get()).name == 'PastraStack_results'
                 assert not hasattr(app, 'observations') and not hasattr(app, 'preview_combo')
@@ -182,6 +189,46 @@ def main():
                 assert all(image.get_cmap().name == 'gray'
                            for axis in app.comparison_figure.axes for image in axis.images)
                 app.tabs.select(2)
+                app.set_source(str(batch))
+                state = 10
+            elif state == 10:
+                assert len(app.observation_choices) == 2
+                app.stack_all_button.invoke()
+                assert app.observation_list.winfo_manager() == 'grid'
+                for button in app.observation_buttons:
+                    button.invoke()
+                try:
+                    app.stack_job()
+                except ValueError as exc:
+                    assert 'at least one observation' in str(exc)
+                else:
+                    raise AssertionError('Empty observation selection accepted')
+                app.observation_buttons[1].invoke()
+                assert app.selected_observations() == [list(app.preview_jobs)[1]]
+                # Preview navigation and theme switches must preserve the subset.
+                app.theme_switch.invoke()
+                root.update()
+                app.theme_switch.invoke()
+                app.move_preview(1)
+                state = 11
+            elif state == 11:
+                assert app.preview_info['index'] == 1
+                assert app.selected_observations() == [list(app.preview_jobs)[1]]
+                app.stack_all_button.invoke()
+                assert app.selected_observations() is None
+                app.stack_all_button.invoke()
+                assert len(app.selected_observations()) == 1
+                app.browser.save_here.set(True)
+                app.browser.toggle_save_here()
+                app.start_stack()
+                assert all(button.instate(['disabled']) for button in app.observation_buttons)
+                state = 12
+            elif state == 12:
+                assert set(app.jobs) == set(app.selected_observations())
+                assert len(list(batch.glob('*/batch.json'))) == 1
+                app.stack_all_button.invoke()
+                app.browser.save_here.set(False)
+                app.browser.toggle_save_here()
                 app.set_source(str(incoming))
                 state = 2
             elif state == 2:

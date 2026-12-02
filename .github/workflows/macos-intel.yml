@@ -24,7 +24,7 @@ jobs:
         run: |
           python -c "import platform; assert platform.machine() == 'x86_64'"
           python packaging/macos/build_macos.py
-          lipo -verify_arch x86_64 dist/PastraStack.app/Contents/MacOS/PastraStack
+          lipo dist/PastraStack.app/Contents/MacOS/PastraStack -verify_arch x86_64
           codesign --verify --deep --strict dist/PastraStack.app
       - name: Test source on Intel macOS
         run: |
@@ -37,7 +37,8 @@ jobs:
       - name: Create Intel download
         run: |
           .venv-app/bin/python packaging/macos/create_dmg.py dist/PastraStack.app dist/PastraStack-macOS-Intel.dmg
-          shasum -a 256 dist/PastraStack-macOS-Intel.dmg > dist/SHA256SUMS-Intel.txt
+          cd dist
+          shasum -a 256 PastraStack-macOS-Intel.dmg > SHA256SUMS-Intel.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: PastraStack-macOS-Intel

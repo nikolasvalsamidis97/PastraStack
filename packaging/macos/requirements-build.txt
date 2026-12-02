@@ -1,4 +1,4 @@
-# Tested with Python 3.13 on Apple Silicon. Keep application builds isolated.
+# Python 3.13 native builds for Apple Silicon and Intel. Keep builds isolated.
 altgraph==0.17.5
 astropy==6.1.4
 astropy-iers-data==0.2026.11.23.0.35.53

@@ -52,9 +52,16 @@ To calibrate a stack:
    existing files are never overwritten. **Export reference CSV** also exports
    the selected reference-star positions and available Gaia matches.
 
-The catalogue is explicitly Gaia DR3, queried via ESA TAP with AIP as a fallback.
-Queries are cached under the user's cache directory. Quality filtering requires
-proper motions, finite uncertainties and RUWE < 1.4. The fit propagates Gaia's
+The catalogue is explicitly Gaia DR3, queried via ESA TAP with AIP and the
+[ARI Heidelberg mirror](https://gaia.ari.uni-heidelberg.de/tap.html) as fallbacks.
+Queries are cached under the user's cache directory. Busy services (HTTP 429 or
+transient 502/503/504 responses) trigger failover, then at most one retry per
+service. `Retry-After` seconds/dates are respected; waits over ten seconds are
+left for a later attempt, and Cancel interrupts shorter waits. Cooldowns persist
+within the running app, so repeated clicks do not immediately retry a busy
+endpoint. If every service fails, selected image stars remain available for retry.
+
+Quality filtering requires proper motions, finite uncertainties and RUWE < 1.4. The fit propagates Gaia's
 five-parameter covariance, linear angular proper motion and geocentric annual
 parallax to the observation epoch. Catalogue hypotheses use the brightest 120
 sources; verification uses all returned sources (maximum 5000). Very crowded

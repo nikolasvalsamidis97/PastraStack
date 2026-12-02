@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-02",
+  "source_commit": "429197eab9bfa03f53296bcc05b2cfa9c213426e",
+  "release_tag": "desktop-0.1.3-intel.1",
+  "package_version": "0.1.3",
+  "architecture": "x86_64",
+  "minimum_macos": "15.0",
+  "tested_on": "GitHub macos-15-intel runner",
+  "workflow": "https://github.com/nikolasvalsamidis97/PastraStack/actions/runs/46859428349",
+  "tests_passed": 288,
+  "bundled_processing": "FITS preview; core and rigid mean/drizzle; calibration fallback; experimental PSF; reopen and arbitrary percentile selection passed",
+  "gui": "Preview, observation subset selection, theme switching and watched-folder workflow passed",
+  "signature": "ad-hoc; deep/strict verified",
+  "dmg_integrity": "hdiutil verify passed; downloaded artifact SHA-256 matches",
+  "sha256": "bded27433ff923bd0c56e54444d5ebed27d98b05cfa5ddfd4b8544ab3c0b7e9e",
+  "notarized": false
+}

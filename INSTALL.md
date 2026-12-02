@@ -19,20 +19,26 @@ require administrator approval.
 
 ## macOS requirements
 
-- Apple Silicon Mac (M-series processor), macOS 14 or newer.
+- Apple Silicon Mac (M-series processor), macOS 14 or newer, using the ARM64 download.
+- Intel Mac, macOS 15 (Sequoia) or newer, using the separate Intel download.
 - Approximately 130 MB for the app, plus space for your observations and outputs.
-- This preview was tested on macOS 27.0.1; the bundled libraries require at least
-  macOS 14. Other supported OS versions have not yet been tested.
-- Intel Macs and Linux need separate app builds, which are not included.
+- Apple Silicon was tested on macOS 27.0.1; Intel was tested on macOS 15.
+  Other eligible OS versions have not yet been tested. Linux app builds are not included.
 
 No Python installation, VS Code, pip, or Git checkout is required.
 
 ## Download and install on macOS
 
-1. **[Download PastraStack for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/PastraStack-0.1.3-macOS-arm64.dmg)**.
+1. Download the matching DMG: **[Apple Silicon](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/PastraStack-0.1.3-macOS-arm64.dmg)** or **[Intel](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/desktop-0.1.3-intel.1/PastraStack-macOS-Intel.dmg)**.
 2. Double-click the DMG to open it.
 3. Drag **PastraStack.app** onto the **Applications** shortcut inside the disk image.
 4. Eject the PastraStack disk image and open **PastraStack** from Applications.
+
+Check **Apple menu → About This Mac**: “Chip: Apple M…” uses Apple Silicon;
+“Processor: Intel…” uses Intel. The ARM64 download cannot run on an Intel Mac.
+
+The Intel preview includes the observation checklist at the top of Stack settings.
+Its package version remains 0.1.3; its release page identifies the source commit.
 
 **Only the DMG is needed.** Source-code archives and checksum files are for
 developers or optional verification.

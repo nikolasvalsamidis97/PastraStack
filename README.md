@@ -9,7 +9,8 @@ The lower-level `align()` API remains available.
 
 ## Download the desktop app
 
-- **[Download for Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/PastraStack-0.1.3-macOS-arm64.dmg)** — Apple Silicon, macOS 14+. Open it, drag PastraStack to Applications, then eject it.
+- **[Download for Apple Silicon Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/PastraStack-0.1.3-macOS-arm64.dmg)** — Apple Silicon, macOS 14+. Open it, drag PastraStack to Applications, then eject it.
+- **[Download for Intel Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/desktop-0.1.3-intel.1/PastraStack-macOS-Intel.dmg)** — Intel processor, macOS 15+. Separate desktop preview with the observation checklist; open it and drag PastraStack to Applications.
 - **[Download for Windows (.zip)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/PastraStack-0.1.3-Windows-x64.zip)** — Windows 10/11 x64. Extract All and open `PastraStack.exe`; keep the whole extracted folder together.
 
 Python and the scientific libraries are included. The repository and downloads

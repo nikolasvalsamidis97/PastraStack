@@ -63,6 +63,10 @@ def main():
             if a.busy:
                 root.after(100,step);return
             if state==0:
+                assert list(a.navigation_buttons) == ['Home','Back','Forward','Pan','Zoom','Save figure']
+                assert list(a.navigation_buttons) == list(app.navigation_buttons)
+                a.cursor_moved(SimpleNamespace(inaxes=a.figure.axes[0],xdata=50.,ydata=60.))
+                assert 'unavailable' in a.coordinates.get() and '50.00' in a.coordinates.get()
                 a.find_stars();state=1
             elif state==1:
                 assert len(a.points)==8
@@ -72,6 +76,41 @@ def main():
                 assert len(a.solution.matches)==8
                 assert len(a.matches.get_children())==8
                 assert a.save_button.instate(['!disabled'])
+                # Row IDs refer to image-star numbers, not row ordering.
+                row = a.solution.matches[-1]
+                ax = a.figure.axes[0]
+                ax.set_xlim(0,30); ax.set_ylim(0,25)
+                old_view = (ax.get_xlim(), ax.get_ylim())
+                a.matches.selection_set(str(int(row['image_index'])))
+                a.matches.event_generate('<<TreeviewSelect>>'); root.update()
+                assert a._selected_match == int(row['image_index'])
+                ring = next(artist for artist in a.overlays if hasattr(artist, 'get_markersize') and artist.get_markersize()==23)
+                np.testing.assert_allclose([ring.get_xdata()[0],ring.get_ydata()[0]], [row['x'],row['y']])
+                assert min(ax.get_xlim()) <= row['x'] <= max(ax.get_xlim())
+                assert min(ax.get_ylim()) <= row['y'] <= max(ax.get_ylim())
+                np.testing.assert_allclose([np.ptp(ax.get_xlim()), np.ptp(ax.get_ylim())], [30,25])
+                a.toolbar.back()
+                np.testing.assert_allclose([ax.get_xlim(),ax.get_ylim()],old_view)
+                # Cursor uses output pixels and the fitted WCS, including parity.
+                a.cursor_moved(SimpleNamespace(inaxes=ax,xdata=155.3,ydata=111.7))
+                predicted = a.solution.wcs.pixel_to_world(155.3,111.7).icrs
+                assert predicted.ra.to_string(unit=u.hourangle,sep=':',precision=3,pad=True) in a.coordinates.get()
+                assert predicted.dec.to_string(unit=u.deg,sep=':',precision=2,pad=True,alwayssign=True) in a.coordinates.get()
+                a.cursor_left(); assert 'move the pointer' in a.coordinates.get()
+                # Intensity controls never invalidate science or move overlays.
+                solution = a.solution
+                for stretch in ('Linear','Log','Asinh','Sqrt'):
+                    a.stretch.set(stretch); a.update_display()
+                a.brightness.set(.2); a.contrast.set(2); a.update_display()
+                a.slide_percentile('black',10); a.apply_levels()
+                assert a.black_slider.get()==10
+                assert a.solution is solution and a._selected_match == int(row['image_index'])
+                np.testing.assert_array_equal(a.data,image)
+                a.reset_display()
+                assert a.black.get()=='5' and a.stretch.get()=='Asinh'
+                a.navigation_buttons['Pan'].invoke(); assert a.toolbar.mode and not a.pick.get()
+                assert a.navigation_buttons['Pan'].cget('style') == 'Active.TButton'
+                a.pick.set(True); a.select_mode(); assert not a.toolbar.mode
                 app.theme_switch.invoke();root.update()
                 app.theme_switch.invoke();root.update()
                 assert a.figure.axes[0].images[0].get_cmap().name=='gray'
@@ -87,6 +126,14 @@ def main():
                 state=3;a.match();root.after(200,a.cancel)
             elif state==3:
                 assert a.solution is None and a.status.get()=='Cancelled.'
+                assert a._selected_match is None
+                assert 'unavailable' in a.coordinates.get()
+                # A saved calibrated FITS supports ICRS readout without a new fit.
+                saved=folder/'calibrated.fits'
+                a.images[str(saved)]='Calibrated'; a.labels['Calibrated']=str(saved)
+                a.selected.set('Calibrated'); a.show_selected()
+                a.cursor_moved(SimpleNamespace(inaxes=a.figure.axes[0],xdata=45.3,ydata=40.2))
+                assert 'ICRS  RA' in a.coordinates.get() and 'unavailable' not in a.coordinates.get()
                 assert not errors,errors
                 completed.append(True);root.destroy();return
             root.after(100,step)
@@ -95,7 +142,7 @@ def main():
             root.after(60000,lambda:fail(RuntimeError,RuntimeError('Timeout'),None))
             root.mainloop()
         assert completed and not errors,errors
-    print('GUI Gaia selection, matching, theme switching, FITS export, invalidation and cancellation: passed')
+    print('GUI Gaia matching, row highlights, cursor ICRS, shared display/navigation controls, FITS export and cancellation: passed')
 
 
 if __name__=='__main__':main()

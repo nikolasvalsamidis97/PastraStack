@@ -9,13 +9,19 @@ from tkinter import filedialog, messagebox, ttk
 import numpy as np
 
 from .gui_tooltips import help_tip
+from .gui_plot_controls import PlotControlsMixin
 
 
-class AstrometryWorkspace:
+class AstrometryWorkspace(PlotControlsMixin):
     def __init__(self, parent, app):
         from matplotlib.figure import Figure
-        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
         self.app = app
+        self.root, self.theme = app.root, app.theme
+        self.arrays, self.artists = [], []
+        self._selected_match = None
+        self._header_wcs = None
+        self._cursor_xy = None
         self.images = {}
         self.current_path = None
         self.data = None
@@ -62,7 +68,7 @@ class AstrometryWorkspace:
         actions = ttk.Frame(controls)
         actions.grid(row=2, column=0, columnspan=3, sticky='ew', pady=(8, 0))
         self.pick = tk.BooleanVar(value=True)
-        self.pick_button = help_tip(ttk.Checkbutton(actions, text='Select stars', variable=self.pick),
+        self.pick_button = help_tip(ttk.Checkbutton(actions, text='Select stars', variable=self.pick, command=self.select_mode),
                                    'Click at least three isolated stars, spread across the image. Centres are fitted locally. Click a selected circle again to remove it. Six or more stars are recommended. Pan/zoom modes temporarily suspend selection.')
         self.pick_button.pack(side='left')
         self.find_button = ttk.Button(actions, text='Find stars', command=self.find_stars)
@@ -77,23 +83,29 @@ class AstrometryWorkspace:
             'Export selected reference-star positions in zero-based output pixels, plus Gaia IDs and residuals when matched.')
         self.csv_button.pack(side='left', padx=4)
         self.widgets += [self.selector,self.match_button,self.pick_button,self.find_button,self.clear_button,self.csv_button]
-        self.figure = Figure(figsize=(10, 7), dpi=100, facecolor='#f8fafc')
+        self.figure = Figure(figsize=(10, 7), dpi=100, facecolor='#f8fafc', layout='constrained')
         self.canvas = FigureCanvasTkAgg(self.figure, master=parent)
         self.canvas.get_tk_widget().grid(row=1, column=0, sticky='nsew')
-        toolbar_frame = ttk.Frame(parent)
-        toolbar_frame.grid(row=2, column=0, sticky='ew')
-        self.toolbar = NavigationToolbar2Tk(self.canvas, toolbar_frame)
+        self.coordinates = tk.StringVar(value='ICRS: load a calibrated image or match Gaia.')
+        help_tip(ttk.Label(parent, textvariable=self.coordinates, anchor='w', padding=(12, 2)),
+                 'Cursor position in ICRS: RA in hours:minutes:seconds and declination in degrees:minutes:seconds. '
+                 'Uses the fitted observation-epoch solution, or the image’s celestial FITS WCS. '
+                 'x/y are zero-based output pixels.').grid(row=2, column=0, sticky='ew')
+        self.build_plot_controls(parent, navigation_row=3, display_row=4, selection=self.pick)
         self.canvas.mpl_connect('button_press_event', self.select_star)
+        self.canvas.mpl_connect('motion_notify_event', self.cursor_moved)
+        self.canvas.mpl_connect('figure_leave_event', self.cursor_left)
         self.report = tk.StringVar()
         help_tip(ttk.Label(parent, textvariable=self.report, padding=(12, 4), wraplength=1100),
-                 'Scale and north direction refer to the centre of this output image. North is measured from +y toward +x with origin at the lower left. Errors are conditional formal 1-sigma values; catalogue matching, distortion and atmospheric systematics are not independently validated.').grid(row=3, column=0, sticky='w')
-        self.matches = ttk.Treeview(parent, columns=('star','id','ra','dec','residual'), show='headings', height=4)
+                 'Scale and north direction refer to the centre of this output image. North is measured from +y toward +x with origin at the lower left. Errors are conditional formal 1-sigma values; catalogue matching, distortion and atmospheric systematics are not independently validated.').grid(row=5, column=0, sticky='w')
+        self.matches = ttk.Treeview(parent, columns=('star','id','ra','dec','residual'), show='headings', height=4, selectmode='browse')
         for column, title, width in [('star','Star',50),('id','Gaia DR3 source',200),('ra','Epoch RA (deg)',145),('dec','Epoch Dec (deg)',145),('residual','Residual (arcsec)',140)]:
             self.matches.heading(column,text=title)
             self.matches.column(column,width=width,anchor='center')
-        self.matches.grid(row=4,column=0,sticky='ew',padx=12)
+        self.matches.grid(row=6,column=0,sticky='ew',padx=12)
+        self.matches.bind('<<TreeviewSelect>>', self.highlight_match)
         self.status = tk.StringVar(value='Produce or open a stack to start.')
-        ttk.Label(parent, textvariable=self.status, padding=12, wraplength=1100).grid(row=5, column=0, sticky='w')
+        ttk.Label(parent, textvariable=self.status, padding=12, wraplength=1100).grid(row=7, column=0, sticky='w')
         for variable in (self.field,self.date,self.radius,self.magnitude,self.scale_hint):
             variable.trace_add('write',self.settings_changed)
         self.app.root.after(100, self.poll)
@@ -125,7 +137,6 @@ class AstrometryWorkspace:
 
     def show_selected(self, _=None):
         from astropy.io import fits
-        from astropy.visualization import AsinhStretch, ImageNormalize
         if self.busy:
             return
         path = self.labels.get(self.selected.get())
@@ -140,6 +151,15 @@ class AstrometryWorkspace:
             return
         self.current_path, self.data, self.header = path, data, header
         self.points, self.solution, self.overlays = [], None, []
+        self._selected_match, self._cursor_xy = None, None
+        self._header_wcs = None
+        from astropy.wcs import WCS
+        try:
+            celestial = WCS(header).celestial
+            if celestial.has_celestial:
+                self._header_wcs = celestial
+        except (ValueError, TypeError):
+            pass
         self.report.set('')
         self.matches.delete(*self.matches.get_children())
         self.save_button.configure(state='disabled')
@@ -164,17 +184,15 @@ class AstrometryWorkspace:
         self.match_button.configure(state='normal')
         self.figure.clear()
         ax = self.figure.add_subplot()
-        finite = data[np.isfinite(data)]
-        low, high = np.percentile(finite, [5, 99.9])
-        high = max(high, low+max(abs(float(low)), 1.)*1e-8)
-        ax.imshow(np.ma.masked_invalid(data), origin='lower', interpolation='nearest', cmap='gray',
-                  norm=ImageNormalize(vmin=low, vmax=high, stretch=AsinhStretch(), clip=True))
+        self.arrays = [np.ma.masked_invalid(data)]
+        self.artists = [ax.imshow(self.arrays[0], origin='lower', interpolation='nearest')]
         ax.set_title(self.images[path], fontsize=11)
         # These are actual output pixels, not the alignment viewer's reference grid.
         ax.set_xlabel('Stack x (pixels)')
         ax.set_ylabel('Stack y (pixels)')
-        self.figure.tight_layout()
         self.toolbar.update()
+        self.reset_display()
+        self.update_coordinates()
         self.status.set('Select at least three isolated stars, preferably six or more, then Match Gaia.')
         self.apply_theme()
 
@@ -190,6 +208,8 @@ class AstrometryWorkspace:
     def invalidate(self):
         self.matches.delete(*self.matches.get_children())
         self.solution = None
+        self._selected_match = None
+        self.update_coordinates()
         self.save_button.configure(state='disabled')
         self.report.set('')
         if hasattr(self.app, 'binary'):
@@ -240,7 +260,86 @@ class AstrometryWorkspace:
             self.overlays.extend(ax.plot(t['predicted_x'],t['predicted_y'],'+',color='#007bbc',ms=9))
         else:
             self.status.set(f'{len(self.points)} stars selected · at least 3 required; 6 or more recommended.')
+        if self.solution is not None and self._selected_match is not None:
+            selected = self.solution.matches[self.solution.matches['image_index'] == self._selected_match]
+            if len(selected):
+                row = selected[0]
+                self.overlays.extend(ax.plot(row['x'], row['y'], 'o', mfc='none', mec='#cf25bd',
+                                             mew=2.5, ms=23, zorder=10, scalex=False, scaley=False))
+                left = row['x'] > np.mean(ax.get_xlim())
+                below = row['y'] > np.mean(ax.get_ylim())
+                label = ax.annotate(f"Star {int(row['image_index'])} · Gaia {int(row['source_id'])}",
+                    (row['x'], row['y']), xytext=(-12 if left else 12, -15 if below else 15),
+                    ha='right' if left else 'left', va='top' if below else 'bottom',
+                    textcoords='offset points', fontsize=9,
+                    color='#cf25bd', zorder=11, annotation_clip=True,
+                    bbox=dict(facecolor='white', edgecolor='#cf25bd', alpha=.9, pad=3))
+                label.set_in_layout(False)
+                self.overlays.append(label)
         self.apply_theme()
+
+    def highlight_match(self, _=None):
+        selected = self.matches.selection()
+        self._selected_match = int(selected[0]) if selected and self.solution is not None else None
+        if self._selected_match is not None:
+            rows = self.solution.matches[self.solution.matches['image_index'] == self._selected_match]
+            if len(rows):
+                x, y = float(rows[0]['x']), float(rows[0]['y'])
+                self._reveal_position(x, y)
+                self._cursor_xy = (x, y)
+                self.update_coordinates()
+        if self.data is not None:
+            self.draw_stars()
+
+    def _reveal_position(self, x, y):
+        """Keep the zoom level; pan only when the selected star is off-screen."""
+        ax = self.figure.axes[0]
+        xlim, ylim = ax.get_xlim(), ax.get_ylim()
+        if min(xlim) <= x <= max(xlim) and min(ylim) <= y <= max(ylim):
+            return
+        def limits(old, value, size):
+            width = abs(old[1]-old[0])
+            center = np.clip(value, -.5+width/2, size-.5-width/2) if width < size else (size-1)/2
+            bounds = (center-width/2, center+width/2)
+            return bounds[::-1] if old[0] > old[1] else bounds
+        self.toolbar.push_current()
+        ax.set_xlim(limits(xlim, x, self.data.shape[1]))
+        ax.set_ylim(limits(ylim, y, self.data.shape[0]))
+        self.toolbar.push_current()
+
+    def cursor_moved(self, event):
+        if self.data is None or event.inaxes not in self.figure.axes or event.xdata is None or event.ydata is None:
+            self.cursor_left()
+            return
+        x, y = float(event.xdata), float(event.ydata)
+        h, w = self.data.shape
+        self._cursor_xy = (x, y) if -.5 <= x < w-.5 and -.5 <= y < h-.5 else None
+        self.update_coordinates()
+
+    def cursor_left(self, _=None):
+        self._cursor_xy = None
+        self.update_coordinates()
+
+    def update_coordinates(self):
+        wcs = self.solution.wcs if self.solution is not None else self._header_wcs
+        if self._cursor_xy is None:
+            self.coordinates.set('ICRS: move the pointer over the image.' if wcs is not None else
+                                 'ICRS unavailable — match Gaia to calibrate this image.')
+            return
+        x, y = self._cursor_xy
+        pixels = f'x {x:.2f}, y {y:.2f} px'
+        if wcs is None:
+            self.coordinates.set('ICRS unavailable — match Gaia first.  |  '+pixels)
+            return
+        try:
+            from astropy import units as u
+            sky = wcs.pixel_to_world(x, y).icrs
+            if not np.isfinite([sky.ra.deg, sky.dec.deg]).all(): raise ValueError('Outside WCS')
+            ra = sky.ra.to_string(unit=u.hourangle, sep=':', precision=3, pad=True)
+            dec = sky.dec.to_string(unit=u.deg, sep=':', precision=2, pad=True, alwayssign=True)
+            self.coordinates.set(f'ICRS  RA {ra}  Dec {dec}  |  {pixels}')
+        except (ValueError, TypeError, AttributeError):
+            self.coordinates.set('ICRS unavailable at this position.  |  '+pixels)
 
     def set_busy(self, busy):
         self.busy=busy
@@ -341,10 +440,12 @@ class AstrometryWorkspace:
                         self.draw_stars()
                     else:
                         self.solution=value[1]
+                        self._selected_match = None
+                        self.update_coordinates()
                         r=self.solution
                         self.matches.delete(*self.matches.get_children())
                         for row in r.matches:
-                            self.matches.insert('', 'end', values=(int(row['image_index']),str(row['source_id']),
+                            self.matches.insert('', 'end', iid=str(int(row['image_index'])), values=(int(row['image_index']),str(row['source_id']),
                                 f"{row['gaia_ra']:.8f}",f"{row['gaia_dec']:.8f}",f"{row['residual_arcsec']:.4f}"))
                         center=r.wcs.pixel_to_world((self.data.shape[1]-1)/2,(self.data.shape[0]-1)/2)
                         self.report.set(f'Scale: {r.scale_arcsec:.6f} ± {r.scale_std:.6f} arcsec/pixel   |   '

@@ -46,6 +46,15 @@ To calibrate a stack:
    **Cancel matching** stops at the next cancellation check (network requests
    have a 25-second timeout). The table shows Gaia IDs, propagated coordinates
    and residuals. Green circles are matched stars; blue crosses are predictions.
+   Select a table row to highlight that star with a larger magenta ring and its
+   Gaia ID on the image. Off-screen selections pan into view at the current zoom;
+   **Back** restores the previous view. The bottom-left readout follows the cursor
+   in ICRS RA (hours:minutes:seconds) and Dec (degrees:minutes:seconds), alongside
+   zero-based output x/y. It uses the fitted observation-epoch solution or an
+   existing celestial FITS WCS; uncalibrated images show no guessed sky coordinates.
+   The **Home**, **Back**, **Forward**, **Pan**, **Zoom**, **Save figure** and **Display**
+   controls are shared with Align and stack. Stretch, palette, brightness,
+   contrast and black/white percentiles change visualization only.
 6. **Save calibrated FITS** writes a new image with celestial WCS, pixel scale,
    north angle, formal 1-sigma uncertainties, an `ASTROMETRY` match table and
    `ASTROCOV` fit covariance. Original pixels and other HDUs are preserved;

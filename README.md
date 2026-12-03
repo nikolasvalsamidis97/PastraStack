@@ -108,11 +108,13 @@ feature; use the updated source/local development app until the next release.
 ### Binary and triple PSF fitting
 
 The **PSF fitting** tab becomes available after opening/producing a stack.
-Its plot area has five full-size tabs: **Select stars**, **Fit data**, **PSF model**,
-**Residual**, and **3D residual**. Navigation and **Save figure** apply to the
-visible plot, with separate view histories. Fit updates preserve the selected
-tab and 2D zoom; the 3D view retains its rotation. Choosing a selection role
-returns to **Select stars**.
+Its plot area has two equally sized panes: a permanent selection preview on the
+left and **Fit data**, **PSF model**, **Residual**, and **3D residual** tabs on the
+right. **Navigate: Preview / Results** chooses which pane the navigation and
+**Save figure** buttons control; clicking a plot also selects its pane. Each
+plot keeps its own view history. Fit updates preserve the selected result tab
+and 2D zoom; the 3D view retains its rotation. Choosing a selection role activates
+the left preview without changing the right-hand result tab.
 It uses the same labelled navigation buttons and **Display** controls as the
 other tabs: stretch, palette, brightness, contrast and black/white percentiles.
 The single selection preview shows the target image for A/B/C and for a reference

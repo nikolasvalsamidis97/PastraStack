@@ -62,7 +62,8 @@ def main():
             b.role_changed()
             b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax,
                                           xdata=point[0], ydata=point[1]))
-        assert len(b.plot_tabs.tabs()) == 5
+        assert len(b.plot_tabs.tabs()) == 4
+        assert str(b.plot_pages['selection']) not in b.plot_tabs.tabs()
         assert all(len(figure.axes) == 1 for figure in b.plot_figures.values())
         assert len(b.selection_ax.lines) == 3  # A, B and reference share one image.
         b.selection_ax.set_xlim(40, 90); b.selection_ax.set_ylim(50, 100)
@@ -97,13 +98,21 @@ def main():
             np.testing.assert_allclose(b.result.positions, xy, atol=.01)
             assert len(b.measurements.get_children()) == 1
             assert b.preview is not None and b.surface_ax.collections
-            # Each plot fills its own tab and has independent navigation.
+            # Preview stays visible beside equally sized, tabbed results.
             for key, page in b.plot_pages.items():
-                b.plot_tabs.select(page); root.update()
+                if key == 'selection': continue
+                b.plot_tabs.select(page); b.plot_changed(); root.update()
                 assert b.figure is b.plot_figures[key]
                 assert b.canvas is b.plot_canvases[key] and b.toolbar is b.plot_toolbars[key]
+                assert b.plot_canvases['selection'].get_tk_widget().winfo_ismapped()
+                assert b.canvas.get_tk_widget().winfo_ismapped()
+                assert abs(b.selection_pane.winfo_width()-b.plot_tabs.winfo_width()) <= 1
                 assert len(b.figure.axes) == 1
                 assert b.figure.axes[0].get_subplotspec().get_gridspec().get_geometry() == (1, 1)
+            geometry = root.geometry()
+            root.geometry('1180x760'); root.update()
+            assert abs(b.selection_pane.winfo_width()-b.plot_tabs.winfo_width()) <= 1
+            root.geometry(geometry); root.update()
             b.plot_tabs.select(b.plot_pages['data']); b.plot_changed()
             target_view = b.selection_ax.get_xlim()
             b.data_ax.set_xlim(10, 25); b.data_ax.set_ylim(12, 27)
@@ -119,6 +128,11 @@ def main():
                 save_active.assert_called_once()
             b.pick.set(True); b.select_mode()
             assert b.figure is b.plot_figures['selection']
+            assert b.plot_tabs.select() == str(b.plot_pages['data'])
+            b.navigation_pane.set('results'); b.navigation_pane_changed()
+            assert b.toolbar is b.plot_toolbars['data']
+            b.plot_pressed('selection', SimpleNamespace(button=3, inaxes=b.selection_ax, xdata=0, ydata=0))
+            assert b.navigation_pane.get() == 'selection' and b.toolbar is b.plot_toolbars['selection']
             result = b.result
             positions = result.positions.copy()
             residual = b.preview['residual'].copy()

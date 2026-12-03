@@ -113,14 +113,22 @@ class BinaryWorkspace(PlotControlsMixin):
                          same_button, clear_button, self.fit_button, self.type_selector, id_entry,
                          *self.aperture_widgets, batch_button]
         self.batch = None
-        self.plot_tabs = ttk.Notebook(parent)
-        self.plot_tabs.grid(row=1, column=0, sticky='nsew')
+        self.plot_area = ttk.Frame(parent)
+        self.plot_area.grid(row=1, column=0, sticky='nsew')
+        self.plot_area.rowconfigure(0, weight=1)
+        self.plot_area.columnconfigure((0, 1), weight=1, uniform='plot_panes')
+        self.selection_pane = ttk.Frame(self.plot_area)
+        self.selection_pane.grid(row=0, column=0, sticky='nsew')
+        ttk.Label(self.selection_pane, text='Selection preview', padding=(6, 5)).pack(fill='x')
+        self.plot_tabs = ttk.Notebook(self.plot_area)
+        self.plot_tabs.grid(row=0, column=1, sticky='nsew')
         self.plot_pages, self.plot_figures, self.plot_canvases = {}, {}, {}
         for key, title in [('selection', 'Select stars'), ('data', 'Fit data'), ('model', 'PSF model'),
                            ('residual', 'Residual'), ('surface', '3D residual')]:
-            page = ttk.Frame(self.plot_tabs)
-            self.plot_tabs.add(page, text=title)
-            figure = Figure(figsize=(12, 7), dpi=100, layout='constrained')
+            page = self.selection_pane if key == 'selection' else ttk.Frame(self.plot_tabs)
+            if key != 'selection':
+                self.plot_tabs.add(page, text=title)
+            figure = Figure(figsize=(6, 7), dpi=100, layout='constrained')
             canvas = FigureCanvasTkAgg(figure, master=page)
             canvas.get_tk_widget().pack(fill='both', expand=True)
             self.plot_pages[key], self.plot_figures[key], self.plot_canvases[key] = page, figure, canvas
@@ -133,8 +141,17 @@ class BinaryWorkspace(PlotControlsMixin):
         for key, canvas in self.plot_canvases.items():
             if key != 'selection':
                 self.plot_toolbars[key] = NavigationToolbar2Tk(canvas, self.image_toolbar_frame, pack_toolbar=False)
-        self.plot_canvases['selection'].mpl_connect('button_press_event', self.select_star)
+        self.navigation_pane = tk.StringVar(value='selection')
+        ttk.Label(self.image_toolbar_frame, text='Navigate:').pack(side='left', padx=(14, 4))
+        for text, value in [('Preview', 'selection'), ('Results', 'results')]:
+            help_tip(ttk.Radiobutton(self.image_toolbar_frame, text=text, value=value,
+                                    variable=self.navigation_pane, command=self.navigation_pane_changed),
+                     'Choose which pane the navigation and Save figure buttons control. Clicking a plot also selects its pane.').pack(side='left', padx=4)
+        for key, canvas in self.plot_canvases.items():
+            canvas.mpl_connect('button_press_event', lambda event, key=key: self.plot_pressed(key, event))
+        self._last_result_tab = self.plot_tabs.select()
         self.plot_tabs.bind('<<NotebookTabChanged>>', self.plot_changed)
+        self.plot_tabs.bind('<ButtonRelease-1>', lambda event: self.plot_changed())
         self.measurements = ttk.Treeview(parent, columns=('pair', 'sep', 'pa', 'ratio'), show='headings', height=3)
         for key, title in [('pair', 'Pair'), ('sep', 'Separation (arcsec)'), ('pa', 'Position angle (deg E of N)'), ('ratio', 'Brightness ratio (second / first)')]:
             self.measurements.heading(key, text=title)
@@ -145,18 +162,34 @@ class BinaryWorkspace(PlotControlsMixin):
         self.app.root.after(150, self.poll)
         self.update_modes()
 
-    def plot_changed(self, _=None):
+    def result_plot_key(self):
         selected = self.plot_tabs.select()
-        key = next((key for key, page in self.plot_pages.items() if str(page) == selected), 'selection')
+        return next((key for key, page in self.plot_pages.items() if str(page) == selected), 'data')
+
+    def activate_plot(self, key):
         self.figure, self.canvas = self.plot_figures[key], self.plot_canvases[key]
         self.toolbar = self.plot_toolbars[key]
+        self.navigation_pane.set('selection' if key == 'selection' else 'results')
         self.refresh_navigation()
         self.apply_theme()
 
+    def plot_changed(self, event=None):
+        selected = self.plot_tabs.select()
+        if event is None or selected != self._last_result_tab:
+            self.activate_plot(self.result_plot_key())
+        self._last_result_tab = selected
+
+    def navigation_pane_changed(self):
+        self.activate_plot('selection' if self.navigation_pane.get() == 'selection' else self.result_plot_key())
+
+    def plot_pressed(self, key, event):
+        self.activate_plot(key)
+        if key == 'selection':
+            self.select_star(event)
+
     def select_mode(self):
         if self.pick.get():
-            self.plot_tabs.select(self.plot_pages['selection'])
-            self.plot_changed()
+            self.activate_plot('selection')
         super().select_mode()
 
     def update_modes(self):
@@ -309,7 +342,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.pick.set(True); self.select_mode()
 
     def select_star(self, event):
-        if self.busy or self.data is None or not self.pick.get() or self.toolbar.mode or event.button != 1: return
+        if self.busy or self.data is None or not self.pick.get() or self.plot_toolbars['selection'].mode or event.button != 1: return
         role = self.role.get()
         if (event.inaxes is not self.selection_ax or event.xdata is None or event.ydata is None
                 or self._selection_source != self.selection_source()): return
@@ -441,7 +474,8 @@ class BinaryWorkspace(PlotControlsMixin):
     def apply_theme(self):
         for figure in self.plot_figures.values():
             self.app.theme.figure(figure)
-        self.canvas.draw_idle()
+        self.plot_canvases['selection'].draw_idle()
+        self.plot_canvases[self.result_plot_key()].draw_idle()
         if self.batch is not None: self.batch.apply_theme()
 
     def set_busy(self, busy):

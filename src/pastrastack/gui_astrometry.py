@@ -68,11 +68,15 @@ class AstrometryWorkspace(PlotControlsMixin):
         actions = ttk.Frame(controls)
         actions.grid(row=2, column=0, columnspan=3, sticky='ew', pady=(8, 0))
         self.pick = tk.BooleanVar(value=True)
+        self.removing_stars = False
         self.pick_button = help_tip(ttk.Checkbutton(actions, text='Select stars', variable=self.pick, command=self.select_mode),
                                    'Click at least three isolated stars, spread across the image. Centres are fitted locally. Click a selected circle again to remove it. Six or more stars are recommended. Pan/zoom modes temporarily suspend selection.')
         self.pick_button.pack(side='left')
         self.find_button = ttk.Button(actions, text='Find stars', command=self.find_stars)
         self.find_button.pack(side='left', padx=4)
+        self.remove_button = help_tip(ttk.Button(actions, text='Remove stars', command=self.remove_mode),
+            'Toggle removal mode, then click marked stars to remove them. Empty-space clicks do nothing. Select stars, Pan or Zoom exits removal mode.')
+        self.remove_button.pack(side='left', padx=4)
         self.clear_button = ttk.Button(actions, text='Clear stars', command=self.clear)
         self.clear_button.pack(side='left', padx=4)
         self.cancel_button = ttk.Button(actions, text='Cancel matching', command=self.cancel, state='disabled')
@@ -82,7 +86,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.csv_button = help_tip(ttk.Button(actions, text='Export reference CSV', command=self.export_csv),
             'Export selected reference-star positions in zero-based output pixels, plus Gaia IDs and residuals when matched.')
         self.csv_button.pack(side='left', padx=4)
-        self.widgets += [self.selector,self.match_button,self.pick_button,self.find_button,self.clear_button,self.csv_button]
+        self.widgets += [self.selector,self.match_button,self.pick_button,self.find_button,self.remove_button,self.clear_button,self.csv_button]
         self.figure = Figure(figsize=(10, 7), dpi=100, facecolor='#f8fafc', layout='constrained')
         self.canvas = FigureCanvasTkAgg(self.figure, master=parent)
         self.canvas.get_tk_widget().grid(row=1, column=0, sticky='nsew')
@@ -222,18 +226,51 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.invalidate()
         self.draw_stars()
 
+    def remove_mode(self):
+        if self.busy:
+            return
+        self.removing_stars = not self.removing_stars
+        self.pick.set(False)
+        if str(self.toolbar.mode) == 'pan/zoom':
+            self.toolbar.pan()
+        elif str(self.toolbar.mode) == 'zoom rect':
+            self.toolbar.zoom()
+        self.refresh_navigation()
+
+    def select_mode(self):
+        if self.pick.get():
+            self.removing_stars = False
+        super().select_mode()
+
+    def navigate(self, mode):
+        self.removing_stars = False
+        super().navigate(mode)
+
+    def refresh_navigation(self):
+        super().refresh_navigation()
+        self.remove_button.configure(style='Active.TButton' if self.removing_stars else 'TButton')
+
     def select_star(self, event):
-        if (self.busy or self.data is None or not self.pick.get() or self.toolbar.mode
-                or event.button != 1 or event.inaxes not in self.figure.axes):
+        if (self.busy or self.data is None or not (self.pick.get() or self.removing_stars) or self.toolbar.mode
+                or event.button != 1 or event.inaxes not in self.figure.axes
+                or event.xdata is None or event.ydata is None):
             return
         from .astrometry import centroid, CalibrationError
         location = np.array([event.xdata,event.ydata])
-        for i, point in enumerate(self.points):
-            if np.linalg.norm(location-[point['x'],point['y']])<6:
+        if self.points:
+            # Hit-test the visible marker, independent of image zoom and drizzle
+            # scale. Where markers overlap, remove only the closest one.
+            transform = event.inaxes.transData
+            positions = transform.transform([[p['x'], p['y']] for p in self.points])
+            distances = np.linalg.norm(positions-transform.transform(location), axis=1)
+            i = int(np.argmin(distances))
+            if distances[i] <= 8*self.figure.dpi/72:
                 self.points.pop(i)
                 self.invalidate()
                 self.draw_stars()
                 return
+        if self.removing_stars:
+            return
         if len(self.points)>=30:
             self.status.set('Select at most 30 stars; remove a circle before adding another.')
             return

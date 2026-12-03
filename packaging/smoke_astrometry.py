@@ -70,7 +70,28 @@ def main():
                 a.find_stars();state=1
             elif state==1:
                 assert len(a.points)==8
-                a.match();assert a.selector.instate(['disabled']);state=2
+                original_points = list(a.points)
+                ax = a.figure.axes[0]
+                a.navigation_buttons['Pan'].invoke()
+                a.remove_button.invoke()
+                assert a.removing_stars and not a.pick.get() and not a.toolbar.mode
+                assert a.remove_button.cget('style') == 'Active.TButton'
+                # Empty space cannot accidentally add a new candidate.
+                a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=0.,ydata=0.))
+                assert len(a.points)==8
+                for _ in range(2):
+                    point = a.points[0]
+                    # Click near the circle edge in screen units, not data pixels.
+                    screen = ax.transData.transform([point['x'],point['y']])
+                    click = ax.transData.inverted().transform(screen+[5*a.figure.dpi/72,0])
+                    a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=click[0],ydata=click[1]))
+                assert len(a.points)==6 and a.removing_stars
+                a.navigation_buttons['Zoom'].invoke()
+                assert not a.removing_stars and a.toolbar.mode
+                a.remove_button.invoke(); assert a.removing_stars and not a.toolbar.mode
+                a.pick.set(True); a.select_mode(); assert not a.removing_stars
+                a.points = original_points; a.draw_stars()
+                a.match();assert a.selector.instate(['disabled']) and a.remove_button.instate(['disabled']);state=2
             elif state==2:
                 assert a.solution is not None,errors
                 assert len(a.solution.matches)==8
@@ -120,7 +141,13 @@ def main():
                 assert saved.is_file()
                 np.testing.assert_array_equal(fits.getdata(saved),image)
                 assert fits.getheader(saved)['ASTNMAT']==8
-                # Changing the catalogue epoch invalidates the displayed solution.
+                # Removing a reference invalidates its old calibration/table.
+                a.toolbar.home()
+                point = a.points[0]
+                a.remove_button.invoke()
+                a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=point['x'],ydata=point['y']))
+                assert len(a.points)==7 and a.solution is None
+                assert not a.matches.get_children() and a.save_button.instate(['disabled'])
                 a.date.set('2026-03-21');assert a.solution is None
                 assert a.save_button.instate(['disabled'])
                 state=3;a.match();root.after(200,a.cancel)

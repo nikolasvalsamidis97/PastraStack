@@ -39,7 +39,10 @@ To calibrate a stack:
    The scale hint is optional and refers to output pixels (halve it for drizzle
    with output pixel width 0.5). Dates are required, not guessed from filenames.
 4. Click isolated stars with **Select stars**, or use **Find stars** and inspect
-   the candidates. Click a selected circle again to remove it. Select at least
+   the candidates. Enable **Remove stars**, then click unwanted circles to remove
+   them without adding new candidates; empty-space clicks do nothing. **Select
+   stars**, **Pan** or **Zoom** exits removal mode. Removing a reference clears
+   the old calibration, so run **Match Gaia** again afterwards. Select at least
    three non-collinear stars, preferably six or more spread across the image.
    Galaxy cores, saturated stars and blends are poor reference candidates.
 5. Click **Match Gaia**. Catalogue requests and fitting run in the background;

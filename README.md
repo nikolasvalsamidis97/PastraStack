@@ -110,6 +110,10 @@ feature; use the updated source/local development app until the next release.
 The **PSF fitting** tab becomes available after opening/producing a stack.
 It uses the same labelled navigation buttons and **Display** controls as the
 other tabs: stretch, palette, brightness, contrast and black/white percentiles.
+The single selection preview shows the target image for A/B/C and for a reference
+in that image. If a separate PSF file is loaded, choosing **PSF reference** shows
+that file in the same preview; choosing A/B/C returns to the target. Each file
+retains its own pan/zoom view, and markers belong only to their source image.
 Target and reference images use their own percentile limits; fit data and model
 share limits for comparison. Residual maps and the 3D surface retain a signed
 colour scale centred on zero. Display choices persist during fit updates and
@@ -123,7 +127,8 @@ resume selecting components.
    and give it a unique **System ID**. Click component **A**, then **B**, in the
    target panel. Select **C** for a real triple. Approximate clicks are sufficient; the search radius bounds each
    component's movement in x and y. Labels retain click order, not brightness.
-3. For close binaries/real triples, select an isolated **PSF reference** in the lower-left image. Alternatively,
+3. For close binaries/real triples, choose **PSF reference** in the role selector
+   and click an isolated star in the same preview. Alternatively,
    **Load PSF FITS** opens a separate stacked reference-star image. Use the same
    output pixel scale, filter and similar observing conditions. Known mismatched
    scales/filters are rejected; missing metadata must be checked by the user.

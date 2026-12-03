@@ -48,10 +48,12 @@ def main():
             b.measurement_type.set('Close binary' if index == 0 else 'Wide binary'); b.type_changed()
             assert str(b.aperture_widgets[0].cget('state')) == ('normal' if index else 'disabled')
             for role, xy in zip(('A', 'B'), points[index]):
-                b.role.set(role); b.select_star(SimpleNamespace(button=1, inaxes=b.target_ax, xdata=xy[0]+.2, ydata=xy[1]-.2))
+                b.role.set(role); b.role_changed()
+                b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax, xdata=xy[0]+.2, ydata=xy[1]-.2))
             if not index:
                 b.role.set('PSF reference')
-                b.select_star(SimpleNamespace(button=1, inaxes=b.psf_ax, xdata=ref[0], ydata=ref[1]))
+                b.role_changed()
+                b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax, xdata=ref[0], ydata=ref[1]))
             batch.add_current()
         assert len(batch.jobs) == 2, errors
         list_path = folder/'queue.csv'; save_jobs(list_path, batch.jobs)

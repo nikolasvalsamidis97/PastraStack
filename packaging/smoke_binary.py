@@ -59,8 +59,34 @@ def main():
         b.radius.set('16')
         for role, point in [('A', xy[0]+.3), ('B', xy[1]+.3), ('PSF reference', ref)]:
             b.role.set(role)
-            b.select_star(SimpleNamespace(button=1, inaxes=b.psf_ax if role=='PSF reference' else b.target_ax,
+            b.role_changed()
+            b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax,
                                           xdata=point[0], ydata=point[1]))
+        assert len(b.figure.axes) == 5
+        assert len(b.selection_ax.lines) == 3  # A, B and reference share one image.
+        b.selection_ax.set_xlim(40, 90); b.selection_ax.set_ylim(50, 100)
+        b.role.set('A'); b.role_changed()
+        np.testing.assert_allclose(b.selection_ax.get_xlim(), [40, 90])
+        # A separate reference uses the same preview, without target markers.
+        external = folder/'reference.fits'
+        y2, x2 = np.indices((100, 110))
+        reference_image = 80+4000*np.exp(-((x2-42.3)**2/5+(y2-51.2)**2/8))
+        fits.writeto(external, reference_image, header)
+        with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=str(external)):
+            b.open_psf()
+        assert len(b.figure.axes) == 5 and len(b.selection_ax.lines) == 0, (errors, b.psf_path, b.role.get(), b._selection_source)
+        np.testing.assert_array_equal(b.selection_ax.images[0].get_array(), reference_image)
+        b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax, xdata=42.3, ydata=51.2))
+        assert len(b.selection_ax.lines) == 1
+        b.role.set('A'); b.role_changed()
+        assert len(b.selection_ax.lines) == 2  # External reference is not drawn on target.
+        np.testing.assert_allclose(b.selection_ax.get_xlim(), [40, 90])
+        np.testing.assert_array_equal(b.selection_ax.images[0].get_array(), image)
+        b.same_psf()
+        b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax, xdata=ref[0], ydata=ref[1]))
+        assert len(b.selection_ax.lines) == 3 and b.psf_data is None
+        b.toolbar.home()
+        np.testing.assert_allclose(b.selection_ax.get_xlim(), [-.5, image.shape[1]-.5])
         b.fit()
         assert b.busy and b.selector.instate(['disabled'])
         def finish():
@@ -96,7 +122,7 @@ def main():
             assert b.residual_ax.images[0].get_cmap().name == 'RdBu_r'
             assert b.surface_ax.collections[0].get_cmap().name == 'RdBu_r'
             from matplotlib.colors import to_rgba
-            assert to_rgba(b.target_ax.lines[0].get_markeredgecolor()) == to_rgba('#00a6c8')
+            assert to_rgba(b.selection_ax.lines[0].get_markeredgecolor()) == to_rgba('#00a6c8')
             saved = folder/'measurements'
             with patch('pastrastack.gui_binary.filedialog.asksaveasfilename', return_value=str(saved)):
                 b.export()

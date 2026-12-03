@@ -20,6 +20,8 @@ class BinaryWorkspace(PlotControlsMixin):
         self.root, self.theme = app.root, app.theme
         self.arrays, self.artists = [], []
         self._fit_artists = []
+        self._selection_views = {}
+        self._selection_source = None
         self.images = {}
         self.current_path = None
         self.data = self.header = self.psf_data = self.psf_path = None
@@ -42,7 +44,7 @@ class BinaryWorkspace(PlotControlsMixin):
         open_button = ttk.Button(controls, text='Open stacked FITS', command=self.open_image)
         open_button.grid(row=0, column=2, padx=4)
         reference_button = help_tip(ttk.Button(controls, text='Load PSF FITS', command=self.open_psf),
-            'Choose a stacked reference-star image with the same pixel sampling, filter and similar observing conditions. Then click its isolated star in the lower-left panel.')
+            'Choose a stacked reference-star image with the same pixel sampling, filter and similar observing conditions. The selection preview shows this file when the PSF reference role is selected.')
         reference_button.grid(row=0, column=3, padx=4)
         same_button = ttk.Button(controls, text='PSF from this image', command=self.same_psf)
         same_button.grid(row=0, column=4, padx=4)
@@ -77,8 +79,9 @@ class BinaryWorkspace(PlotControlsMixin):
         self.pick_button.pack(side='left')
         self.role_selector = help_tip(ttk.Combobox(fields, textvariable=self.role,
             values=('A', 'B', 'C', 'PSF reference'), state='readonly', width=14),
-            'Click A then B in the target image. C is optional for a triple. Select an isolated PSF reference in the lower-left panel. Labels retain click order; brightness ratio is second / first.')
+            'Choose A, B, optional C, or PSF reference, then click in the same selection preview. A separate PSF file appears only for the PSF reference role. Labels retain click order; brightness ratio is second / first.')
         self.role_selector.pack(side='left', padx=4)
+        self.role_selector.bind('<<ComboboxSelected>>', self.role_changed)
         self.radius = tk.StringVar(value='20')
         self.smoothing = tk.StringVar(value='10')
         self.search = tk.StringVar(value='4')
@@ -187,6 +190,8 @@ class BinaryWorkspace(PlotControlsMixin):
             name, suffix = f'{base}_{suffix}', suffix+1
         self.system_id.set(name)
         self.data, self.header = data, header
+        self._selection_views = {}
+        self._selection_source = None
         self.psf_data = self.psf_path = None
         self.clear()
         self.fit_button.configure(state='normal')
@@ -213,7 +218,7 @@ class BinaryWorkspace(PlotControlsMixin):
             data, header = self.read_image(path)
             from .single_image import header_pixel_scale
             a, b = header_pixel_scale(self.header), header_pixel_scale(header)
-            if a and b and not np.isclose(a, b, rtol=.02):
+            if a is not None and b is not None and not np.allclose(a, b, rtol=.02, atol=0):
                 raise ValueError('The reference and target have different pixel scales. Supply a PSF with matching sampling.')
             f1, f2 = self.header.get('FILTER'), header.get('FILTER')
             if f1 and f2 and str(f1).strip().lower() != str(f2).strip().lower():
@@ -224,21 +229,35 @@ class BinaryWorkspace(PlotControlsMixin):
         self.points.pop('PSF reference', None)
         self.role.set('PSF reference'); self.invalidate(); self.draw()
         self.app.history.remember('psf', Path(path).parent)
-        self.status.set('Click an isolated reference in the lower-left panel. Verify matching sampling, filter and observing conditions.')
+        self.pick.set(True); self.select_mode()
+        self.status.set('Click an isolated reference in the selection preview. Choose A, B or C to return to the target image.')
 
     def same_psf(self):
         if self.data is None: return
         self.psf_data = self.psf_path = None
         self.points.pop('PSF reference', None)
         self.role.set('PSF reference'); self.invalidate(); self.draw()
+        self.pick.set(True); self.select_mode()
+
+    def role_changed(self, _=None):
+        if self.busy:
+            return
+        self.pick.set(True); self.select_mode()
+        if self.data is not None:
+            self.draw()
+
+    def selection_source(self):
+        external = (self.role.get() == 'PSF reference' and self.psf_data is not None
+                    and self.measurement_type.get() != 'Wide binary')
+        return ('psf', self.psf_path) if external else ('target', self.current_path)
 
     def invalidate(self, *_):
         self.result = None
         self.preview = None
         self._fit_artists = []
-        self.arrays, self.artists = self.arrays[:2], self.artists[:2]
+        self.arrays, self.artists = self.arrays[:1], self.artists[:1]
         if hasattr(self, '_display_levels'):
-            self._display_levels = self._display_levels[:2]
+            self._display_levels = self._display_levels[:1]
         if hasattr(self, 'export_button'): self.export_button.configure(state='disabled')
         if hasattr(self, 'report'): self.report.set('')
         if hasattr(self, 'measurements'): self.measurements.delete(*self.measurements.get_children())
@@ -253,8 +272,8 @@ class BinaryWorkspace(PlotControlsMixin):
     def select_star(self, event):
         if self.busy or self.data is None or not self.pick.get() or self.toolbar.mode or event.button != 1: return
         role = self.role.get()
-        axis = self.psf_ax if role == 'PSF reference' else self.target_ax
-        if event.inaxes is not axis or event.xdata is None: return
+        if (event.inaxes is not self.selection_ax or event.xdata is None or event.ydata is None
+                or self._selection_source != self.selection_source()): return
         xy = (event.xdata, event.ydata)
         if role == 'PSF reference':
             from .astrometry import centroid, CalibrationError
@@ -266,53 +285,68 @@ class BinaryWorkspace(PlotControlsMixin):
         self.points[role] = xy
         if role == 'C': self.measurement_type.set('Real triple'); self.update_modes()
         if role == 'A': self.role.set('B')
+        elif role == 'B' and self.measurement_type.get() == 'Real triple': self.role.set('C')
         elif role == 'B' and self.measurement_type.get() != 'Wide binary': self.role.set('PSF reference')
+        elif role == 'C': self.role.set('PSF reference')
         self.invalidate(); self.draw()
-        self.status.set('Selected: '+', '.join(self.points)+'. Optional C adds a third component; click Fit PSFs when ready.')
+        self.status.set('Selected: '+', '.join(self.points)+'. Choose a role to edit it; click Measure system when ready.')
 
     def draw(self):
         from matplotlib.patches import Circle
+        if self._selection_source is not None and hasattr(self, 'selection_ax'):
+            self._selection_views[self._selection_source] = (self.selection_ax.get_xlim(), self.selection_ax.get_ylim())
+        self._selection_source = self.selection_source()
+        external = self._selection_source[0] == 'psf'
         self.figure.clear()
         self.arrays, self.artists, self._fit_artists = [], [], []
-        self.target_ax = self.figure.add_subplot(231)
-        self.psf_ax = self.figure.add_subplot(234)
-        for ax, data, title in [(self.target_ax, self.data, 'Target: select A, B (optional C)'),
-                               (self.psf_ax, self.data if self.psf_data is None or self.measurement_type.get() == 'Wide binary' else self.psf_data, 'Empirical PSF reference')]:
-            self.arrays.append(np.ma.masked_invalid(data))
-            self.artists.append(ax.imshow(self.arrays[-1], origin='lower', interpolation='nearest'))
-            ax.set_title(title, fontsize=10)
-            ax.set_xlabel('x (output pixels)', fontsize=8); ax.set_ylabel('y (output pixels)', fontsize=8)
-            ax.tick_params(labelsize=8)
+        grid = self.figure.add_gridspec(2, 3, width_ratios=(1.6, 1, 1))
+        self.selection_ax = ax = self.figure.add_subplot(grid[:, 0])
+        data = self.psf_data if external else self.data
+        self.arrays.append(np.ma.masked_invalid(data))
+        self.artists.append(ax.imshow(self.arrays[0], origin='lower', interpolation='nearest'))
+        title = f'PSF reference file: {Path(self.psf_path).name}' if external else 'Target image'
+        ax.set_title(title+'\nClick to select: '+self.role.get(), fontsize=10)
+        ax.set_xlabel('x (output pixels)', fontsize=8); ax.set_ylabel('y (output pixels)', fontsize=8)
+        ax.tick_params(labelsize=8)
         for role, xy in self.points.items():
             if role == 'PSF reference' and self.measurement_type.get() == 'Wide binary': continue
-            ax = self.psf_ax if role == 'PSF reference' else self.target_ax
-            ax.plot(*xy, '+', color='#00a6c8', ms=12)
+            if external and role != 'PSF reference': continue
+            if not external and role == 'PSF reference' and self.psf_data is not None: continue
+            color = '#cf25bd' if role == 'PSF reference' else '#00a6c8'
+            ax.plot(*xy, '+', color=color, ms=12, scalex=False, scaley=False)
             offset = (6, -12) if role == 'B' else (6, 6)
-            ax.annotate(role, xy, xytext=offset, textcoords='offset points', color='#00a6c8', fontsize=8)
+            label = ax.annotate(role, xy, xytext=offset, textcoords='offset points', color=color, fontsize=8)
+            label.set_in_layout(False)
             if role == 'PSF reference':
-                try: ax.add_patch(Circle(xy, float(self.radius.get()), fill=False, edgecolor='#00a6c8'))
+                try: ax.add_patch(Circle(xy, float(self.radius.get()), fill=False, edgecolor=color))
                 except ValueError: pass
         if self.measurement_type.get() == 'Wide binary':
-            self.psf_ax.set_title('Wide pair: aperture and sky annuli', fontsize=10)
+            ax.set_title('Wide pair: aperture and sky annuli\nClick to select: '+self.role.get(), fontsize=10)
             for role in ('A', 'B'):
                 if role not in self.points: continue
                 for variable in (self.aperture, self.sky_inner, self.sky_outer):
                     try:
                         radius = float(variable.get())
                         if np.isfinite(radius) and radius > 0:
-                            self.psf_ax.add_patch(Circle(self.points[role], radius, fill=False, edgecolor='#00a6c8'))
+                            ax.add_patch(Circle(self.points[role], radius, fill=False, edgecolor='#00a6c8'))
                     except ValueError: pass
-        self.data_ax = self.figure.add_subplot(232)
-        self.model_ax = self.figure.add_subplot(233)
-        self.residual_ax = self.figure.add_subplot(235)
-        self.surface_ax = self.figure.add_subplot(236, projection='3d')
+        ax.set_xlim(-.5, data.shape[1]-.5); ax.set_ylim(-.5, data.shape[0]-.5)
+        self.data_ax = self.figure.add_subplot(grid[0, 1])
+        self.model_ax = self.figure.add_subplot(grid[0, 2])
+        self.residual_ax = self.figure.add_subplot(grid[1, 1])
+        self.surface_ax = self.figure.add_subplot(grid[1, 2], projection='3d')
         self.toolbar.update()
+        self.toolbar.push_current()  # Home always restores the entire displayed image.
+        if self._selection_source in self._selection_views:
+            xlim, ylim = self._selection_views[self._selection_source]
+            ax.set_xlim(xlim); ax.set_ylim(ylim)
+            self.toolbar.push_current()
         self.apply_levels()
         if self.preview is not None: self.draw_residual(self.preview)
         else: self.apply_theme()
 
     def display_groups(self):
-        groups = [(data, [artist]) for data, artist in zip(self.arrays[:2], self.artists[:2])]
+        groups = [(self.arrays[0], self.artists[:1])]
         if self._fit_artists:
             groups.append((np.ma.masked_invalid(self.preview['data']), self._fit_artists))
         return groups
@@ -344,11 +378,11 @@ class BinaryWorkspace(PlotControlsMixin):
         ax.set_xlabel('x', fontsize=8); ax.set_ylabel('y', fontsize=8); ax.set_zlabel('Residual', fontsize=8)
         ax.tick_params(labelsize=7)
         self.report.set(f"Evaluation {values['evaluation']} · RMS {values['rms']:.4g}")
-        self.artists = self.artists[:2]+self._fit_artists
+        self.artists = self.artists[:1]+self._fit_artists
         # Live previews only recompute the small fit cutout's percentiles; the
         # large target/reference images retain cached limits and user settings.
         levels = np.percentile(np.ma.masked_invalid(values['data']).compressed(), self._display_percentiles)
-        self._display_levels = self._display_levels[:2]+[(self._fit_artists, levels)]
+        self._display_levels = self._display_levels[:1]+[(self._fit_artists, levels)]
         self.update_display()
 
     def apply_theme(self):

@@ -108,6 +108,13 @@ feature; use the updated source/local development app until the next release.
 ### Binary and triple PSF fitting
 
 The **PSF fitting** tab becomes available after opening/producing a stack.
+It uses the same labelled navigation buttons and **Display** controls as the
+other tabs: stretch, palette, brightness, contrast and black/white percentiles.
+Target and reference images use their own percentile limits; fit data and model
+share limits for comparison. Residual maps and the 3D surface retain a signed
+colour scale centred on zero. Display choices persist during fit updates and
+do not change measurements. Enable **Select stars** to leave Pan/Zoom mode and
+resume selecting components.
 
 1. Select the same saved stack/group calibrated in the astrometry tab, or use
    **Open stacked FITS** to reopen a previously calibrated image. Calibration

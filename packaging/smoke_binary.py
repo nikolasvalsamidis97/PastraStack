@@ -51,6 +51,11 @@ def main():
         b.add_result({'images': [{'path': str(source), 'title': '100%'}], 'jobs': {}})
         app.workspaces.tab(app.binary_workspace, state='normal')
         app.workspaces.select(app.binary_workspace)
+        assert list(b.navigation_buttons) == list(app.navigation_buttons) == list(app.astrometry.navigation_buttons)
+        b.navigation_buttons['Pan'].invoke()
+        assert b.toolbar.mode and not b.pick.get()
+        b.pick.set(True); b.select_mode()
+        assert not b.toolbar.mode
         b.radius.set('16')
         for role, point in [('A', xy[0]+.3), ('B', xy[1]+.3), ('PSF reference', ref)]:
             b.role.set(role)
@@ -65,6 +70,27 @@ def main():
             np.testing.assert_allclose(b.result.positions, xy, atol=.01)
             assert len(b.measurements.get_children()) == 1
             assert b.preview is not None and b.surface_ax.collections
+            result = b.result
+            positions = result.positions.copy()
+            residual = b.preview['residual'].copy()
+            for stretch in ('Linear', 'Log', 'Asinh', 'Sqrt'):
+                b.stretch.set(stretch); b.update_display()
+            b.brightness.set(.2); b.contrast.set(2); b.update_display()
+            b.slide_percentile('black', 10); b.apply_levels()
+            b.palette.set('viridis'); b.update_display()
+            assert b.data_ax.images[0].norm is b.model_ax.images[0].norm
+            assert all(a.get_cmap().name == 'viridis' for a in b.artists)
+            # A new live preview keeps the chosen controls and fit/model limits.
+            b.draw_residual(b.preview)
+            assert b.stretch.get() == 'Sqrt' and b.black_slider.get() == 10
+            assert b.data_ax.images[0].norm is b.model_ax.images[0].norm
+            assert b.result is result
+            np.testing.assert_array_equal(result.positions, positions)
+            np.testing.assert_array_equal(b.data, image)
+            np.testing.assert_array_equal(b.preview['residual'], residual)
+            assert b.residual_ax.images[0].get_clim()[0] == -b.residual_ax.images[0].get_clim()[1]
+            b.palette.set('gray'); b.reset_display()
+            assert b.black.get() == '5' and b.brightness.get() == 0
             app.theme_switch.invoke(); root.update()
             app.theme_switch.invoke(); root.update()
             assert b.residual_ax.images[0].get_cmap().name == 'RdBu_r'

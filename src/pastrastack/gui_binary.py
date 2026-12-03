@@ -8,14 +8,18 @@ from tkinter import ttk, filedialog, messagebox
 import numpy as np
 
 from .gui_tooltips import help_tip
+from .gui_plot_controls import PlotControlsMixin
 
 
-class BinaryWorkspace:
+class BinaryWorkspace(PlotControlsMixin):
     def __init__(self, parent, app):
         from matplotlib.figure import Figure
-        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
         from .gui import entry
         self.app = app
+        self.root, self.theme = app.root, app.theme
+        self.arrays, self.artists = [], []
+        self._fit_artists = []
         self.images = {}
         self.current_path = None
         self.data = self.header = self.psf_data = self.psf_path = None
@@ -66,7 +70,11 @@ class BinaryWorkspace:
             variable.trace_add('write', self.aperture_changed)
         fields = ttk.Frame(controls); fields.grid(row=2, column=0, columnspan=5, sticky='ew', pady=5)
         self.role = tk.StringVar(value='A')
-        ttk.Label(fields, text='Click to select').pack(side='left')
+        self.pick = tk.BooleanVar(value=True)
+        self.pick_button = help_tip(ttk.Checkbutton(fields, text='Select stars', variable=self.pick,
+                                                   command=self.select_mode),
+            'Enable clicking to select the chosen component or PSF reference. This exits Pan or Zoom mode.')
+        self.pick_button.pack(side='left')
         self.role_selector = help_tip(ttk.Combobox(fields, textvariable=self.role,
             values=('A', 'B', 'C', 'PSF reference'), state='readonly', width=14),
             'Click A then B in the target image. C is optional for a triple. Select an isolated PSF reference in the lower-left panel. Labels retain click order; brightness ratio is second / first.')
@@ -98,23 +106,25 @@ class BinaryWorkspace:
         batch_button.pack(side='left', padx=4)
         self.report = tk.StringVar()
         ttk.Label(actions, textvariable=self.report).pack(side='left', padx=12)
-        self.widgets += [self.selector, self.role_selector, open_button, reference_button,
+        self.widgets += [self.selector, self.role_selector, self.pick_button, open_button, reference_button,
                          same_button, clear_button, self.fit_button, self.type_selector, id_entry,
                          *self.aperture_widgets, batch_button]
         self.batch = None
         self.figure = Figure(figsize=(12, 7), dpi=100, layout='constrained')
         self.canvas = FigureCanvasTkAgg(self.figure, master=parent)
         self.canvas.get_tk_widget().grid(row=1, column=0, sticky='nsew')
-        toolbar_frame = ttk.Frame(parent); toolbar_frame.grid(row=2, column=0, sticky='ew')
-        self.toolbar = NavigationToolbar2Tk(self.canvas, toolbar_frame)
+        self.build_plot_controls(parent, navigation_row=2, display_row=3, selection=self.pick,
+            display_tip='Adjust target, reference, fit data and model visualization. Data and model share intensity limits; '
+                        'the reference has its own percentile limits. Residuals keep a signed colour scale centred on zero. '
+                        'Display changes do not alter fitting or saved measurements.')
         self.canvas.mpl_connect('button_press_event', self.select_star)
         self.measurements = ttk.Treeview(parent, columns=('pair', 'sep', 'pa', 'ratio'), show='headings', height=3)
         for key, title in [('pair', 'Pair'), ('sep', 'Separation (arcsec)'), ('pa', 'Position angle (deg E of N)'), ('ratio', 'Brightness ratio (second / first)')]:
             self.measurements.heading(key, text=title)
             self.measurements.column(key, width=200, anchor='center')
-        self.measurements.grid(row=3, column=0, sticky='ew', padx=10)
+        self.measurements.grid(row=4, column=0, sticky='ew', padx=10)
         self.status = tk.StringVar(value='Produce or open a stack to start.')
-        ttk.Label(parent, textvariable=self.status, padding=10, wraplength=1150).grid(row=4, column=0, sticky='w')
+        ttk.Label(parent, textvariable=self.status, padding=10, wraplength=1150).grid(row=5, column=0, sticky='w')
         self.app.root.after(150, self.poll)
         self.update_modes()
 
@@ -225,6 +235,10 @@ class BinaryWorkspace:
     def invalidate(self, *_):
         self.result = None
         self.preview = None
+        self._fit_artists = []
+        self.arrays, self.artists = self.arrays[:2], self.artists[:2]
+        if hasattr(self, '_display_levels'):
+            self._display_levels = self._display_levels[:2]
         if hasattr(self, 'export_button'): self.export_button.configure(state='disabled')
         if hasattr(self, 'report'): self.report.set('')
         if hasattr(self, 'measurements'): self.measurements.delete(*self.measurements.get_children())
@@ -237,7 +251,7 @@ class BinaryWorkspace:
         if self.data is not None: self.draw()
 
     def select_star(self, event):
-        if self.busy or self.data is None or self.toolbar.mode or event.button != 1: return
+        if self.busy or self.data is None or not self.pick.get() or self.toolbar.mode or event.button != 1: return
         role = self.role.get()
         axis = self.psf_ax if role == 'PSF reference' else self.target_ax
         if event.inaxes is not axis or event.xdata is None: return
@@ -257,16 +271,15 @@ class BinaryWorkspace:
         self.status.set('Selected: '+', '.join(self.points)+'. Optional C adds a third component; click Fit PSFs when ready.')
 
     def draw(self):
-        from astropy.visualization import ImageNormalize, AsinhStretch
         from matplotlib.patches import Circle
         self.figure.clear()
+        self.arrays, self.artists, self._fit_artists = [], [], []
         self.target_ax = self.figure.add_subplot(231)
         self.psf_ax = self.figure.add_subplot(234)
         for ax, data, title in [(self.target_ax, self.data, 'Target: select A, B (optional C)'),
                                (self.psf_ax, self.data if self.psf_data is None or self.measurement_type.get() == 'Wide binary' else self.psf_data, 'Empirical PSF reference')]:
-            finite = data[np.isfinite(data)]
-            low, high = np.percentile(finite, [5, 99.9]); high = max(high, low+1e-8)
-            ax.imshow(data, origin='lower', cmap='gray', norm=ImageNormalize(vmin=low, vmax=high, stretch=AsinhStretch()))
+            self.arrays.append(np.ma.masked_invalid(data))
+            self.artists.append(ax.imshow(self.arrays[-1], origin='lower', interpolation='nearest'))
             ax.set_title(title, fontsize=10)
             ax.set_xlabel('x (output pixels)', fontsize=8); ax.set_ylabel('y (output pixels)', fontsize=8)
             ax.tick_params(labelsize=8)
@@ -294,13 +307,19 @@ class BinaryWorkspace:
         self.residual_ax = self.figure.add_subplot(235)
         self.surface_ax = self.figure.add_subplot(236, projection='3d')
         self.toolbar.update()
+        self.apply_levels()
         if self.preview is not None: self.draw_residual(self.preview)
         else: self.apply_theme()
 
+    def display_groups(self):
+        groups = [(data, [artist]) for data, artist in zip(self.arrays[:2], self.artists[:2])]
+        if self._fit_artists:
+            groups.append((np.ma.masked_invalid(self.preview['data']), self._fit_artists))
+        return groups
+
     def draw_residual(self, values):
         self.preview = values
-        low, high = np.percentile(values['data'], [1, 99.8])
-        high = max(high, low+1e-8)
+        self._fit_artists = []
         label = 'Fit data (high-pass)' if float(self.smoothing.get()) else 'Fit data (unfiltered)'
         for ax, key, title in [(self.data_ax, 'data', label), (self.model_ax, 'model', 'PSF model'),
                                (self.residual_ax, 'residual', 'Residual: data − model')]:
@@ -308,7 +327,7 @@ class BinaryWorkspace:
             if key == 'residual':
                 limit = max(float(np.max(abs(values[key]))), 1e-8)
                 ax.imshow(values[key], origin='lower', cmap='RdBu_r', vmin=-limit, vmax=limit)
-            else: ax.imshow(values[key], origin='lower', cmap='gray', vmin=low, vmax=high)
+            else: self._fit_artists.append(ax.imshow(values[key], origin='lower', interpolation='nearest'))
             ax.set_title(title, fontsize=10); ax.set_xlabel('Cutout x (pixels)', fontsize=8)
             ax.tick_params(labelsize=8)
         ax = self.surface_ax
@@ -325,7 +344,12 @@ class BinaryWorkspace:
         ax.set_xlabel('x', fontsize=8); ax.set_ylabel('y', fontsize=8); ax.set_zlabel('Residual', fontsize=8)
         ax.tick_params(labelsize=7)
         self.report.set(f"Evaluation {values['evaluation']} · RMS {values['rms']:.4g}")
-        self.apply_theme()
+        self.artists = self.artists[:2]+self._fit_artists
+        # Live previews only recompute the small fit cutout's percentiles; the
+        # large target/reference images retain cached limits and user settings.
+        levels = np.percentile(np.ma.masked_invalid(values['data']).compressed(), self._display_percentiles)
+        self._display_levels = self._display_levels[:2]+[(self._fit_artists, levels)]
+        self.update_display()
 
     def apply_theme(self):
         self.app.theme.figure(self.figure); self.canvas.draw_idle()

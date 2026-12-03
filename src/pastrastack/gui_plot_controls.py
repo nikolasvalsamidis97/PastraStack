@@ -10,7 +10,7 @@ from .gui_tooltips import help_tip
 
 
 class PlotControlsMixin:
-    def build_plot_controls(self, parent, *, navigation_row, display_row, selection):
+    def build_plot_controls(self, parent, *, navigation_row, display_row, selection, display_tip=None):
         from matplotlib.backends.backend_tkagg import NavigationToolbar2Tk
         from .gui import entry
         self._navigation_pick = selection
@@ -34,7 +34,7 @@ class PlotControlsMixin:
             help_tip(button, {'Pan': 'Drag with the left mouse button to pan.', 'Zoom': 'Drag a rectangle to zoom.',
                              'Home': 'Reset the image view.', 'Back': 'Previous view.', 'Forward': 'Next view.',
                              'Save figure': 'Export the displayed figure.'}[name])
-        controls = help_tip(ttk.LabelFrame(parent, text='Display', padding=10), 'Display settings change the visualization only; saved pixel values stay unchanged.')
+        controls = help_tip(ttk.LabelFrame(parent, text='Display', padding=10), display_tip or 'Display settings change the visualization only; saved pixel values stay unchanged.')
         self.display_controls = controls
         controls.grid(row=display_row, column=0, sticky='ew', pady=(6, 0))
         self.stretch = tk.StringVar(value='Asinh')
@@ -102,6 +102,10 @@ class PlotControlsMixin:
         if self.levels_timer is None:
             self.levels_timer = self.root.after(80, self.apply_levels)
 
+    def display_groups(self):
+        """Images that share intensity limits and the array defining those limits."""
+        return [(self.arrays[-1], self.artists)]
+
     def apply_levels(self, _=None):
         if self.levels_timer is not None:
             self.root.after_cancel(self.levels_timer)
@@ -114,10 +118,15 @@ class PlotControlsMixin:
                 raise ValueError('Percentiles must satisfy 0 ≤ black < white ≤ 100.')
             self.black_slider.set(low)
             self.white_slider.set(high)
-            finite = self.arrays[-1].compressed()
-            if not finite.size:
-                raise ValueError('The displayed stack contains no finite pixels.')
-            self.levels = np.percentile(finite, [low, high])
+            groups = []
+            for data, artists in self.display_groups():
+                finite = data.compressed()
+                if not finite.size:
+                    raise ValueError('The displayed stack contains no finite pixels.')
+                groups.append((artists, np.percentile(finite, [low, high])))
+            self._display_levels = groups
+            self._display_percentiles = (low, high)
+            self.levels = groups[0][1]
             self.update_display()
         except ValueError as exc:
             messagebox.showerror('Check display levels', str(exc), parent=self.root)
@@ -126,19 +135,19 @@ class PlotControlsMixin:
         if not self.artists or not hasattr(self, 'levels'):
             return
         from astropy.visualization import ImageNormalize, LinearStretch, LogStretch, AsinhStretch, SqrtStretch
-        low, high = self.levels
-        width = max(high-low, max(abs(low), 1)*1e-8)
-        centre = (low+high)/2 - self.brightness.get()*width
-        half = width/(2*self.contrast.get())
         stretches = {'Linear': LinearStretch, 'Log': LogStretch, 'Asinh': AsinhStretch, 'Sqrt': SqrtStretch}
-        norm = ImageNormalize(vmin=centre-half, vmax=centre+half,
-                              stretch=stretches[self.stretch.get()](), clip=True)
-        for artist in self.artists:
-            artist.set_norm(norm)
-            artist.set_cmap(self.palette.get())
-            if hasattr(self, 'theme') and self.theme.enabled:
-                # Restore the latest palette when leaving observation mode.
-                self.theme.artists.setdefault(artist, {})['cmap'] = artist.get_cmap()
+        for artists, (low, high) in self._display_levels:
+            width = max(high-low, max(abs(low), 1)*1e-8)
+            centre = (low+high)/2 - self.brightness.get()*width
+            half = width/(2*self.contrast.get())
+            norm = ImageNormalize(vmin=centre-half, vmax=centre+half,
+                                  stretch=stretches[self.stretch.get()](), clip=True)
+            for artist in artists:
+                artist.set_norm(norm)
+                artist.set_cmap(self.palette.get())
+                if hasattr(self, 'theme') and self.theme.enabled:
+                    # Restore the latest palette when leaving observation mode.
+                    self.theme.artists.setdefault(artist, {})['cmap'] = artist.get_cmap()
         if hasattr(self, 'theme'):
             self.theme.figure(self.figure)
         self.canvas.draw_idle()

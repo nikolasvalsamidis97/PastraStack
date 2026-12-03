@@ -14,7 +14,7 @@ from .gui_plot_controls import PlotControlsMixin
 class BinaryWorkspace(PlotControlsMixin):
     def __init__(self, parent, app):
         from matplotlib.figure import Figure
-        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
         from .gui import entry
         self.app = app
         self.root, self.theme = app.root, app.theme
@@ -113,14 +113,28 @@ class BinaryWorkspace(PlotControlsMixin):
                          same_button, clear_button, self.fit_button, self.type_selector, id_entry,
                          *self.aperture_widgets, batch_button]
         self.batch = None
-        self.figure = Figure(figsize=(12, 7), dpi=100, layout='constrained')
-        self.canvas = FigureCanvasTkAgg(self.figure, master=parent)
-        self.canvas.get_tk_widget().grid(row=1, column=0, sticky='nsew')
+        self.plot_tabs = ttk.Notebook(parent)
+        self.plot_tabs.grid(row=1, column=0, sticky='nsew')
+        self.plot_pages, self.plot_figures, self.plot_canvases = {}, {}, {}
+        for key, title in [('selection', 'Select stars'), ('data', 'Fit data'), ('model', 'PSF model'),
+                           ('residual', 'Residual'), ('surface', '3D residual')]:
+            page = ttk.Frame(self.plot_tabs)
+            self.plot_tabs.add(page, text=title)
+            figure = Figure(figsize=(12, 7), dpi=100, layout='constrained')
+            canvas = FigureCanvasTkAgg(figure, master=page)
+            canvas.get_tk_widget().pack(fill='both', expand=True)
+            self.plot_pages[key], self.plot_figures[key], self.plot_canvases[key] = page, figure, canvas
+        self.figure, self.canvas = self.plot_figures['selection'], self.plot_canvases['selection']
         self.build_plot_controls(parent, navigation_row=2, display_row=3, selection=self.pick,
             display_tip='Adjust target, reference, fit data and model visualization. Data and model share intensity limits; '
                         'the reference has its own percentile limits. Residuals keep a signed colour scale centred on zero. '
                         'Display changes do not alter fitting or saved measurements.')
-        self.canvas.mpl_connect('button_press_event', self.select_star)
+        self.plot_toolbars = {'selection': self.toolbar}
+        for key, canvas in self.plot_canvases.items():
+            if key != 'selection':
+                self.plot_toolbars[key] = NavigationToolbar2Tk(canvas, self.image_toolbar_frame, pack_toolbar=False)
+        self.plot_canvases['selection'].mpl_connect('button_press_event', self.select_star)
+        self.plot_tabs.bind('<<NotebookTabChanged>>', self.plot_changed)
         self.measurements = ttk.Treeview(parent, columns=('pair', 'sep', 'pa', 'ratio'), show='headings', height=3)
         for key, title in [('pair', 'Pair'), ('sep', 'Separation (arcsec)'), ('pa', 'Position angle (deg E of N)'), ('ratio', 'Brightness ratio (second / first)')]:
             self.measurements.heading(key, text=title)
@@ -130,6 +144,20 @@ class BinaryWorkspace(PlotControlsMixin):
         ttk.Label(parent, textvariable=self.status, padding=10, wraplength=1150).grid(row=5, column=0, sticky='w')
         self.app.root.after(150, self.poll)
         self.update_modes()
+
+    def plot_changed(self, _=None):
+        selected = self.plot_tabs.select()
+        key = next((key for key, page in self.plot_pages.items() if str(page) == selected), 'selection')
+        self.figure, self.canvas = self.plot_figures[key], self.plot_canvases[key]
+        self.toolbar = self.plot_toolbars[key]
+        self.refresh_navigation()
+        self.apply_theme()
+
+    def select_mode(self):
+        if self.pick.get():
+            self.plot_tabs.select(self.plot_pages['selection'])
+            self.plot_changed()
+        super().select_mode()
 
     def update_modes(self):
         wide = self.measurement_type.get() == 'Wide binary'
@@ -262,12 +290,23 @@ class BinaryWorkspace(PlotControlsMixin):
         if hasattr(self, 'report'): self.report.set('')
         if hasattr(self, 'measurements'): self.measurements.delete(*self.measurements.get_children())
         if hasattr(self, 'surface_ax'):
-            for ax in (self.data_ax, self.model_ax, self.residual_ax, self.surface_ax): ax.clear()
+            self.clear_diagnostics()
             self.apply_theme()
+
+    def clear_diagnostics(self, message='Run Measure system to display this plot.'):
+        for key in ('data', 'model', 'residual', 'surface'):
+            ax = getattr(self, key+'_ax')
+            ax.clear(); ax.set_axis_off()
+            if key == 'surface':
+                ax.text2D(.5, .5, message, transform=ax.transAxes, ha='center', va='center')
+            else:
+                ax.text(.5, .5, message, transform=ax.transAxes, ha='center', va='center')
+            self.plot_toolbars[key].update()
 
     def clear(self):
         self.points = {}; self.role.set('A'); self.invalidate()
         if self.data is not None: self.draw()
+        self.pick.set(True); self.select_mode()
 
     def select_star(self, event):
         if self.busy or self.data is None or not self.pick.get() or self.toolbar.mode or event.button != 1: return
@@ -297,10 +336,10 @@ class BinaryWorkspace(PlotControlsMixin):
             self._selection_views[self._selection_source] = (self.selection_ax.get_xlim(), self.selection_ax.get_ylim())
         self._selection_source = self.selection_source()
         external = self._selection_source[0] == 'psf'
-        self.figure.clear()
+        for figure in self.plot_figures.values():
+            figure.clear()
         self.arrays, self.artists, self._fit_artists = [], [], []
-        grid = self.figure.add_gridspec(2, 3, width_ratios=(1.6, 1, 1))
-        self.selection_ax = ax = self.figure.add_subplot(grid[:, 0])
+        self.selection_ax = ax = self.plot_figures['selection'].add_subplot()
         data = self.psf_data if external else self.data
         self.arrays.append(np.ma.masked_invalid(data))
         self.artists.append(ax.imshow(self.arrays[0], origin='lower', interpolation='nearest'))
@@ -331,16 +370,18 @@ class BinaryWorkspace(PlotControlsMixin):
                             ax.add_patch(Circle(self.points[role], radius, fill=False, edgecolor='#00a6c8'))
                     except ValueError: pass
         ax.set_xlim(-.5, data.shape[1]-.5); ax.set_ylim(-.5, data.shape[0]-.5)
-        self.data_ax = self.figure.add_subplot(grid[0, 1])
-        self.model_ax = self.figure.add_subplot(grid[0, 2])
-        self.residual_ax = self.figure.add_subplot(grid[1, 1])
-        self.surface_ax = self.figure.add_subplot(grid[1, 2], projection='3d')
-        self.toolbar.update()
-        self.toolbar.push_current()  # Home always restores the entire displayed image.
+        self.data_ax = self.plot_figures['data'].add_subplot()
+        self.model_ax = self.plot_figures['model'].add_subplot()
+        self.residual_ax = self.plot_figures['residual'].add_subplot()
+        self.surface_ax = self.plot_figures['surface'].add_subplot(projection='3d')
+        self.clear_diagnostics()
+        toolbar = self.plot_toolbars['selection']
+        toolbar.update()
+        toolbar.push_current()  # Home always restores the entire displayed image.
         if self._selection_source in self._selection_views:
             xlim, ylim = self._selection_views[self._selection_source]
             ax.set_xlim(xlim); ax.set_ylim(ylim)
-            self.toolbar.push_current()
+            toolbar.push_current()
         self.apply_levels()
         if self.preview is not None: self.draw_residual(self.preview)
         else: self.apply_theme()
@@ -357,16 +398,22 @@ class BinaryWorkspace(PlotControlsMixin):
         label = 'Fit data (high-pass)' if float(self.smoothing.get()) else 'Fit data (unfiltered)'
         for ax, key, title in [(self.data_ax, 'data', label), (self.model_ax, 'model', 'PSF model'),
                                (self.residual_ax, 'residual', 'Residual: data − model')]:
-            ax.clear()
+            previous_view = (ax.get_xlim(), ax.get_ylim()) if ax.images else None
+            ax.clear(); ax.set_axis_on()
             if key == 'residual':
                 limit = max(float(np.max(abs(values[key]))), 1e-8)
                 ax.imshow(values[key], origin='lower', cmap='RdBu_r', vmin=-limit, vmax=limit)
             else: self._fit_artists.append(ax.imshow(values[key], origin='lower', interpolation='nearest'))
             ax.set_title(title, fontsize=10); ax.set_xlabel('Cutout x (pixels)', fontsize=8)
             ax.tick_params(labelsize=8)
+            if previous_view is not None:
+                ax.set_xlim(previous_view[0]); ax.set_ylim(previous_view[1])
+            else:
+                self.plot_toolbars[key].update(); self.plot_toolbars[key].push_current()
         ax = self.surface_ax
         elev, azim = ax.elev, ax.azim
-        ax.clear()
+        had_surface = bool(ax.collections)
+        ax.clear(); ax.set_axis_on()
         residual = values['residual']
         yy, xx = np.indices(residual.shape)
         stride = max(1, int(np.ceil(max(residual.shape)/45)))
@@ -377,6 +424,8 @@ class BinaryWorkspace(PlotControlsMixin):
         ax.set_title('3D residual (drag to rotate)', fontsize=10)
         ax.set_xlabel('x', fontsize=8); ax.set_ylabel('y', fontsize=8); ax.set_zlabel('Residual', fontsize=8)
         ax.tick_params(labelsize=7)
+        if not had_surface:
+            self.plot_toolbars['surface'].update(); self.plot_toolbars['surface'].push_current()
         self.report.set(f"Evaluation {values['evaluation']} · RMS {values['rms']:.4g}")
         self.artists = self.artists[:1]+self._fit_artists
         # Live previews only recompute the small fit cutout's percentiles; the
@@ -385,8 +434,14 @@ class BinaryWorkspace(PlotControlsMixin):
         self._display_levels = self._display_levels[:1]+[(self._fit_artists, levels)]
         self.update_display()
 
+    def update_display(self, _=None):
+        super().update_display(_)
+        self.apply_theme()
+
     def apply_theme(self):
-        self.app.theme.figure(self.figure); self.canvas.draw_idle()
+        for figure in self.plot_figures.values():
+            self.app.theme.figure(figure)
+        self.canvas.draw_idle()
         if self.batch is not None: self.batch.apply_theme()
 
     def set_busy(self, busy):
@@ -448,8 +503,7 @@ class BinaryWorkspace(PlotControlsMixin):
                     self.status.set('Fit complete. '+ ' '.join(value.warnings))
                     self.show_measurements()
                     if value.method == 'wide_aperture':
-                        for ax in (self.data_ax, self.model_ax, self.residual_ax):
-                            ax.clear(); ax.text(.5, .5, 'Aperture photometry\nNo fitted PSF residual', transform=ax.transAxes, ha='center', fontsize=9)
+                        self.clear_diagnostics('Aperture photometry\nNo fitted PSF residual')
                         self.apply_theme()
         except queue.Empty: pass
         if preview is not None: self.draw_residual(preview)

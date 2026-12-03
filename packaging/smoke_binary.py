@@ -62,7 +62,8 @@ def main():
             b.role_changed()
             b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax,
                                           xdata=point[0], ydata=point[1]))
-        assert len(b.figure.axes) == 5
+        assert len(b.plot_tabs.tabs()) == 5
+        assert all(len(figure.axes) == 1 for figure in b.plot_figures.values())
         assert len(b.selection_ax.lines) == 3  # A, B and reference share one image.
         b.selection_ax.set_xlim(40, 90); b.selection_ax.set_ylim(50, 100)
         b.role.set('A'); b.role_changed()
@@ -74,7 +75,7 @@ def main():
         fits.writeto(external, reference_image, header)
         with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=str(external)):
             b.open_psf()
-        assert len(b.figure.axes) == 5 and len(b.selection_ax.lines) == 0, (errors, b.psf_path, b.role.get(), b._selection_source)
+        assert len(b.figure.axes) == 1 and len(b.selection_ax.lines) == 0, (errors, b.psf_path, b.role.get(), b._selection_source)
         np.testing.assert_array_equal(b.selection_ax.images[0].get_array(), reference_image)
         b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax, xdata=42.3, ydata=51.2))
         assert len(b.selection_ax.lines) == 1
@@ -96,6 +97,28 @@ def main():
             np.testing.assert_allclose(b.result.positions, xy, atol=.01)
             assert len(b.measurements.get_children()) == 1
             assert b.preview is not None and b.surface_ax.collections
+            # Each plot fills its own tab and has independent navigation.
+            for key, page in b.plot_pages.items():
+                b.plot_tabs.select(page); root.update()
+                assert b.figure is b.plot_figures[key]
+                assert b.canvas is b.plot_canvases[key] and b.toolbar is b.plot_toolbars[key]
+                assert len(b.figure.axes) == 1
+                assert b.figure.axes[0].get_subplotspec().get_gridspec().get_geometry() == (1, 1)
+            b.plot_tabs.select(b.plot_pages['data']); b.plot_changed()
+            target_view = b.selection_ax.get_xlim()
+            b.data_ax.set_xlim(10, 25); b.data_ax.set_ylim(12, 27)
+            b.toolbar.push_current()
+            b.draw_residual(b.preview)
+            np.testing.assert_allclose(b.data_ax.get_xlim(), [10, 25])
+            assert b.plot_tabs.select() == str(b.plot_pages['data'])
+            b.navigation_buttons['Home'].invoke()
+            np.testing.assert_allclose(b.data_ax.get_xlim(), [-.5, b.preview['data'].shape[1]-.5])
+            np.testing.assert_allclose(b.selection_ax.get_xlim(), target_view)
+            with patch.object(b.plot_toolbars['data'], 'save_figure') as save_active:
+                b.navigation_buttons['Save figure'].invoke()
+                save_active.assert_called_once()
+            b.pick.set(True); b.select_mode()
+            assert b.figure is b.plot_figures['selection']
             result = b.result
             positions = result.positions.copy()
             residual = b.preview['residual'].copy()

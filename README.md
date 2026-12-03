@@ -108,6 +108,11 @@ feature; use the updated source/local development app until the next release.
 ### Binary and triple PSF fitting
 
 The **PSF fitting** tab becomes available after opening/producing a stack.
+Its plot area has five full-size tabs: **Select stars**, **Fit data**, **PSF model**,
+**Residual**, and **3D residual**. Navigation and **Save figure** apply to the
+visible plot, with separate view histories. Fit updates preserve the selected
+tab and 2D zoom; the 3D view retains its rotation. Choosing a selection role
+returns to **Select stars**.
 It uses the same labelled navigation buttons and **Display** controls as the
 other tabs: stretch, palette, brightness, contrast and black/white percentiles.
 The single selection preview shows the target image for A/B/C and for a reference
@@ -135,7 +140,7 @@ resume selecting components.
    Include wings in the PSF radius and exclude neighbours, saturation and edges.
 4. Click **Measure system**. For close binaries/triples the app fits two/three shifted copies of that empirical
    PSF with positive amplitudes. Data, model, 2D residual and a rotatable 3D
-   residual surface update on improving model evaluations. Fast fits may finish
+   residual surface update in their respective tabs on improving model evaluations. Fast fits may finish
    before intermediate views can be drawn. Smoothing FWHM **10 px** follows the
    supplied method; **0** disables high-pass filtering and fits a constant
    background. The residual panels show the actual fitting domain (filtered

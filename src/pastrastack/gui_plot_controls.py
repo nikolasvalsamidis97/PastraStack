@@ -21,11 +21,11 @@ class PlotControlsMixin:
         # Keep Matplotlib navigation behaviour, with readable labelled controls.
         self.toolbar = NavigationToolbar2Tk(self.canvas, toolbar_frame, pack_toolbar=False)
         self.navigation_buttons = {}
-        for name, command in [('Home', self.toolbar.home), ('Back', self.toolbar.back),
-                              ('Forward', self.toolbar.forward),
+        for name, command in [('Home', lambda: self.toolbar.home()), ('Back', lambda: self.toolbar.back()),
+                              ('Forward', lambda: self.toolbar.forward()),
                               ('Pan', lambda: self.navigate('pan')),
                               ('Zoom', lambda: self.navigate('zoom')),
-                              ('Save figure', self.toolbar.save_figure)]:
+                              ('Save figure', lambda: self.toolbar.save_figure())]:
             button = ttk.Button(toolbar_frame, text=name, command=command, width=10 if name == 'Save figure' else 7)
             button.pack(side='left', padx=(0,4))
             self.navigation_buttons[name] = button

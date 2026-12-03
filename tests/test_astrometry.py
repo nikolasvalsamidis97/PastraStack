@@ -5,7 +5,7 @@ from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from astropy.table import Table
 
-from pastrastack.astrometry import (CalibrationError, _wcs, _metrics, centroid, field_hint,
+from pastrastack.astrometry import (CalibrationError, _wcs, _metrics, centroid, field_hint, search_hints,
     solve_astrometry, catalogue_at_epoch, save_solution)
 from pastrastack.gaia import COLUMNS, resolve_field, query_gaia
 
@@ -23,6 +23,35 @@ def catalogue(sky):
     for key in t.colnames:
         if key.endswith('_error'): t[key]=np.full(n,.1)
     return t
+
+
+def test_search_hints_use_source_wcs_once_at_drizzle_output_scale():
+    # Alopeke header has reversed celestial axes and a 0.0725 arcsec input pixel.
+    source = fits.Header({'NAXIS1':256, 'NAXIS2':256,
+                          'CTYPE1':'DEC--TAN', 'CTYPE2':'RA---TAN',
+                          'CRVAL1':-25.4, 'CRVAL2':274.8, 'CRPIX1':128, 'CRPIX2':128,
+                          'CDELT1':-.0725/3600, 'CDELT2':-.0725/3600})
+    stack = fits.Header({'OUTSCALE':.5})
+    scale, radius = search_hints(stack, (524,526), source)
+    assert scale == pytest.approx(.03625)
+    assert radius == 1.
+    # A calibrated output WCS must not be scaled a second time.
+    output = source.copy(); output['OUTSCALE'] = .5
+    output['CDELT1'] /= 2; output['CDELT2'] /= 2
+    assert search_hints(output, (524,526), source)[0] == pytest.approx(.03625)
+
+
+def test_search_hints_fallback_wide_field_and_off_centre_reference():
+    assert search_hints(fits.Header({'RA':202.,'DEC':47.}), (100,100)) == (None,30.)
+    source = fits.Header({'CTYPE1':'RA---TAN', 'CTYPE2':'DEC--TAN',
+                          'CRPIX1':1600,'CRPIX2':1100, 'CDELT1':-.5/3600,'CDELT2':.5/3600})
+    scale, radius = search_hints(source, (2200,3200))
+    assert scale == pytest.approx(.5)
+    assert radius > 60/2  # A wide image must not get the small-field default.
+    source['CRPIX1'] = 3200
+    assert search_hints(source, (2200,3200))[1] > radius
+    # An old stack without a known resampling factor cannot borrow input scale.
+    assert search_hints(fits.Header(), (100,100), source) == (None,30.)
 
 
 def field(parity=-1,n=9,noise=.03):
@@ -137,6 +166,7 @@ def test_coordinate_hints_follow_wcs_axis_order():
 def test_gaia_response_cache_and_network_failure(tmp_path,monkeypatch):
     from io import BytesIO
     import pastrastack.gaia as gaia
+    monkeypatch.setattr(gaia,'ENDPOINTS',tuple(e for e in gaia.ENDPOINTS if e != gaia.vizier.ENDPOINT))
     center,w,points,t=field()
     stream=BytesIO();t.write(stream,format='votable')
     calls=[]

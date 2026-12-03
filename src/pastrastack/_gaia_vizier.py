@@ -7,7 +7,7 @@ import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 
-from .astrometry import CalibrationError
+from .astrometry import CalibrationError, CatalogueCoverageError
 
 ENDPOINT = 'https://vizier.cfa.harvard.edu/viz-bin/votable'
 COLUMNS = {
@@ -54,7 +54,7 @@ def normalize(document, center, radius_arcmin, magnitude):
         raise CalibrationError('VizieR Gaia response is missing required astrometry/covariance columns.')
     # Check the raw row count before filtering; never accept a silently capped cone.
     if len(table) > 5000:
-        raise CalibrationError('More than 5000 Gaia sources; narrow the field or lower the magnitude limit.')
+        raise CatalogueCoverageError('More than 5000 Gaia sources; reduce the search radius or magnitude limit.')
     table = table[list(COLUMNS)].copy()
     table.rename_columns(list(COLUMNS), list(COLUMNS.values()))
     for name, unit in UNITS.items():

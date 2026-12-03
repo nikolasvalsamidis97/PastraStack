@@ -21,13 +21,14 @@ from astropy.coordinates import SkyCoord
 from astropy.io.votable import parse
 from astropy.table import Table
 
-from .astrometry import CalibrationError
+from .astrometry import CalibrationError, CatalogueCoverageError
 from . import _gaia_vizier as vizier
 
-ENDPOINTS = ('https://gea.esac.esa.int/tap-server/tap/sync',
-             vizier.ENDPOINT,
-             'https://gaia.aip.de/tap/sync',
-             'https://gaia.ari.uni-heidelberg.de/tap/sync')
+# ARI's /tap now serves DR4; DR3 has a separate service. AIP's synchronous
+# endpoint currently returns a maintenance page/405, so do not query it.
+ENDPOINTS = (vizier.ENDPOINT,
+             'https://gea.esac.esa.int/tap-server/tap/sync',
+             'https://gaia.ari.uni-heidelberg.de/dr3_tap/sync')
 # Avoid repeated button presses hammering a service that requested a cooldown.
 _COOLDOWNS = {}
 _MAX_RETRY_WAIT = 10.
@@ -117,8 +118,12 @@ def _parse_catalogue(raw, *, vizier_field=None):
     infos = list(document.infos)
     for resource in document.resources:
         infos.extend(resource.infos)
-    if any(info.name == 'QUERY_STATUS' and info.value in ('ERROR', 'OVERFLOW') for info in infos):
-        raise CalibrationError('Gaia returned a truncated or failed query; narrow the field.')
+    for info in infos:
+        if info.name == 'QUERY_STATUS' and info.value == 'OVERFLOW':
+            raise CatalogueCoverageError('Gaia returned a truncated query; reduce the search radius or magnitude limit.')
+        if info.name == 'QUERY_STATUS' and info.value == 'ERROR':
+            detail = ' '.join((info.content or 'Unspecified query error').split())[:400]
+            raise CalibrationError('Gaia rejected the query: '+detail)
     table = (vizier.normalize(document, *vizier_field) if vizier_field is not None else
              document.get_first_table().to_table(use_names_over_ids=True))
     for column in list(table.colnames):
@@ -126,9 +131,9 @@ def _parse_catalogue(raw, *, vizier_field=None):
     if not all(c in table.colnames for c in COLUMNS.split(',')):
         raise CalibrationError('Gaia service returned an unexpected catalogue schema.')
     if len(table) > 5000:
-        raise CalibrationError('More than 5000 Gaia sources; narrow the field or lower the magnitude limit.')
+        raise CatalogueCoverageError('More than 5000 Gaia sources; reduce the search radius or magnitude limit.')
     if len(table) < 3:
-        raise CalibrationError('Fewer than three usable Gaia DR3 sources. Increase the search area or magnitude limit.')
+        raise CatalogueCoverageError('Fewer than three usable Gaia DR3 sources in the search area. Check the field centre, radius and magnitude limit. Calibration requires at least three reference stars inside the image.')
     return table
 
 
@@ -180,6 +185,9 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
                 field = None
             _check_cancel(cancel)
             table = _parse_catalogue(raw, vizier_field=field)
+        except CatalogueCoverageError:
+            # A completed query with too few/many stars is not a connection failure.
+            raise
         except urllib.error.HTTPError as exc:
             if exc.code in _TRANSIENT_STATUS:
                 delay = _retry_delay(exc.headers)
@@ -189,6 +197,16 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
                 if progress: progress(host+' is busy; trying another Gaia DR3 service…')
             else:
                 failures[host] = f'HTTP {exc.code}: {exc.reason}'
+                try:
+                    document = ET.fromstring(exc.read(16000))
+                    detail = next((' '.join((node.text or '').split())[:400]
+                                   for node in document.iter()
+                                   if node.tag.rsplit('}', 1)[-1] == 'INFO'
+                                   and node.get('name') == 'QUERY_STATUS'
+                                   and node.get('value') == 'ERROR'), '')
+                    if detail: failures[host] += ': '+detail
+                except (ET.ParseError, OSError):
+                    pass
             exc.close()
             return None
         except Exception as exc:

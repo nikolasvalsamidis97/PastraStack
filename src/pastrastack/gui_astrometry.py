@@ -58,9 +58,9 @@ class AstrometryWorkspace(PlotControlsMixin):
         for column, (label, variable, width, tip) in enumerate([
                 ('Field centre / target', self.field, 30, 'RA, Dec in degrees or hourangle/degree strings, e.g. 13:29:52.7, +47:11:43. A target name uses CDS lookup. Header coordinates are only a search hint.'),
                 ('Observation date (UTC)', self.date, 23, 'Required observation epoch, YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS. Used to propagate Gaia positions.'),
-                ('Radius (arcmin)', self.radius, 8, 'Gaia search radius, up to 60 arcminutes. It must cover the selected stars.'),
+                ('Radius (arcmin)', self.radius, 8, 'Gaia search radius, up to 60 arcminutes. Suggested from the FITS field size when available, with pointing margin. Editable; it must cover the selected stars. A large radius in a crowded field can exceed the catalogue limit.'),
                 ('Gaia G limit', self.magnitude, 8, 'Include Gaia sources brighter than this magnitude. At most 5000 sources are fetched; triangle hypotheses use the brightest 120.'),
-                ('Approx. scale', self.scale_hint, 10, 'Optional arcsec per OUTPUT pixel. Constrains the search to within a factor of two. Account for drizzle pixel width.')]):
+                ('Approx. scale', self.scale_hint, 10, 'Optional arcsec per OUTPUT pixel. Suggested from the FITS WCS when available, including drizzle pixel width. Constrains the search to within a factor of two. Edit or clear an inaccurate header hint; this is not a measured calibration.')]):
             help_tip(ttk.Label(fields, text=label), tip).grid(row=0, column=column, sticky='w', padx=4)
             widget = help_tip(entry(fields, textvariable=variable, width=width), tip)
             widget.grid(row=1, column=column, sticky='ew', padx=4)
@@ -176,15 +176,18 @@ class AstrometryWorkspace(PlotControlsMixin):
                     merged.update(fits.Header.fromtextfile(companion))
                 except (OSError,ValueError):
                     pass
+        source_header = merged.copy()
         merged.update(header)
-        from .astrometry import field_hint
+        from .astrometry import field_hint, search_hints
         from astropy.time import Time
         self.field.set(field_hint(merged))
         date = merged.get('DATE-OBS', '')
         if not date and 'MJD-OBS' in merged:
             date = Time(merged['MJD-OBS'], format='mjd').utc.isot
         self.date.set(str(date))
-        self.scale_hint.set('')
+        scale, radius = search_hints(header, data.shape, source_header)
+        self.scale_hint.set('' if scale is None else f'{scale:.8g}')
+        self.radius.set(f'{radius:.4g}')
         self.match_button.configure(state='normal')
         self.figure.clear()
         ax = self.figure.add_subplot()

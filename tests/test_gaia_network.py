@@ -7,6 +7,7 @@ import threading
 import urllib.error
 
 import pytest
+import numpy as np
 from astropy.coordinates import SkyCoord
 
 from pastrastack.astrometry import CalibrationError
@@ -56,17 +57,17 @@ def test_fallback_keeps_same_query_and_caches_success(tmp_path, monkeypatch, net
     assert len(calls) == 2
 
 
-def test_third_mirror_is_tried_before_retrying_busy_servers(tmp_path, monkeypatch, network):
+def test_last_mirror_is_tried_before_retrying_busy_servers(tmp_path, monkeypatch, network):
     raw, waits, _ = network
     calls = []
     def download(endpoint, payload):
         calls.append(endpoint)
-        if endpoint != gaia.ENDPOINTS[2]: raise limited(endpoint)
+        if endpoint != gaia.ENDPOINTS[-1]: raise limited(endpoint)
         return raw
     monkeypatch.setattr(gaia, '_download', download)
     result = gaia.query_gaia(SkyCoord(202., 47., unit='deg'), cache_dir=tmp_path)
     assert calls == list(gaia.ENDPOINTS)
-    assert result.meta['endpoint'] == gaia.ENDPOINTS[2]
+    assert result.meta['endpoint'] == gaia.ENDPOINTS[-1]
     assert not waits
 
 
@@ -144,6 +145,31 @@ def test_wait_helper_wakes_on_cancel():
     cancel = threading.Event(); cancel.set()
     with pytest.raises(CalibrationError, match='cancelled'):
         gaia._wait_retry(10, cancel)
+
+
+def test_http_query_error_includes_service_diagnostic(tmp_path, monkeypatch, network):
+    def download(endpoint, payload):
+        body = b'<VOTABLE><RESOURCE><INFO name="QUERY_STATUS" value="ERROR">Unknown table gaiadr3.gaia_source</INFO></RESOURCE></VOTABLE>'
+        raise urllib.error.HTTPError(endpoint, 400, 'Bad Request', Message(), BytesIO(body))
+    monkeypatch.setattr(gaia, '_download', download)
+    with pytest.raises(CalibrationError, match='Unknown table gaiadr3.gaia_source'):
+        gaia.query_gaia(SkyCoord(202., 47., unit='deg'), cache_dir=tmp_path)
+
+
+@pytest.mark.parametrize('count', [2, 5001])
+def test_completed_query_with_wrong_coverage_does_not_retry_mirrors(tmp_path, monkeypatch, network, count):
+    _, _, _, table = field()
+    table = table[np.zeros(count, dtype=int)]
+    stream = BytesIO(); table.write(stream, format='votable')
+    calls = []
+    def download(endpoint, payload):
+        calls.append(endpoint)
+        return stream.getvalue()
+    monkeypatch.setattr(gaia, '_download', download)
+    with pytest.raises(gaia.CatalogueCoverageError):
+        gaia.query_gaia(SkyCoord(202., 47., unit='deg'), cache_dir=tmp_path)
+    assert len(calls) == 1
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize('value,expected', [('12',12), ('0',0), ('bad',5), ('nan',5), (None,5),

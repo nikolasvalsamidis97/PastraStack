@@ -78,6 +78,7 @@ def test_filters_masked_motion_magnitude_ruwe_and_outside_cone():
 
 
 def test_vizier_fallback_is_cached_and_tried_before_slow_tap_mirrors(tmp_path, monkeypatch):
+    monkeypatch.setattr(gaia, 'ENDPOINTS', (gaia.ENDPOINTS[1], vizier.ENDPOINT, gaia.ENDPOINTS[2]))
     center, canonical, document = response()
     calls = []
     raw = serialize(document)

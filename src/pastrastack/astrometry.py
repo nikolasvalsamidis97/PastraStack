@@ -25,6 +25,44 @@ class CalibrationError(ValueError):
     pass
 
 
+class CatalogueCoverageError(CalibrationError):
+    """The catalogue responded, but this cone cannot support calibration."""
+
+
+def search_hints(header, shape, source_header=None):
+    """Editable (arcsec/output pixel, radius/arcmin) from real WCS only.
+
+    Prefer the output WCS. Older stacks keep the input WCS in a companion
+    header; scale it once by OUTSCALE. Neither hint is a fitted calibration.
+    The cone allows a factor of two in scale plus 30 arcsec pointing margin.
+    """
+    from .single_image import header_pixel_scale
+    for candidate, factor in ((header, 1.), (source_header, header.get('OUTSCALE'))):
+        if candidate is None or factor is None:
+            continue
+        try:
+            factor = float(factor)
+            scales = header_pixel_scale(candidate)
+            if scales is None or not np.isfinite(factor) or factor <= 0:
+                continue
+            scales = np.asarray(scales)*factor
+            scale = float(np.sqrt(np.prod(scales)))
+            # Include an off-centre WCS reference pixel, when present.
+            w = WCS(candidate, naxis=2).celestial
+            size = np.array([candidate.get('NAXIS1', shape[1]),
+                             candidate.get('NAXIS2', shape[0])], dtype=float)
+            reference = w.wcs.crpix-1
+            reach = np.maximum(abs(reference), abs(size-1-reference))
+            radius = max(np.linalg.norm(reach*scales/factor),
+                         np.linalg.norm(np.asarray(shape[::-1])*scales)/2)
+            if not np.isfinite(radius):
+                continue
+            return scale, float(np.clip((2*radius+30)/60, 1, 60))
+        except (ValueError, TypeError, OverflowError):
+            continue
+    return None, 30.
+
+
 def field_hint(header):
     """Use WCS axis ordering, not an assumption that CRVAL1 is always RA."""
     try:

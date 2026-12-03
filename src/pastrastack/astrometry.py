@@ -6,6 +6,7 @@ are conditional formal 1-sigma errors, not an external accuracy certification.
 """
 from dataclasses import dataclass
 from itertools import combinations
+from math import comb
 from pathlib import Path
 import re
 
@@ -198,6 +199,49 @@ def _pairs(predicted, catalogue, radius):
     return np.asarray(sorted(pairs),int).reshape(-1,2)
 
 
+def _minimum_matches(count):
+    # Unmatched clicks must not raise the required consensus. Three references
+    # remain available explicitly; otherwise require an independent fourth star.
+    return 3 if count == 3 else 4
+
+
+def _catalogue_density(plane):
+    # Use the densest local neighbourhood, not a bounding box whose empty
+    # regions would make clustered catalogues appear artificially sparse.
+    neighbours = min(8, len(plane))
+    distances = cKDTree(plane).query(plane, k=neighbours)[0][:, -1]
+    return float(np.max((neighbours-1)/(np.pi*np.maximum(distances, 1e-12)**2)))
+
+
+def _small_consensus_verified(design, plane, pairs, tolerance_px, density):
+    """For a small consensus, each star must be predicted by the other stars.
+
+    A loose four-star coincidence in a dense catalogue can otherwise beat the
+    real three-star pattern. Use a stricter independent prediction check until
+    six counterparts support the solution, with a screen for chance patterns.
+    """
+    if len(pairs) == 3 or len(pairs) >= 6:
+        return True
+    a, target = design[pairs[:, 0]], plane[pairs[:, 1]]
+    radius = 0.
+    for held_out in range(len(pairs)):
+        keep = np.arange(len(pairs)) != held_out
+        beta = np.linalg.lstsq(a[keep].reshape(-1, 4), target[keep].ravel(), rcond=None)[0]
+        scale = np.hypot(*beta[:2])
+        error = np.linalg.norm(a[held_out] @ beta - target[held_out])
+        if scale <= 0 or error > .5*tolerance_px*scale:
+            return False
+        radius = max(radius, error, .1*scale)
+    # Conservative chance-coincidence screen for weak blind solutions. Two
+    # pairs determine a similarity; the remaining matches must support it.
+    # Account for the possible image/catalogue anchor pairs and either parity.
+    # This is a rejection heuristic, not a calibrated probability of correctness.
+    n, m, count = len(design), len(plane), len(pairs)
+    trials = comb(n, 2)*m*(m-1)
+    chance = -np.expm1(-np.pi*radius**2*density)
+    return trials*comb(n-2, count-2)*chance**(count-2) < .01
+
+
 def match_stars(points, plane, scale_hint=None, tolerance_px=2., cancel=None):
     """Triangle hypotheses, both parities, one-to-one verification, ambiguity rejection."""
     points, plane = np.asarray(points,float), np.asarray(plane,float)
@@ -219,7 +263,8 @@ def match_stars(points, plane, scale_hint=None, tolerance_px=2., cancel=None):
         d,candidates = d[:,None],candidates[:,None]
     origin = np.mean(points,axis=0)
     designs = {p:_design(points,origin,p) for p in (1,-1)}
-    minimum = min(6,max(3,int(np.ceil(.6*len(points)))))
+    minimum = _minimum_matches(len(points))
+    density = _catalogue_density(plane)
     solutions = {}
     for row in range(len(pi)):
         if cancel and cancel.is_set():
@@ -238,6 +283,8 @@ def match_stars(points, plane, scale_hint=None, tolerance_px=2., cancel=None):
                 scale = np.hypot(*beta[:2])
                 pairs = _pairs(design@beta,plane,tolerance_px*scale)
                 if len(pairs)<minimum:
+                    continue
+                if not _small_consensus_verified(design, plane, pairs, tolerance_px, density):
                     continue
                 rms = float(np.sqrt(np.mean(np.sum((design[pairs[:,0]]@beta-plane[pairs[:,1]])**2,axis=1)))/scale)
                 key = (parity,tuple(map(tuple,pairs)))
@@ -329,10 +376,12 @@ def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, s
         keep = lengths<=cutoff
         if keep.all():
             break
-        if keep.sum()<min(6,max(3,int(np.ceil(.6*len(points))))):
+        if keep.sum()<_minimum_matches(len(points)):
             raise CalibrationError('Too many inconsistent stars after fitting; choose isolated reference stars.')
         pairs = pairs[keep]
     ii,jj=pairs.T
+    if not _small_consensus_verified(_design(points, origin, parity), plane, pairs, 2., _catalogue_density(plane)):
+        raise CalibrationError('Too few independently consistent Gaia matches. Select more isolated stars.')
     beta,cov,residual,chi2 = _fit(points[ii],plane[jj],sigma[ii],cat_cov[jj],origin,parity)
     w = _wcs(beta,origin,parity,center)
     scale,north = _metrics(w,origin)

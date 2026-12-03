@@ -158,6 +158,32 @@ def test_large_consensus_can_reject_half_the_selected_candidates():
     assert max(result.matches['image_index'])==9
 
 
+@pytest.mark.parametrize('parity', [-1, 1])
+def test_extra_unmatched_clicks_do_not_raise_required_match_count(parity):
+    center, w, points, t = field(parity=parity, n=4, noise=.02)
+    false = np.array([[10, 10], [300, 240], [10, 240], [300, 10], [150, 15]])
+    first = solve_astrometry(np.vstack([points, false[:2]]), t, center,
+                             '2026-03-20', (256, 320))
+    more = solve_astrometry(np.vstack([points, false]), t, center,
+                            '2026-03-20', (256, 320))
+    assert list(first.matches['image_index']) == [1, 2, 3, 4]
+    assert list(more.matches['source_id']) == list(first.matches['source_id'])
+    assert more.scale_arcsec == pytest.approx(first.scale_arcsec, abs=1e-10)
+    assert more.north_deg == pytest.approx(first.north_deg, abs=1e-8)
+
+
+@pytest.mark.parametrize('count,seed', [(20, 301), (20, 304), (30, 304)])
+def test_dense_unrelated_fields_do_not_pass_with_small_chance_consensus(count, seed):
+    from pastrastack.astrometry import match_stars
+    rng = np.random.default_rng(seed)
+    points = rng.uniform([0, 0], [3200, 2200], (count, 2))
+    plane = rng.uniform(-1800, 1800, (510, 2))
+    # These fields produce accidental four/five-star solutions when only the
+    # minimum count and leave-one-out pixel residual are checked.
+    with pytest.raises(CalibrationError, match='No consistent|Ambiguous'):
+        match_stars(points, plane)
+
+
 def test_random_field_is_rejected_and_cancel_is_respected():
     import threading
     center,w,points,t=field()

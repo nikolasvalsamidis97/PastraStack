@@ -46,6 +46,12 @@ To calibrate a stack:
    **Cancel matching** stops at the next cancellation check (network requests
    have a 25-second timeout). The table shows Gaia IDs, propagated coordinates
    and residuals. Green circles are matched stars; blue crosses are predictions.
+   Orange circles are selected sources excluded from the fit. Unmatched clicks
+   do not increase a required match fraction. Four or five matches undergo
+   stricter leave-one-out prediction and chance-coincidence checks; weak or
+   ambiguous patterns are rejected rather than labelled as identifications.
+   Three-star fits remain available when exactly three stars are selected, with
+   a weak-validation warning. More well-spread matched stars are preferable.
    Select a table row to highlight that star with a larger magenta ring and its
    Gaia ID on the image. Off-screen selections pan into view at the current zoom;
    **Back** restores the previous view. The bottom-left readout follows the cursor

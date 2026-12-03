@@ -1,0 +1,147 @@
+{
+  "source": "../Test_files/MILAN/M51_2022-03-10/PastraStack_results/science_bc8be1d9/data/stack_0_100.fits",
+  "shape": [
+    2178,
+    3186
+  ],
+  "catalogue_sources": 510,
+  "catalogue_endpoint": "https://vizier.cfa.harvard.edu/viz-bin/votable",
+  "selection_note": "Approximate screenshot clicks refined by centroiding, not exact exported selections.",
+  "points": [
+    [
+      611.747018438795,
+      1084.747020452344
+    ],
+    [
+      1011.2048134891946,
+      935.0992714221685
+    ],
+    [
+      984.5835790288917,
+      961.322848447359
+    ],
+    [
+      1014.8076140735232,
+      967.834139901801
+    ],
+    [
+      1626.113579083151,
+      966.9137018901905
+    ],
+    [
+      1570.5942178540436,
+      1172.622895562452
+    ],
+    [
+      897.416550623721,
+      796.8138441999051
+    ],
+    [
+      1286.9028603484132,
+      1211.0077138337604
+    ],
+    [
+      1951.9964423288964,
+      1090.8521485593856
+    ]
+  ],
+  "before": {
+    "6": {
+      "accepted": true,
+      "matches": 4,
+      "image_indices": [
+        1,
+        4,
+        5,
+        6
+      ],
+      "source_ids": [
+        1552025881686455424,
+        1551994614324624512,
+        1551933453990358400,
+        1551935751795702912
+      ],
+      "scale_arcsec": 2.48991548658949,
+      "north_deg": -97.36818284031844,
+      "rms_arcsec": 1.716377217384439,
+      "seconds": 0.9192409589886665
+    },
+    "9": {
+      "accepted": false,
+      "error": "No consistent Gaia match. Check field centre, search radius, scale and selected stars.",
+      "seconds": 0.31844070879742503
+    }
+  },
+  "after": {
+    "6": {
+      "accepted": false,
+      "error": "No consistent Gaia match. Check field centre, search radius, scale and selected stars.",
+      "seconds": 0.30883795814588666
+    },
+    "9": {
+      "accepted": true,
+      "matches": 5,
+      "image_indices": [
+        1,
+        3,
+        4,
+        8,
+        9
+      ],
+      "source_ids": [
+        1551945892215636480,
+        1551991487588448512,
+        1551991556307925120,
+        1551995851275202048,
+        1552001417552726400
+      ],
+      "scale_arcsec": 1.2398071627536147,
+      "north_deg": 0.057073961329256344,
+      "rms_arcsec": 0.12664014868024254,
+      "seconds": 0.6788002923130989
+    }
+  },
+  "wider_field": {
+    "accepted": true,
+    "matches": 13,
+    "image_indices": [
+      1,
+      2,
+      7,
+      10,
+      11,
+      13,
+      16,
+      18,
+      21,
+      23,
+      25,
+      28,
+      29
+    ],
+    "source_ids": [
+      1551945892215636480,
+      1552663564071232384,
+      1551982932013589632,
+      1552660128097401216,
+      1551991487588448512,
+      1551933213472189952,
+      1551927063079046528,
+      1551935751795702912,
+      1552761695483191040,
+      1551912112296179072,
+      1551996882067269504,
+      1551898510136216448,
+      1551940429017250560
+    ],
+    "scale_arcsec": 1.239777090759823,
+    "north_deg": 0.055320740537449925,
+    "rms_arcsec": 0.13574288450849573,
+    "seconds": 5.854358790908009
+  },
+  "unrelated_fields": {
+    "tested": 20,
+    "accepted": [],
+    "seconds": 35.389726208057255
+  }
+}

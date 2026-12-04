@@ -107,15 +107,24 @@ def main():
                 assert a.save_button.instate(['!disabled'])
                 assert a.copy_coords_button.instate(['disabled'])
                 assert not hasattr(a,'copy_stats_button')
-                a.refresh_id_buttons()
-                assert len(a._id_copy_buttons)==8
+                assert a.copy_coords_button.cget('text')=='Copy ICRS coordinates'
+                for column,button in enumerate((a.find_button,a.remove_button,a.clear_button)):
+                    assert int(button.grid_info()['row'])==1
+                    assert int(button.grid_info()['column'])==column
+                a.refresh_copy_buttons()
+                assert len(a._cell_copy_buttons)==24
                 with patch.object(root,'clipboard_clear') as clear, patch.object(root,'clipboard_append') as copied:
                     first=str(int(a.solution.matches[0]['image_index']))
-                    a._id_copy_buttons[first].invoke()
+                    a._cell_copy_buttons[(first,'id')].invoke()
                     assert copied.call_args.args[0]==str(a.solution.matches[0]['source_id'])
                     assert clear.call_count==1
+                    for column in ('ra','dec'):
+                        for item in a.matches.get_children():
+                            a._cell_copy_buttons[(item,column)].invoke()
+                            assert copied.call_args.args[0]==a.matches.set(item,column)
+                    assert clear.call_count==17
                     a.copy_coordinates()
-                    assert copied.call_count==1  # No centre-coordinate fallback.
+                    assert copied.call_count==17  # No centre-coordinate fallback.
                 # Row IDs refer to image-star numbers, not row ordering.
                 row = a.solution.matches[-1]
                 ax = a.figure.axes[0]
@@ -177,7 +186,7 @@ def main():
                 a.remove_button.invoke()
                 a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=point['x'],ydata=point['y']))
                 assert len(a.points)==7 and a.solution is None
-                assert a.copy_coords_button.instate(['disabled']) and not a._id_copy_buttons
+                assert a.copy_coords_button.instate(['disabled']) and not a._cell_copy_buttons
                 assert not a.matches.get_children() and a.save_button.instate(['disabled'])
                 a.date.set('2026-03-21');assert a.solution is None
                 assert a.save_button.instate(['disabled'])

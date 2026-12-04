@@ -105,13 +105,13 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.pick_button = help_tip(ttk.Checkbutton(actions, text='Select stars', variable=self.pick, command=self.select_mode),
                                    'Click at least three isolated stars, spread across the image. Centres are fitted locally. After matching, click a green circle to highlight it and enable coordinate copying. Use Remove stars to remove candidates. Six or more stars are recommended. Pan/zoom modes temporarily suspend selection.')
         self.pick_button.grid(row=0,column=0,sticky='ew',padx=(0,4),pady=3)
-        self.find_button = ttk.Button(actions, text='Find stars', command=self.find_stars)
-        self.find_button.grid(row=0,column=1,sticky='ew',padx=(0,4),pady=3)
+        self.find_button = ttk.Button(actions, text='Find Stars', command=self.find_stars)
+        self.find_button.grid(row=1,column=0,sticky='ew',padx=(0,4),pady=3)
         self.remove_button = help_tip(ttk.Button(actions, text='Remove stars', command=self.remove_mode),
             'Toggle removal mode, then click marked stars to remove them. Empty-space clicks do nothing. Select stars, Pan or Zoom exits removal mode.')
-        self.remove_button.grid(row=0,column=2,sticky='ew',padx=(0,4),pady=3)
+        self.remove_button.grid(row=1,column=1,sticky='ew',padx=(0,4),pady=3)
         self.clear_button = ttk.Button(actions, text='Clear stars', command=self.clear)
-        self.clear_button.grid(row=1,column=0,sticky='ew',padx=(0,4),pady=3)
+        self.clear_button.grid(row=1,column=2,sticky='ew',padx=(0,4),pady=3)
         self.cancel_button = ttk.Button(controls, text='Cancel matching', command=self.cancel, state='disabled')
         self.cancel_button.grid(row=5,column=0,sticky='e',pady=(10,0))
         self.widgets += [self.selector,self.match_button,self.pick_button,self.find_button,self.remove_button,self.clear_button]
@@ -122,7 +122,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         viewer_actions = ttk.Frame(self.viewer,padding=(4,4))
         viewer_actions.grid(row=1,column=0,sticky='ew')
         viewer_actions.columnconfigure(0,weight=1)
-        self.copy_coords_button = help_tip(ttk.Button(viewer_actions,text='Copy coordinates',command=self.copy_coordinates,state='disabled'),
+        self.copy_coords_button = help_tip(ttk.Button(viewer_actions,text='Copy ICRS coordinates',command=self.copy_coordinates,state='disabled'),
             'Click a matched star on the plot to highlight it, then copy its ICRS RA and Dec in decimal degrees for Aladin. Positions refer to the observation epoch.')
         self.copy_coords_button.grid(row=0,column=1,sticky='e',padx=(8,0))
         self.coordinates = tk.StringVar(value='ICRS: load a calibrated image or match Gaia.')
@@ -155,16 +155,18 @@ class AstrometryWorkspace(PlotControlsMixin):
             'Export selected reference-star positions and available Gaia matches.')
         self.csv_button.grid(row=0,column=2,sticky='e')
         self.widgets.append(self.csv_button)
-        self._id_copy_buttons = {}
+        self._cell_copy_buttons = {}
         self.matches = ttk.Treeview(parent, columns=('star','id','ra','dec','residual'), show='headings', height=4, selectmode='browse')
-        for column, title, width in [('star','Star',50),('id','Gaia DR3 source',270),('ra','Epoch RA (deg)',145),('dec','Epoch Dec (deg)',145),('residual','Residual (arcsec)',140)]:
+        for column, title, width in [('star','Star',50),('id','Gaia DR3 source',270),('ra','Epoch RA (deg)',190),('dec','Epoch Dec (deg)',190),('residual','Residual (arcsec)',140)]:
             self.matches.heading(column,text=title)
             self.matches.column(column,width=width,anchor='center')
         self.matches.grid(row=2,column=0,sticky='ew',padx=12)
         self.matches.column('id',minwidth=250)
+        self.matches.column('ra',minwidth=190)
+        self.matches.column('dec',minwidth=190)
         self.matches.bind('<<TreeviewSelect>>', self.highlight_match)
-        self.matches.bind('<Configure>',lambda _:self.root.after_idle(self.refresh_id_buttons))
-        self.matches.configure(yscrollcommand=lambda *_:self.root.after_idle(self.refresh_id_buttons))
+        self.matches.bind('<Configure>',lambda _:self.root.after_idle(self.refresh_copy_buttons))
+        self.matches.configure(yscrollcommand=lambda *_:self.root.after_idle(self.refresh_copy_buttons))
         self.status = tk.StringVar(value='Produce or open a stack to start.')
         ttk.Label(parent, textvariable=self.status, padding=12, wraplength=1100).grid(row=3, column=0, sticky='w')
         for variable in (self.field,self.date,self.radius,self.magnitude,self.scale_hint):
@@ -265,7 +267,7 @@ class AstrometryWorkspace(PlotControlsMixin):
     def apply_theme(self):
         self.app.theme.figure(self.figure)
         self.canvas.draw_idle()
-        self.refresh_id_buttons()
+        self.refresh_copy_buttons()
 
     def initialize_panes(self, _=None):
         # Hidden notebook pages have width 1: set the sash only after real layout.
@@ -277,37 +279,47 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.workspace_panes.sashpos(0,min(520,int(width*.42)))
         self._panes_initialized = True
 
-    def refresh_id_buttons(self):
+    def refresh_copy_buttons(self):
         from tkinter import font as tkfont
         rows = set(self.matches.get_children())
-        for item in list(self._id_copy_buttons):
-            if item not in rows:
-                self._id_copy_buttons.pop(item).destroy()
+        for key in list(self._cell_copy_buttons):
+            if key[0] not in rows:
+                self._cell_copy_buttons.pop(key).destroy()
         font = tkfont.Font(font=ttk.Style(self.root).lookup('Treeview','font'))
         for item in rows:
-            values = self.matches.item(item,'values')
-            if item not in self._id_copy_buttons:
-                button = help_tip(ttk.Button(self.matches,style='Icon.TButton',
-                    command=lambda item=item:self.copy_gaia_id(item)), 'Copy Gaia source ID')
-                self._id_copy_buttons[item] = button
-            button = self._id_copy_buttons[item]
-            button.configure(image=self.theme.copy_icons[self.theme.mode],state='disabled' if self.busy else 'normal')
-            bounds = self.matches.bbox(item,'id')
-            if not bounds:
-                button.place_forget()
-                continue
-            x,y,width,height = bounds
-            # The ID stays centred; its copy icon sits immediately after the text.
-            button.place(x=min(x+width-28,x+(width+font.measure(str(values[1])))/2+5),
-                         y=y+(height-24)/2,width=24,height=24)
+            for column, tip in (
+                ('id', 'Copy Gaia source ID'),
+                ('ra', 'Copy ICRS RA in decimal degrees at the observation epoch'),
+                ('dec', 'Copy ICRS Dec in decimal degrees at the observation epoch'),
+            ):
+                key = (item, column)
+                if key not in self._cell_copy_buttons:
+                    button = help_tip(ttk.Button(self.matches, style='Icon.TButton',
+                        command=lambda item=item, column=column:self.copy_match_value(item, column)), tip)
+                    self._cell_copy_buttons[key] = button
+                button = self._cell_copy_buttons[key]
+                button.configure(image=self.theme.copy_icons[self.theme.mode],
+                                 state='disabled' if self.busy else 'normal')
+                bounds = self.matches.bbox(item, column)
+                if not bounds:
+                    button.place_forget()
+                    continue
+                x,y,width,height = bounds
+                value = self.matches.set(item, column)
+                # Keep the value centred and place its icon immediately after it.
+                button.place(x=min(x+width-28,x+(width+font.measure(value))/2+5),
+                             y=y+(height-24)/2,width=24,height=24)
 
-    def copy_gaia_id(self, item):
+    def copy_match_value(self, item, column):
         if self.busy or self.solution is None or not self.matches.exists(item):
             return
-        source_id = str(self.matches.item(item,'values')[1])
+        labels = {'id': 'Gaia source ID', 'ra': 'ICRS RA (degrees)', 'dec': 'ICRS Dec (degrees)'}
+        if column not in labels:
+            return
+        value = self.matches.set(item, column)
         self.root.clipboard_clear()
-        self.root.clipboard_append(source_id)
-        self.status.set(f'Copied Gaia source ID {source_id}.')
+        self.root.clipboard_append(value)
+        self.status.set(f'Copied {labels[column]}: {value}.')
 
     def settings_changed(self, *_):
         if self.solution is not None and not self.busy:
@@ -517,7 +529,7 @@ class AstrometryWorkspace(PlotControlsMixin):
     def update_copy_buttons(self):
         enabled = self.solution is not None and not self.busy and self._plot_selected_match is not None
         self.copy_coords_button.configure(state='normal' if enabled else 'disabled')
-        self.refresh_id_buttons()
+        self.refresh_copy_buttons()
 
     def copy_coordinates(self):
         if self.busy or self.solution is None or self._plot_selected_match is None:

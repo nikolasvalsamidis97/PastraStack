@@ -50,23 +50,34 @@ class ObservationTheme:
         # Code-drawn, antialiased controls. Nine-slice borders keep corners round
         # at arbitrary button widths and Tk display scaling; no OS theme assets.
         from PIL import Image, ImageDraw, ImageTk
-        width,height = (36,22) if kind=='switch' else (20,20) if kind in ('check','radio','slider','copy','arrow') else (24,6) if kind=='progress' else (48,48) if kind=='card' else (12,24) if kind=='scroll_v' else (24,12) if kind=='scroll_h' else (24,24)
+        # Tk replicates the middle of nine-slice images; it does not scale it.
+        # Tiny 8–16 px centres caused thousands of CoreGraphics draws for a
+        # single hover on a large Retina window. Keep corners at their original
+        # size but use roomy, uniform centres and explicit element minimums.
+        nominal = ((36,22) if kind=='switch' else (20,20) if kind in
+                   ('check','radio','slider','copy','arrow') else (24,6) if kind=='progress'
+                   else (48,48) if kind=='card' else (12,24) if kind=='scroll_v'
+                   else (24,12) if kind=='scroll_h' else (24,24))
+        width,height = {'card':(48,48), 'button':(128,48), 'tab':(128,32),
+                        'track':(256,24), 'vertical_track':(24,256),
+                        'scroll_v':(12,128), 'scroll_h':(128,12),
+                        'progress':(256,6)}.get(kind,nominal)
         scale=3
-        im=Image.new('RGBA',(width*scale,height*scale))
+        im=Image.new('RGB' if kind=='card' else 'RGBA',(width*scale,height*scale),self._drawing_bg if kind=='card' else (0,0,0,0))
         draw=ImageDraw.Draw(im)
         def box(coords,radius,color,outline=None):
             draw.rounded_rectangle(tuple(int(x*scale) for x in coords), radius=radius*scale,
                                    fill=color,outline=outline,width=scale)
         if kind=='card':
-            box((1,2,47,47),14,fill,border)
+            box((0,0,width-1,height-1),14,fill,border)
         elif kind in ('scroll_h','scroll_v'):
             box((1,1,width-1,height-1),5,fill)
         elif kind=='track':
-            box((0,11,24,13),1,fill)
+            box((0,11,width,13),1,fill)
         elif kind=='vertical_track':
-            box((11,0,13,24),1,fill)
+            box((11,0,13,height),1,fill)
         elif kind=='progress':
-            box((0,1,24,5),2,fill)
+            box((0,1,width,5),2,fill)
         elif kind=='switch':
             box((1,2,35,20),9,fill)
             x=25 if selected else 11
@@ -87,17 +98,22 @@ class ObservationTheme:
             draw.rounded_rectangle((7*scale,7*scale,16*scale,17*scale),radius=scale,
                                    fill=(0,0,0,0),outline=fill,width=scale)
         elif kind=='tab':
-            box((1,1,23,23),7,fill)
+            box((1,1,width-1,height-1),7,fill)
             if selected:
-                draw.line((7*scale,21*scale,17*scale,21*scale),fill=border,width=2*scale)
+                draw.line((7*scale,(height-3)*scale,(width-7)*scale,(height-3)*scale),fill=border,width=2*scale)
         else:
-            box((1,1,23,23),7,fill,border)
+            box((1,1,width-1,height-1),7,fill,border)
         image=ImageTk.PhotoImage(im.resize((width,height),Image.Resampling.LANCZOS),master=self.root)
+        image.element_size = nominal
         self._images.append(image)
         return image
 
     def _build_palette(self,p):
         s=self.style
+        self._drawing_bg=p['bg']
+        def image_element(name, image, *states, **options):
+            width,height = image.element_size
+            s.element_create(name,'image',image,*states,width=width,height=height,**options)
         s.configure('.',font=(self.family,12),background=p['bg'],foreground=p['fg'],
                     bordercolor=p['border'],lightcolor=p['border'],darkcolor=p['border'],
                     troughcolor=p['border'],selectbackground=p['selected'],selectforeground=p['fg'],
@@ -110,9 +126,26 @@ class ObservationTheme:
         s.configure('Eyebrow.TLabel',font=(self.family,9,'bold'),foreground=p['muted'])
         s.configure('Section.TLabel',font=(self.family,14))
         card = self._image(p['surface'],p['surface'],kind='card')
-        s.element_create('Card.surface','image',card,border=16,sticky='nsew')
-        s.layout('Card.TFrame',[('Card.surface',{'sticky':'nsew'})])
-        s.configure('Card.TFrame',background=p['bg'])
+        from PIL import ImageTk
+        card_pixels = ImageTk.getimage(card)
+        # Solid panels use the native fill plus four small corner masks.
+        # Never tile a bitmap over an entire window-sized panel.
+        corners = {}
+        for name, box in [('nw',(0,0,16,16)),('ne',(32,0,48,16)),
+                          ('sw',(0,32,16,48)),('se',(32,32,48,48))]:
+            corner = ImageTk.PhotoImage(card_pixels.crop(box),master=self.root)
+            self._images.append(corner)
+            s.element_create('Card.'+name,'image',corner)
+            corners[name]='Card.'+name
+        for side in ('left','right'):
+            s.element_create('Card.'+side,'from','clam','Frame.border')
+        s.layout('Card.TFrame',[('Frame.border',{'sticky':'nsew','children':[
+            ('Card.left',{'side':'left','sticky':'ns','children':[
+                (corners['nw'],{'side':'top'}),(corners['sw'],{'side':'bottom'})]}),
+            ('Card.right',{'side':'right','sticky':'ns','children':[
+                (corners['ne'],{'side':'top'}),(corners['se'],{'side':'bottom'})]})]})])
+        s.configure('Card.TFrame',background=p['surface'],borderwidth=0)
+
         s.configure('TLabelframe',background=p['bg'],borderwidth=0,relief='flat')
         s.configure('TLabelframe.Label',background=p['bg'],foreground=p['muted'],font=(self.family,12,'bold'))
         for name,fill,fg in [('TButton',p['button'],p['fg']),('Primary.TButton',p['primary'],p['on_accent']),
@@ -123,7 +156,7 @@ class ObservationTheme:
             pressed=self._image(p['selected'],p['accent'])
             focus=self._image(fill,p['accent'])
             disabled=self._image(p['bg'],p['border'])
-            s.element_create(element,'image',default,('disabled',disabled),('pressed',pressed),
+            image_element(element,default,('disabled',disabled),('pressed',pressed),
                              ('active',hover),('focus',focus),border=8,padding=0,sticky='nsew')
             s.layout(name,[(element,{'sticky':'nsew','children':[
                 ('Button.padding',{'sticky':'nsew','children':[('Button.label',{'sticky':'nsew'})]})]})])
@@ -134,7 +167,7 @@ class ObservationTheme:
             normal=self._image(fill,fill)
             hover=self._image(p['active'],p['active'])
             focus=self._image(fill,p['accent'])
-            s.element_create(element,'image',normal,('disabled',normal),('active',hover),('focus',focus),border=8,sticky='nsew')
+            image_element(element,normal,('disabled',normal),('active',hover),('focus',focus),border=8,sticky='nsew')
             s.layout(name,[(element,{'sticky':'nsew','children':[('Button.padding',{'sticky':'nsew','children':[('Button.label',{'sticky':'nsew'})]})]})])
             s.configure(name,padding=(3,14),font=(self.family,10),anchor='center',background=p['bg'])
             s.map(name,foreground=[('disabled',p['disabled']),('!disabled',p['accent'] if name.startswith('Selected') else p['muted'])])
@@ -147,7 +180,7 @@ class ObservationTheme:
             self._drawing_fg=p['disabled']
             disabled_on=self._image(p['selected'],p['border'],kind=kind,selected=True)
             element=name+'.modern'
-            s.element_create(element,'image',off,('disabled','selected',disabled_on),('disabled',disabled),
+            image_element(element,off,('disabled','selected',disabled_on),('disabled',disabled),
                              ('selected',on),('focus',focus),('active',focus))
             s.layout(name,[('Checkbutton.padding',{'sticky':'nsew','children':[
                 (element,{'side':'left','sticky':''}),('Checkbutton.label',{'side':'left','sticky':'w'})]})])
@@ -155,7 +188,7 @@ class ObservationTheme:
             s.map(name,foreground=[('disabled',p['disabled']),('!disabled',p['fg'])])
         off=self._image(p['border'],p['surface'],kind='switch')
         on=self._image(p['primary'],p['on_accent'],kind='switch',selected=True)
-        s.element_create('Appearance.indicator','image',off,('selected',on))
+        image_element('Appearance.indicator',off,('selected',on))
         s.layout('ObservationSwitch.TCheckbutton',[('Checkbutton.padding',{'sticky':'nsew','children':[
             ('Appearance.indicator',{'side':'right','sticky':''}),('Checkbutton.label',{'side':'left','sticky':'w'})]})])
         s.configure('ObservationSwitch.TCheckbutton',padding=(10,4))
@@ -172,11 +205,11 @@ class ObservationTheme:
                   selectbackground=[('!disabled',p['selected'])],selectforeground=[('!disabled',p['fg'])])
         field=self._image(p['field'],p['field'])
         focused=self._image(p['field'],p['accent'])
-        s.element_create('Field.rounded','image',field,('focus',focused),border=8,sticky='nsew')
+        image_element('Field.rounded',field,('focus',focused),border=8,sticky='nsew')
         s.layout('Field.TFrame',[('Field.rounded',{'sticky':'nsew'})])
         s.configure('Field.TFrame',background=p['bg'])
         s.configure('Panel.Field.TFrame',background=p['surface'])
-        s.element_create('Field.arrow','image',self._image(p['muted'],kind='arrow'))
+        image_element('Field.arrow',self._image(p['muted'],kind='arrow'))
         s.configure('TCombobox',background=p['bg'])
         s.configure('Panel.TCombobox',background=p['surface'])
         s.layout('TCombobox',[('Field.rounded',{'sticky':'nsew','children':[
@@ -185,17 +218,17 @@ class ObservationTheme:
         s.configure('Treeview',background=p['bg'],fieldbackground=p['bg'],foreground=p['fg'],
                     rowheight=32,borderwidth=0,relief='flat')
         s.map('Treeview',background=[('selected',p['selected'])],foreground=[('selected',p['fg'])])
-        s.element_create('List.surface','image',self._image(p['field'],p['field']),border=8,padding=0,sticky='nsew')
+        image_element('List.surface',self._image(p['field'],p['field']),border=8,padding=0,sticky='nsew')
         s.layout('Treeview',[('List.surface',{'sticky':'nsew','children':[('Treeview.padding',{'sticky':'nsew','children':[('Treeview.treearea',{'sticky':'nsew'})]})]})])
         s.configure('Treeview',padding=0)
         s.configure('Panel.Treeview',background=p['surface'],fieldbackground=p['surface'])
-        s.element_create('Treeitem.row','image',self._image(p['field'],p['field']),('selected',self._image(p['selected'],p['selected'])),border=8,sticky='nsew')
+        image_element('Treeitem.row',self._image(p['field'],p['field']),('selected',self._image(p['selected'],p['selected'])),border=8,sticky='nsew')
         s.configure('Treeview.Heading',background=p['field'],foreground=p['muted'],padding=(8,4),
                     font=(self.family,11),relief='flat',borderwidth=0)
         s.layout('Treeview.Heading',[('Treeheading.padding',{'sticky':'nsew','children':[
             ('Treeheading.image',{'side':'right','sticky':''}),('Treeheading.text',{'sticky':'we'})]})])
         s.map('Treeview.Heading',background=[('active',p['active'])])
-        s.layout('TNotebook',[('Card.surface',{'sticky':'nsew'})])
+        s.layout('TNotebook',[('Frame.border',{'sticky':'nsew'})])
         s.configure('TNotebook',padding=10,tabmargins=(0,4,0,8),borderwidth=0,
                     bordercolor=p['bg'],lightcolor=p['bg'],darkcolor=p['bg'])
         s.configure('TNotebook.Tab',padding=(12,7),background=p['bg'],foreground=p['fg'],
@@ -204,7 +237,7 @@ class ObservationTheme:
         tab=self._image(p['surface'],p['border'],kind='tab')
         tab_on=self._image(p['selected'],p['accent'],kind='tab',selected=True)
         tab_hover=self._image(p['active'],p['accent'],kind='tab')
-        s.element_create('Modern.tab','image',tab,('selected',tab_on),('active',tab_hover),border=8,padding=0,sticky='nsew')
+        image_element('Modern.tab',tab,('selected',tab_on),('active',tab_hover),border=8,padding=0,sticky='nsew')
         s.layout('TNotebook.Tab',[('Modern.tab',{'sticky':'nsew','children':[
             ('Notebook.padding',{'sticky':'nsew','children':[('Notebook.label',{'sticky':'nsew'})]})]})])
         s.map('TNotebook.Tab',foreground=[('disabled',p['disabled']),('!disabled',p['fg'])])
@@ -217,24 +250,24 @@ class ObservationTheme:
             name=axis+'.TScrollbar'
             s.configure(name,background=p['bg'],troughcolor=p['bg'],borderwidth=0,arrowsize=10,
                         lightcolor=p['border'],darkcolor=p['border'],gripcount=0)
-            s.element_create(axis+'.Scrollbar.trough','image',self._image(p['bg'],kind='scroll_h' if axis=='Horizontal' else 'scroll_v'),border=5,padding=0,sticky='nsew')
-            s.element_create(axis+'.Scrollbar.thumb','image',self._image(p['border'],kind='scroll_h' if axis=='Horizontal' else 'scroll_v'),('active',self._image(p['muted'],kind='scroll_h' if axis=='Horizontal' else 'scroll_v')),border=5,sticky='nsew')
+            image_element(axis+'.Scrollbar.trough',self._image(p['bg'],kind='scroll_h' if axis=='Horizontal' else 'scroll_v'),border=5,padding=0,sticky='nsew')
+            image_element(axis+'.Scrollbar.thumb',self._image(p['border'],kind='scroll_h' if axis=='Horizontal' else 'scroll_v'),('active',self._image(p['muted'],kind='scroll_h' if axis=='Horizontal' else 'scroll_v')),border=5,sticky='nsew')
             s.layout(name,[(axis+'.Scrollbar.trough',{'sticky':'nswe','children':[
                 (axis+'.Scrollbar.thumb',{'sticky':'nswe','expand':1})]})])
             s.layout(axis+'.Panel.TScrollbar',s.layout(name))
             s.configure(axis+'.Panel.TScrollbar',background=p['surface'])
             name=axis+'.TScale'; element=axis+'.Scale.slider'
             dot=self._image(p['accent'],p['accent'],kind='slider')
-            s.element_create(element,'image',dot)
+            image_element(element,dot)
             track=self._image(p['border'],kind='track' if axis=='Horizontal' else 'vertical_track')
-            s.element_create(axis+'.Scale.trough','image',track,border=(8,0,8,0) if axis=='Horizontal' else (0,8,0,8),padding=0,sticky='nsew')
+            image_element(axis+'.Scale.trough',track,border=(8,0,8,0) if axis=='Horizontal' else (0,8,0,8),padding=0,sticky='nsew')
             s.layout(name,[(axis+'.Scale.trough',{'sticky':'nswe','children':[(element,{'side':'left','sticky':''})]})])
             s.configure(name,background=p['bg'],troughcolor=p['bg'],borderwidth=0,sliderlength=20)
             s.layout(axis+'.Panel.TScale',s.layout(name))
             s.configure(axis+'.Panel.TScale',background=p['surface'],troughcolor=p['surface'])
         for name,color in [('trough',p['border']),('pbar',p['accent'])]:
             im=self._image(color,kind='progress')
-            s.element_create('Horizontal.Progressbar.'+name,'image',im,border=(3,0,3,0),padding=0,sticky='nsew')
+            image_element('Horizontal.Progressbar.'+name,im,border=(3,0,3,0),padding=0,sticky='nsew')
         s.layout('Horizontal.TProgressbar',[('Horizontal.Progressbar.trough',{'sticky':'ew','children':[('Horizontal.Progressbar.pbar',{'side':'left','sticky':'ns'})]})])
         s.configure('Horizontal.TProgressbar',background=p['bg'],troughcolor=p['bg'],borderwidth=0,
                     lightcolor=p['bg'],darkcolor=p['bg'],thickness=6)

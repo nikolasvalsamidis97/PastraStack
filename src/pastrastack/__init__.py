@@ -1,14 +1,29 @@
 """PastraStack: alignment and ranked stacking for FITS exposure cubes."""
 
-from .alignment import AlignmentConfig, AlignmentResult, FrameAlignment, align
-from .detection import DetectionConfig, detect_stars
-from .resampling import AlignedStack
-from .core import CoreConfig
-from .processing import ProcessingConfig
-from .pipeline import StackImage, StackResult, pastraPlot, stack
-from .binary_psf import BinaryFit, fit_binary
-from .wide_pairs import measure_wide
-from .measurement_batch import run_measurements
+from importlib import import_module
+
+# Launching the desktop/worker protocol should not import scipy before a window
+# can appear. Public scientific objects keep their original implementations.
+_EXPORTS = {
+    **dict.fromkeys(('AlignmentConfig', 'AlignmentResult', 'FrameAlignment', 'align'), 'alignment'),
+    **dict.fromkeys(('DetectionConfig', 'detect_stars'), 'detection'),
+    'AlignedStack': 'resampling', 'CoreConfig': 'core', 'ProcessingConfig': 'processing',
+    **dict.fromkeys(('StackImage', 'StackResult', 'pastraPlot', 'stack'), 'pipeline'),
+    **dict.fromkeys(('BinaryFit', 'fit_binary'), 'binary_psf'),
+    'measure_wide': 'wide_pairs', 'run_measurements': 'measurement_batch',
+}
+
+
+def __getattr__(name):
+    if name not in _EXPORTS:
+        raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+    value = getattr(import_module('.'+_EXPORTS[name], __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(__all__))
 
 __all__ = [
     "align", "AlignmentConfig", "AlignmentResult", "FrameAlignment",

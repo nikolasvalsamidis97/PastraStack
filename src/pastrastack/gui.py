@@ -31,7 +31,7 @@ def entry(parent, **options):
 
 
 class PastraStackApp(PlotControlsMixin):
-    def __init__(self, root, initial_result=None):
+    def __init__(self, root, initial_result=None, *, startup_progress=None):
         self.root = root
         self.history = DialogHistory()
         self.calibration_info = None
@@ -112,10 +112,13 @@ class PastraStackApp(PlotControlsMixin):
         viewer = ttk.Frame(body)
         body.add(viewer, weight=1)
         self._build_setup(sidebar)
+        if startup_progress: startup_progress('Preparing image viewer…')
         self._build_viewer(viewer)
         self._build_status(self.align_workspace)
+        if startup_progress: startup_progress('Preparing astrometric calibration…')
         from .gui_astrometry import AstrometryWorkspace
         self.astrometry = AstrometryWorkspace(self.astrometry_workspace, self)
+        if startup_progress: startup_progress('Preparing PSF workspace…')
         from .gui_binary import BinaryWorkspace
         self.binary = BinaryWorkspace(self.binary_workspace, self)
         self.change_theme(save=False)
@@ -1021,9 +1024,8 @@ class PastraStackApp(PlotControlsMixin):
 
 
 def main(initial_result=None):
-    root = tk.Tk()
-    PastraStackApp(root, initial_result=initial_result)
-    root.mainloop()
+    from .startup import open_window
+    open_window(initial_result)
 
 
 if __name__ == '__main__':

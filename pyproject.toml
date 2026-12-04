@@ -31,10 +31,13 @@ Documentation = "https://github.com/nikolasvalsamidis97/PastraStack#readme"
 Issues = "https://github.com/nikolasvalsamidis97/PastraStack/issues"
 
 [project.scripts]
-pastrastack-gui = "pastrastack.gui:main"
+pastrastack-gui = "pastrastack.desktop:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+pastrastack = ["assets/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

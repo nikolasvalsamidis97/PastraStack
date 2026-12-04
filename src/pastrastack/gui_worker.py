@@ -6,8 +6,6 @@ import sys
 import traceback
 from dataclasses import replace
 
-from . import AlignmentConfig, CoreConfig, ProcessingConfig, StackResult, stack
-
 RESULT_PREFIX = 'PASTRA_GUI_RESULT '
 ERROR_PREFIX = 'PASTRA_GUI_ERROR '
 PROGRESS_PREFIX = 'PASTRA_GUI_PROGRESS '
@@ -116,6 +114,7 @@ def load_jobs(path):
 
 
 def run_job(job, progress=None):
+    from . import AlignmentConfig, CoreConfig, ProcessingConfig, StackResult, stack
     if job['action'] == 'measurement_batch':
         from .measurement_batch import run_measurements, read_jobs
         jobs = read_jobs(job['batch_csv']) if job.get('batch_csv') else job['jobs']

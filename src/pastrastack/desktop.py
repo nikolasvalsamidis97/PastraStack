@@ -25,7 +25,7 @@ def main():
         from .gui_worker import main as run_worker
         run_worker()
     else:
-        from .gui import main as open_window
+        from .startup import open_window
         open_window()
 
 

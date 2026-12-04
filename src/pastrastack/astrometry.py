@@ -110,7 +110,8 @@ def centroid(image, xy, radius=10):
     sigma = max(.05, float(np.sqrt(max(cov[1,1],cov[2,2],0))))
     if sigma > 2 or max(fit.x[3:5]) >= radius*.95:
         raise CalibrationError('This source is too broad or poorly centred; choose an isolated star.')
-    return {'x': float(fit.x[1]), 'y': float(fit.x[2]), 'sigma_px': sigma}
+    return {'x': float(fit.x[1]), 'y': float(fit.x[2]), 'sigma_px': sigma,
+            'flux': float(2*np.pi*fit.x[0]*fit.x[3]*fit.x[4])}
 
 
 def _tangent(center):
@@ -212,8 +213,9 @@ def _geometry(points):
         raise CalibrationError('Use at least three well-separated, non-collinear stars.')
 
 
-def _triangles(points):
-    ids = np.asarray(list(combinations(range(len(points)),3)),int)
+def _triangles(points, ids=None):
+    if ids is None:
+        ids = np.asarray(list(combinations(range(len(points)),3)),int)
     tri = points[ids]
     lengths = np.stack([np.linalg.norm(tri[:,1]-tri[:,2],axis=1),
                         np.linalg.norm(tri[:,0]-tri[:,2],axis=1),
@@ -227,8 +229,39 @@ def _triangles(points):
     return ids[keep], lengths[keep,:2]/lengths[keep,2,None]
 
 
-def _pairs(predicted, catalogue, radius):
-    distance, index = cKDTree(catalogue).query(predicted)
+def _catalogue_triangles(plane):
+    """Bright wide-field triangles plus local patterns throughout the cone.
+
+    A bounded multi-scale neighbourhood bank includes faint stars without
+    building all O(N**3) catalogue triples. Image triangles remain exhaustive.
+    """
+    n = len(plane)
+    banks = [np.asarray(list(combinations(range(min(n,120)),3)), dtype=int)]
+    if n > 120:
+        neighbours = cKDTree(plane).query(plane, k=min(n,33))[1]
+        for stride in (1, 2, 4):
+            nearby = neighbours[:, 1:1+8*stride:stride]
+            for a,b in combinations(range(nearby.shape[1]),2):
+                banks.append(np.column_stack((np.arange(n),nearby[:,a],nearby[:,b])))
+    ids = np.unique(np.sort(np.concatenate(banks),axis=1),axis=0)
+    return _triangles(plane, ids)
+
+
+def _brightness_scatter(pairs, fluxes, magnitudes):
+    """Robust magnitude residual after a free zero point; never a geometry substitute."""
+    if fluxes is None or magnitudes is None:
+        return np.nan
+    flux = np.asarray(fluxes)[pairs[:,0]]
+    mag = np.asarray(magnitudes)[pairs[:,1]]
+    valid = np.isfinite(flux) & (flux > 0) & np.isfinite(mag)
+    if valid.sum() < 4 or np.ptp(mag[valid]) < 1.:
+        return np.nan
+    difference = -2.5*np.log10(flux[valid])-mag[valid]
+    return float(1.4826*np.median(abs(difference-np.median(difference))))
+
+
+def _pairs(predicted, catalogue, radius, tree=None):
+    distance, index = (tree if tree is not None else cKDTree(catalogue)).query(predicted)
     pairs, used = [], set()
     for i in np.argsort(distance):
         if distance[i] <= radius and index[i] not in used:
@@ -280,8 +313,9 @@ def _small_consensus_verified(design, plane, pairs, tolerance_px, density):
     return trials*comb(n-2, count-2)*chance**(count-2) < .01
 
 
-def match_stars(points, plane, scale_hint=None, tolerance_px=2., cancel=None):
-    """Triangle hypotheses, both parities, one-to-one verification, ambiguity rejection."""
+def match_stars(points, plane, scale_hint=None, tolerance_px=2., cancel=None,
+                *, fluxes=None, magnitudes=None):
+    """Multi-scale triangle hypotheses, independent verification and brightness check."""
     points, plane = np.asarray(points,float), np.asarray(plane,float)
     _geometry(points)
     if len(points)>30:
@@ -290,50 +324,73 @@ def match_stars(points, plane, scale_hint=None, tolerance_px=2., cancel=None):
         raise CalibrationError('Not enough catalogue stars.')
     if scale_hint is not None and (not np.isfinite(scale_hint) or scale_hint<=0):
         raise CalibrationError('Approximate scale must be positive, in arcsec per output pixel.')
-    # Query is brightness ordered. Bound triangle search memory/work explicitly.
-    cat = plane[:120]
-    ci, cd = _triangles(cat)
+    if cancel and cancel.is_set():
+        raise CalibrationError('Calibration cancelled.')
+    ci, cd = _catalogue_triangles(plane)
     pi, pd = _triangles(points)
     if not len(ci) or not len(pi):
         raise CalibrationError('The selected/catalogue stars do not form usable triangles.')
-    d, candidates = cKDTree(cd).query(pd,k=min(8,len(ci)),distance_upper_bound=.015)
+    d, candidates = cKDTree(cd).query(pd,k=min(32,len(ci)),distance_upper_bound=.015)
     if d.ndim == 1:
         d,candidates = d[:,None],candidates[:,None]
     origin = np.mean(points,axis=0)
     designs = {p:_design(points,origin,p) for p in (1,-1)}
     minimum = _minimum_matches(len(points))
     density = _catalogue_density(plane)
+    tree = cKDTree(plane)
     solutions = {}
     for row in range(len(pi)):
         if cancel and cancel.is_set():
             raise CalibrationError('Calibration cancelled.')
-        for k in candidates[row][np.isfinite(d[row])]:
-            for parity in (1,-1):
-                design = designs[parity]
-                beta = np.linalg.lstsq(design[pi[row]].reshape(-1,4),cat[ci[k]].ravel(),rcond=None)[0]
-                scale = np.hypot(*beta[:2])
-                if scale<=0 or (scale_hint is not None and not .5*scale_hint<scale<2*scale_hint):
-                    continue
-                pairs = _pairs(design@beta,plane,tolerance_px*scale)
+        targets = plane[ci[candidates[row][np.isfinite(d[row])]]]
+        if not len(targets):
+            continue
+        for parity, design in designs.items():
+            seed = design[pi[row]].reshape(-1,4)
+            betas = targets.reshape(-1,6) @ np.linalg.pinv(seed).T
+            scales = np.hypot(betas[:,0],betas[:,1])
+            errors = np.linalg.norm((betas @ seed.T).reshape(-1,3,2)-targets,axis=2).max(axis=1)
+            usable = (scales > 0) & (errors <= tolerance_px*scales)
+            if scale_hint is not None:
+                usable &= (scales > .5*scale_hint) & (scales < 2*scale_hint)
+            for beta, scale in zip(betas[usable],scales[usable]):
+                pairs = _pairs(design@beta,plane,tolerance_px*scale,tree)
                 if len(pairs)<minimum:
                     continue
+                for _ in range(3):
+                    beta = np.linalg.lstsq(design[pairs[:,0]].reshape(-1,4),plane[pairs[:,1]].ravel(),rcond=None)[0]
+                    scale = np.hypot(*beta[:2])
+                    updated = _pairs(design@beta,plane,tolerance_px*scale,tree)
+                    if np.array_equal(updated,pairs):
+                        break
+                    pairs = updated
+                    if len(pairs)<minimum:
+                        break
+                if len(pairs)<minimum:
+                    continue
+                # Refit the final association before measuring its residual.
                 beta = np.linalg.lstsq(design[pairs[:,0]].reshape(-1,4),plane[pairs[:,1]].ravel(),rcond=None)[0]
                 scale = np.hypot(*beta[:2])
-                pairs = _pairs(design@beta,plane,tolerance_px*scale)
-                if len(pairs)<minimum:
-                    continue
                 if not _small_consensus_verified(design, plane, pairs, tolerance_px, density):
                     continue
                 rms = float(np.sqrt(np.mean(np.sum((design[pairs[:,0]]@beta-plane[pairs[:,1]])**2,axis=1)))/scale)
                 key = (parity,tuple(map(tuple,pairs)))
                 solutions[key]=(len(pairs),rms,parity,pairs)
     if not solutions:
-        raise CalibrationError('No consistent Gaia match. Check field centre, search radius, scale and selected stars.')
+        raise CalibrationError('No consistent Gaia match. The catalogue was retrieved, but no verified star pattern was found. Select more isolated stars spread across the image, or expand the search area.')
     ranked = sorted(solutions.values(),key=lambda s:(-s[0],s[1]))
     best = ranked[0]
-    for other in ranked[1:]:
-        if other[0]==best[0] and other[1]<=max(.15,best[1]*2):
-            raise CalibrationError('Ambiguous Gaia match. Select more stars or narrow the field/scale estimate.')
+    contenders = [best] + [other for other in ranked[1:]
+                          if other[0]==best[0] and other[1]<=max(.15,best[1]*2)]
+    if len(contenders)>1:
+        # Only strong relative photometric evidence may resolve geometric ties.
+        # Filters, saturation and variable stars otherwise make this inconclusive.
+        scores = np.array([_brightness_scatter(s[3],fluxes,magnitudes) for s in contenders])
+        winner = int(np.nanargmin(scores)) if np.isfinite(scores).any() else 0
+        others = np.delete(scores,winner)
+        if not (np.isfinite(scores).all() and scores[winner]<.35 and np.all(others>1.0)):
+            raise CalibrationError('Ambiguous Gaia match. Select more stars or narrow the field estimate.')
+        best = contenders[winner]
     return best[3],best[2]
 
 
@@ -390,7 +447,7 @@ class AstrometricSolution:
     catalogue_info: dict
 
 
-def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, scale_hint=None, cancel=None):
+def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, scale_hint=None, cancel=None, fluxes=None):
     points = np.asarray(points,float)
     if points.ndim!=2 or points.shape[1]!=2 or not np.isfinite(points).all():
         raise CalibrationError('Star coordinates must be finite x/y pairs.')
@@ -401,7 +458,19 @@ def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, s
     if sigma.shape!=(len(points),) or not np.isfinite(sigma).all() or np.any(sigma<=0):
         raise CalibrationError('Centroid uncertainties must be positive and finite.')
     table,sky,plane,cat_cov = catalogue_at_epoch(catalogue,date,center)
-    pairs,parity = match_stars(points,plane,scale_hint,cancel=cancel)
+    if fluxes is not None:
+        fluxes = np.asarray(fluxes,float)
+        if fluxes.shape != (len(points),):
+            raise CalibrationError('Provide one brightness measurement per selected star.')
+    magnitudes = np.asarray(table['phot_g_mean_mag'],float) if 'phot_g_mean_mag' in table.colnames else None
+    try:
+        pairs,parity = match_stars(points,plane,scale_hint,cancel=cancel,fluxes=fluxes,magnitudes=magnitudes)
+    except CalibrationError as exc:
+        # Header scales are hints, not measurements; an inaccurate hint must not
+        # exclude a verified geometric solution. Never retry cancellation/ambiguity.
+        if scale_hint is None or not str(exc).startswith('No consistent'):
+            raise
+        pairs,parity = match_stars(points,plane,cancel=cancel,fluxes=fluxes,magnitudes=magnitudes)
     origin = np.array([(shape[1]-1)/2,(shape[0]-1)/2])
     for _ in range(4):
         ii,jj = pairs.T
@@ -444,6 +513,12 @@ def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, s
         matched[key].unit = u.deg
     matched['residual_arcsec'].unit = u.arcsec
     warnings = ['Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.']
+    scatter = _brightness_scatter(pairs,fluxes,magnitudes)
+    if np.isfinite(scatter):
+        if scatter > 1.:
+            warnings.append(f'Relative brightness differs from Gaia G (scatter {scatter:.2f} mag); check saturation, filter differences or incorrect identifications.')
+        else:
+            warnings.append(f'Relative brightness check: {scatter:.2f} mag scatter after a free zero point (supporting evidence only).')
     if len(ii)<6:
         warnings.append('Fewer than six matches: weak independent validation. Add more well-spread stars.')
     if len(ii)<len(points):

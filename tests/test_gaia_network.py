@@ -178,3 +178,24 @@ def test_retry_after_seconds_and_http_dates(value, expected, network):
     headers = Message()
     if value is not None: headers['Retry-After'] = value
     assert gaia._retry_delay(headers) == expected
+
+
+def test_covering_cache_reuses_only_complete_deep_enough_cones(tmp_path,monkeypatch,network):
+    raw,_,_=network
+    center,_,_,_=field()
+    calls=[]
+    monkeypatch.setattr(gaia,'_download',lambda *a,**k:(calls.append(a) or raw))
+    original=gaia.query_gaia(center,30,18,cache_dir=tmp_path)
+    subset=gaia.query_gaia(center,5,17,cache_dir=tmp_path)
+    assert len(calls)==1
+    assert subset.meta['reused_cone']
+    assert set(subset['source_id']) <= set(original['source_id'])
+    # A deeper or wider request must still fetch its full catalogue.
+    gaia.query_gaia(center,5,19,cache_dir=tmp_path)
+    gaia.query_gaia(center,31,18,cache_dir=tmp_path)
+    assert len(calls)==3
+    # Partially overlapping cones are insufficient, even when some stars match.
+    from astropy import units as u
+    outside=center.directional_offset_by(0*u.deg,40*u.arcmin)
+    gaia.query_gaia(outside,30,18,cache_dir=tmp_path)
+    assert len(calls)==4

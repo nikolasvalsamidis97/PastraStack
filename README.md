@@ -34,10 +34,11 @@ To calibrate a stack:
 2. Check **Field centre / target** and **Observation date (UTC)**, filled from the
    saved FITS/source headers where available. Enter missing coordinates as
    `202.4696, 47.1952`, sexagesimal RA/Dec, or a target name such as `M51`.
-3. Set a search radius covering the field. For the existing M51 data use
-   **40 arcmin**; its approximate mean-stack scale is **2.475 arcsec/pixel**.
-   The scale hint is optional and refers to output pixels (halve it for drizzle
-   with output pixel width 0.5). Dates are required, not guessed from filenames.
+3. **Search options** holds optional radius, Gaia magnitude limit and pixel-scale
+   hints. Defaults come from the FITS header where possible. An approximate sky
+   position is enough to start; the pattern search fits rotation, parity and scale.
+   If a scale hint excludes every verified pattern, the solver retries without it.
+   Dates are required to propagate catalogue positions to the observation epoch.
 4. Click isolated stars with **Select stars**, or use **Find stars** and inspect
    the candidates. Enable **Remove stars**, then click unwanted circles to remove
    them without adding new candidates; empty-space clicks do nothing. **Select
@@ -70,14 +71,15 @@ To calibrate a stack:
    existing files are never overwritten. **Export reference CSV** also exports
    the selected reference-star positions and available Gaia matches.
 
-The catalogue is explicitly Gaia DR3. Requests try ESA TAP, then the
+The catalogue is explicitly Gaia DR3. Requests try the
 [Harvard VizieR mirror of I/355/gaiadr3](https://vizier.cfa.harvard.edu/viz-bin/VizieR-3?-source=I/355/gaiadr3),
-followed by AIP and the [ARI Heidelberg mirror](https://gaia.ari.uni-heidelberg.de/tap.html).
+then ESA TAP and the ARI Heidelberg DR3 service (`/dr3_tap/sync`).
 VizieR responses are checked for the Gaia DR3 table and ICRS J2016 epoch; positions,
 proper motions, parallax, errors and all ten correlations are mapped to the same
 solver schema, with explicit unit conversion and integer source IDs. Truncated
 responses are rejected. The cone, G limit and RUWE/proper-motion filters still apply.
-Queries are cached under the user's cache directory. Busy services (HTTP 429 or
+Queries are cached under the user's cache directory. A complete cached cone can
+also answer a smaller, fully contained search with an equal or brighter magnitude limit. Busy services (HTTP 429 or
 transient 502/503/504 responses) trigger failover, then at most one retry per
 service. `Retry-After` seconds/dates are respected; waits over ten seconds are
 left for a later attempt, and Cancel interrupts shorter waits. Cooldowns persist
@@ -86,9 +88,15 @@ endpoint. If every service fails, selected image stars remain available for retr
 
 Quality filtering requires proper motions, finite uncertainties and RUWE < 1.4. The fit propagates Gaia's
 five-parameter covariance, linear angular proper motion and geocentric annual
-parallax to the observation epoch. Catalogue hypotheses use the brightest 120
-sources; verification uses all returned sources (maximum 5000). Very crowded
-fields or unusual magnitude selections may need a narrower search/selection.
+parallax to the observation epoch. Catalogue hypotheses combine wide triangles
+from bright stars with local triangles at several neighbourhood sizes throughout
+all returned sources (maximum 5000). Verification uses the full catalogue.
+Relative fitted stellar flux is compared with Gaia G after fitting a free zero
+point. Strong brightness agreement may resolve an otherwise geometrically tied
+pattern, but cannot rescue bad geometry. Filter differences, saturation and
+variability can change brightness ratios, so inconclusive photometry leaves the
+geometric checks in charge. See [Gaia DR3 photometric calibration](https://gea.esac.esa.int/archive/documentation/GDR3/Data_processing/chap_cu5pho/cu5pho_sec_photProc/cu5pho_ssec_photCal.html).
+Very crowded fields may still need a narrower search area.
 Ambiguous matches and insufficient geometric constraints fail explicitly.
 
 The current model is a four-parameter similarity (translation, uniform scale,
@@ -487,6 +495,12 @@ Keep the whole output folder and the original science files to request new
 percentage groups. Each group is saved as FITS; ranking, transformations, settings
 and calibration snapshots remain in the run's `data/` directory. Already saved
 stacks open without the original science files.
+
+In the app, **Open result** reads existing images only. The settings column
+switches to **Opened result**, showing the saved method and outlier rejection.
+**Show / create groups** uses those saved settings for missing percentages.
+**Configure a new stack** reveals controls for the next **Align & stack** run;
+changing them does not alter an existing result or its saved scientific recipe.
 
 ## Stack, plot, and access FITS files
 

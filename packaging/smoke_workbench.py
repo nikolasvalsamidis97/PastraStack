@@ -185,6 +185,11 @@ def main():
                 state = 1
             elif state == 1:
                 assert app.jobs and len(app.quality_figure.axes) == 4
+                assert app.settings_scroller.itemcget(app.settings_content, 'window') == str(app.saved_settings_panel)
+                assert 'Outlier rejection: Off' in app.saved_details.get()
+                app.show_settings_panel(False)
+                assert app.settings_scroller.itemcget(app.settings_content, 'window') == str(app.new_settings_panel)
+                app.show_settings_panel(True)
                 assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'normal'
                 app.workspaces.select(app.astrometry_workspace)
                 root.update()

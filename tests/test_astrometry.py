@@ -264,3 +264,49 @@ def test_missing_correlations_are_not_treated_as_zero_uncertainty():
     filtered,sky,plane,cov=catalogue_at_epoch(t,'2026-01-01',center)
     assert len(filtered)==len(t)-1
     assert t['source_id'][0] not in filtered['source_id']
+
+
+def test_faint_local_pattern_beyond_brightest_120_is_found():
+    from pastrastack.astrometry import match_stars
+    rng = np.random.default_rng(945)
+    points = rng.uniform(0,200,(9,2))
+    truth = points*.45 + [1300,800]
+    # Bright stars elsewhere in the broad cone previously monopolized seeds.
+    distractors = rng.uniform(-1000,1000,(300,2))
+    plane = np.vstack([distractors,truth])
+    pairs,parity = match_stars(points,plane)
+    assert parity == 1
+    np.testing.assert_array_equal(pairs,np.column_stack([np.arange(9),300+np.arange(9)]))
+
+
+def test_wrong_header_scale_is_relaxed_without_changing_solution():
+    center,w,points,t=field(noise=.02)
+    normal=solve_astrometry(points,t,center,'2026-03-20',(256,320))
+    wrong=solve_astrometry(points,t,center,'2026-03-20',(256,320),scale_hint=.1)
+    assert wrong.scale_arcsec == pytest.approx(normal.scale_arcsec)
+    np.testing.assert_array_equal(wrong.matches['source_id'],normal.matches['source_id'])
+
+
+def test_photometry_resolves_only_strong_geometric_tie():
+    from pastrastack.astrometry import match_stars
+    rng=np.random.default_rng(902)
+    points=rng.uniform(0,300,(8,2))
+    plane=np.vstack([points*.4,points*.4+[200,300]])
+    mags=np.array([10,14,12,16,11,15,13,17.])
+    flux=10**(-.4*(mags-20))
+    # Two identical constellations; brightness agrees only with the first.
+    cat_mag=np.r_[mags,mags[::-1]]
+    pairs,_=match_stars(points,plane,fluxes=flux,magnitudes=cat_mag)
+    np.testing.assert_array_equal(pairs[:,1],np.arange(8))
+    with pytest.raises(CalibrationError,match='Ambiguous'):
+        match_stars(points,plane,fluxes=flux,magnitudes=np.r_[mags,mags])
+    # Missing fluxes cannot manufacture certainty.
+    with pytest.raises(CalibrationError,match='Ambiguous'):
+        match_stars(points,plane,fluxes=np.full(8,np.nan),magnitudes=cat_mag)
+
+
+def test_colour_dependent_brightness_does_not_remove_good_geometry():
+    center,w,points,t=field()
+    result=solve_astrometry(points,t,center,'2026-03-20',(256,320),
+                            fluxes=np.arange(1,len(points)+1)**3)
+    assert len(result.matches)==len(points)

@@ -55,15 +55,23 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.magnitude = tk.StringVar(value='18')
         self.scale_hint = tk.StringVar()
         from .gui import entry
+        self.search_options = tk.BooleanVar(value=False)
+        advanced = ttk.Frame(controls)
+        advanced.grid(row=3, column=0, columnspan=3, sticky='ew', pady=(8,0))
+        advanced.grid_remove()
+        help_tip(ttk.Checkbutton(fields, text='Search options', variable=self.search_options,
+                     command=lambda: advanced.grid() if self.search_options.get() else advanced.grid_remove()),
+                 'Optional search area, catalogue depth and pixel-scale hint. Defaults come from the FITS header when available.').grid(row=1,column=2,padx=12)
         for column, (label, variable, width, tip) in enumerate([
                 ('Field centre / target', self.field, 30, 'RA, Dec in degrees or hourangle/degree strings, e.g. 13:29:52.7, +47:11:43. A target name uses CDS lookup. Header coordinates are only a search hint.'),
                 ('Observation date (UTC)', self.date, 23, 'Required observation epoch, YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS. Used to propagate Gaia positions.'),
                 ('Radius (arcmin)', self.radius, 8, 'Gaia search radius, up to 60 arcminutes. Suggested from the FITS field size when available, with pointing margin. Editable; it must cover the selected stars. A large radius in a crowded field can exceed the catalogue limit.'),
-                ('Gaia G limit', self.magnitude, 8, 'Include Gaia sources brighter than this magnitude. At most 5000 sources are fetched; triangle hypotheses use the brightest 120.'),
-                ('Approx. scale', self.scale_hint, 10, 'Optional arcsec per OUTPUT pixel. Suggested from the FITS WCS when available, including drizzle pixel width. Constrains the search to within a factor of two. Edit or clear an inaccurate header hint; this is not a measured calibration.')]):
-            help_tip(ttk.Label(fields, text=label), tip).grid(row=0, column=column, sticky='w', padx=4)
-            widget = help_tip(entry(fields, textvariable=variable, width=width), tip)
-            widget.grid(row=1, column=column, sticky='ew', padx=4)
+                ('Gaia G limit', self.magnitude, 8, 'Include Gaia sources brighter than this magnitude. At most 5000 sources are fetched; patterns are searched throughout the catalogue, including faint local groups.'),
+                ('Approx. scale', self.scale_hint, 10, 'Optional arcsec per OUTPUT pixel. Suggested from the FITS WCS when available, including drizzle pixel width. Tried first within a factor of two, then automatically relaxed if no pattern is found. This is not a measured calibration.')]):
+            target, col = (fields,column) if column < 2 else (advanced,column-2)
+            help_tip(ttk.Label(target, text=label), tip).grid(row=0, column=col, sticky='w', padx=4)
+            widget = help_tip(entry(target, textvariable=variable, width=width), tip)
+            widget.grid(row=1, column=col, sticky='ew', padx=4)
             self.widgets.append(widget)
         actions = ttk.Frame(controls)
         actions.grid(row=2, column=0, columnspan=3, sticky='ew', pady=(8, 0))
@@ -439,6 +447,7 @@ class AstrometryWorkspace(PlotControlsMixin):
             return
         points=np.array([[p['x'],p['y']] for p in self.points])
         sigma=np.array([p['sigma_px'] for p in self.points])
+        fluxes=np.array([p.get('flux',np.nan) for p in self.points])
         shape=self.data.shape
         self.invalidate()
         self.status.set('Resolving field centre…')
@@ -452,7 +461,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                 raise CalibrationError('Calibration cancelled.')
             self.events.put(('progress',f'Matching {len(points)} image stars against {len(catalog)} Gaia DR3 sources…'))
             result=solve_astrometry(points,catalog,center,date,shape,sigma_px=sigma,scale_hint=scale,
-                                    cancel=self.cancel_event)
+                                    cancel=self.cancel_event,fluxes=fluxes)
             return ('solution',result)
         self._run(action)
 

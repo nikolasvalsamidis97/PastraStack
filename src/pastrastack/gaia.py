@@ -137,6 +137,39 @@ def _parse_catalogue(raw, *, vizier_field=None):
     return table
 
 
+def _covering_cache(cache, center, radius_arcmin, magnitude):
+    """Reuse a complete, deeper cone only when it fully encloses this request."""
+    try:
+        paths = sorted(cache.glob('*.ecsv'),key=lambda p:p.stat().st_mtime,reverse=True)[:64]
+    except OSError:
+        return None
+    for path in paths:
+        try:
+            table = Table.read(path,format='ascii.ecsv')
+            meta = table.meta
+            # Versioned policy ensures identical DR3 quality/proper-motion cuts.
+            if meta.get('cache_policy') != 1 or meta.get('magnitude_limit',0) < magnitude:
+                continue
+            if not all(c in table.colnames for c in COLUMNS.split(',')) or not 3<=len(table)<=5000:
+                continue
+            old_center = SkyCoord(meta['center_ra'],meta['center_dec'],unit='deg')
+            if old_center.separation(center).arcmin+radius_arcmin > float(meta['radius_arcmin'])+1e-8:
+                continue
+            sky = SkyCoord(np.asarray(table['ra'],float),np.asarray(table['dec'],float),unit='deg')
+            keep = ((sky.separation(center).arcmin <= radius_arcmin+1e-8) &
+                    (np.asarray(table['phot_g_mean_mag'],float) <= magnitude))
+            subset = table[keep].copy()
+            if len(subset) >= 3:
+                subset.sort('phot_g_mean_mag')
+                subset.meta.update(center_ra=float(center.ra.deg),center_dec=float(center.dec.deg),
+                                   radius_arcmin=radius_arcmin,magnitude_limit=magnitude,
+                                   reused_cone=True)
+                return subset
+        except (ValueError,TypeError,KeyError,OSError):
+            continue
+    return None
+
+
 def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=None,progress=None):
     _check_cancel(cancel)
     radius_arcmin,magnitude=float(radius_arcmin),float(magnitude)
@@ -160,6 +193,10 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
                 return table
         except (ValueError,OSError):
             pass
+    table = _covering_cache(cache,center,radius_arcmin,magnitude)
+    if table is not None:
+        if progress: progress('Using a previously downloaded Gaia DR3 search area')
+        return table
     failures = {}
     retry = []
     busy = False
@@ -215,7 +252,8 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
             return None
         _COOLDOWNS.pop(endpoint, None)
         table.meta = {'catalogue':'Gaia DR3', 'endpoint':endpoint, 'query':query,
-                      'center_ra':ra, 'center_dec':dec, 'radius_arcmin':radius_arcmin}
+                      'center_ra':ra, 'center_dec':dec, 'radius_arcmin':radius_arcmin,
+                      'magnitude_limit':magnitude, 'cache_policy':1}
         try:
             cache.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=cache, suffix='.ecsv', delete=False) as handle:

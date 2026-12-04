@@ -1,0 +1,95 @@
+{
+  "M51": {
+    "selected": 30,
+    "catalogue": 510,
+    "before": {
+      "matches": 13,
+      "scale": 1.239777090759823,
+      "rms": 0.13574288450849573,
+      "warnings": [
+        "Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.",
+        "17 selected sources were not used."
+      ],
+      "seconds": 5.6596154579892755
+    },
+    "after": {
+      "matches": 13,
+      "scale": 1.239777090759823,
+      "rms": 0.13574288450849573,
+      "warnings": [
+        "Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.",
+        "Relative brightness check: 0.13 mag scatter after a free zero point (supporting evidence only).",
+        "17 selected sources were not used."
+      ],
+      "seconds": 2.739437374752015
+    },
+    "before_header_hint": {
+      "matches": 13,
+      "scale": 1.239777090759823,
+      "rms": 0.13574288450849573,
+      "warnings": [
+        "Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.",
+        "17 selected sources were not used."
+      ],
+      "seconds": 5.495161875151098
+    },
+    "after_header_hint": {
+      "matches": 13,
+      "scale": 1.239777090759823,
+      "rms": 0.13574288450849573,
+      "warnings": [
+        "Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.",
+        "Relative brightness check: 0.13 mag scatter after a free zero point (supporting evidence only).",
+        "17 selected sources were not used."
+      ],
+      "seconds": 2.768797874916345
+    }
+  },
+  "Alopeke": {
+    "selected": 24,
+    "catalogue": 209,
+    "before": {
+      "matches": 15,
+      "scale": 0.07409192881878972,
+      "rms": 0.03504304609170077,
+      "warnings": [
+        "Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.",
+        "9 selected sources were not used.",
+        "Residuals exceed measurement errors; reported errors were inflated by reduced chi-square."
+      ],
+      "seconds": 2.454226667061448
+    },
+    "after": {
+      "matches": 15,
+      "scale": 0.07409192881878972,
+      "rms": 0.03504304609170077,
+      "warnings": [
+        "Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.",
+        "Relative brightness check: 0.29 mag scatter after a free zero point (supporting evidence only).",
+        "9 selected sources were not used.",
+        "Residuals exceed measurement errors; reported errors were inflated by reduced chi-square."
+      ],
+      "seconds": 2.999857167247683
+    },
+    "before_header_hint": {
+      "error": "No consistent Gaia match. Check field centre, search radius, scale and selected stars.",
+      "seconds": 0.6668473752215505
+    },
+    "after_header_hint": {
+      "matches": 15,
+      "scale": 0.07409192881878972,
+      "rms": 0.03504304609170077,
+      "warnings": [
+        "Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.",
+        "Relative brightness check: 0.29 mag scatter after a free zero point (supporting evidence only).",
+        "9 selected sources were not used.",
+        "Residuals exceed measurement errors; reported errors were inflated by reduced chi-square."
+      ],
+      "seconds": 3.5707355830818415
+    }
+  },
+  "unrelated_fields": {
+    "tested": 20,
+    "accepted": []
+  }
+}

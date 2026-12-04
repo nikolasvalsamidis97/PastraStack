@@ -165,6 +165,17 @@ class PastraStackApp(PlotControlsMixin):
         content = scroller.create_window((0, 0), window=parent, anchor='nw')
         parent.bind('<Configure>', lambda _: scroller.configure(scrollregion=scroller.bbox('all')))
         scroller.bind('<Configure>', lambda event: scroller.itemconfigure(content, width=event.width))
+        self.settings_scroller, self.settings_content = scroller, content
+        self.new_settings_panel = parent
+        self.saved_settings_panel = ttk.Frame(scroller, padding=12)
+        self.saved_details = tk.StringVar()
+        ttk.Label(self.saved_settings_panel, text='Opened result', font=('', 13, 'bold')).pack(anchor='w')
+        ttk.Label(self.saved_settings_panel, textvariable=self.saved_details, wraplength=265,
+                  justify='left').pack(anchor='w', pady=12)
+        help_tip(ttk.Button(self.saved_settings_panel, text='Configure a new stack',
+                           command=lambda: self.show_settings_panel(False)),
+                 'Show settings for the next Align & stack run. These do not change the opened result.').pack(anchor='w')
+        self.saved_settings_panel.bind('<Configure>', lambda _: scroller.configure(scrollregion=scroller.bbox('all')))
         settings = ttk.LabelFrame(parent, text='New stack settings', padding=12)
         settings.pack(fill='x', pady=(0, 10))
         self.stack_all = tk.BooleanVar(value=True)
@@ -237,6 +248,12 @@ class PastraStackApp(PlotControlsMixin):
         help_tip(ttk.Checkbutton(experiment, text='PSF Fourier filter + 4× peak sampling', variable=self.optics_filter),
                  'Single-star alignment only. Needs an optical PSF from metadata; otherwise uses normal measurements. Science pixels remain unfiltered. Not validated on sky.').pack(anchor='w')
         self.bind_sidebar_wheel(scroller)
+
+    def show_settings_panel(self, saved):
+        panel = self.saved_settings_panel if saved else self.new_settings_panel
+        self.settings_scroller.itemconfigure(self.settings_content, window=panel)
+        self.settings_scroller.yview_moveto(0)
+        self.settings_scroller.configure(scrollregion=self.settings_scroller.bbox('all'))
 
     def bind_sidebar_wheel(self, scroller):
         tag = f'PastraSidebarWheel{id(self)}'
@@ -543,6 +560,8 @@ class PastraStackApp(PlotControlsMixin):
         self.canvas.draw_idle()
 
     def render_preview(self, info):
+        self.show_settings_panel(False)
+        self.saved_settings.set('')
         self.tabs.select(self.image_tab)
         self.current_path.set('Preview: '+info.get('source_path', ''))
         self.browser.highlight(info.get('source_path', ''))
@@ -780,6 +799,7 @@ class PastraStackApp(PlotControlsMixin):
     def show_groups(self):
         name = self.selected.get()
         if not self.busy and name in self.jobs:
+            self.show_settings_panel(True)
             self.start_job({'action': 'open', 'path': self.jobs[name], 'groups': self.groups.get(),
                             'keep_batch': True, 'create_groups': True})
 
@@ -933,6 +953,12 @@ class PastraStackApp(PlotControlsMixin):
     def render(self, result):
         from astropy.io import fits
         sigma = result.get('clip_sigma')
+        rejection = 'Off' if sigma is None else f'On ({sigma:g}σ)'
+        self.saved_details.set(f"Method: {result['method'].title()}\nOutlier rejection: {rejection}\n"
+                               f"Storage: {result.get('storage', 'cached').title()}\n\n"
+                               'Show / create groups uses these saved settings.\n\n'
+                               'Saved images open directly. Missing percentages are calculated from the exposures.')
+        self.show_settings_panel(True)
         self.saved_settings.set(f"Saved: {result['method']} · outlier rejection " +
                                 ('off' if sigma is None else f'on ({sigma:g}σ)'))
         if result.get('groups'): self.groups.set(', '.join(result['groups']))

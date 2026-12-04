@@ -123,7 +123,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         viewer_actions.grid(row=1,column=0,sticky='ew')
         viewer_actions.columnconfigure(0,weight=1)
         self.copy_coords_button = help_tip(ttk.Button(viewer_actions,text='Copy ICRS coordinates',command=self.copy_coordinates,state='disabled'),
-            'Click a matched star on the plot to highlight it, then copy its ICRS RA and Dec in decimal degrees for Aladin. Positions refer to the observation epoch.')
+            'Click a matched star on the plot to highlight it, then copy its ICRS position as HH MM SS.ssss ±DD MM SS.sss for Aladin’s search box. Positions refer to the observation epoch.')
         self.copy_coords_button.grid(row=0,column=1,sticky='e',padx=(8,0))
         self.coordinates = tk.StringVar(value='ICRS: load a calibrated image or match Gaia.')
         help_tip(ttk.Label(viewer_actions, textvariable=self.coordinates, anchor='w', padding=(0, 4),wraplength=430),
@@ -538,10 +538,14 @@ class AstrometryWorkspace(PlotControlsMixin):
         rows = rows[rows['image_index'] == self._plot_selected_match]
         if not len(rows):
             return
-        ra, dec = float(rows[0]['gaia_ra']), float(rows[0]['gaia_dec'])
+        from astropy.coordinates import SkyCoord
+        from astropy import units as u
+        sky = SkyCoord(float(rows[0]['gaia_ra'])*u.deg, float(rows[0]['gaia_dec'])*u.deg, frame='icrs')
+        ra = sky.ra.to_string(unit=u.hourangle, sep=' ', precision=4, pad=True)
+        dec = sky.dec.to_string(unit=u.deg, sep=' ', precision=3, pad=True, alwayssign=True)
         self.root.clipboard_clear()
-        self.root.clipboard_append(f'{ra:.8f} {dec:+.8f}')
-        self.status.set(f'Star {self._plot_selected_match}: copied ICRS RA/Dec in degrees (observation epoch).')
+        self.root.clipboard_append(f'{ra} {dec}')
+        self.status.set(f'Star {self._plot_selected_match}: copied ICRS position for Aladin (observation epoch).')
 
     def _run(self, action):
         self.cancel_event=threading.Event()

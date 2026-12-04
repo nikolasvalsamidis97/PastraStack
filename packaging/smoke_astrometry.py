@@ -142,8 +142,19 @@ def main():
                 assert a.copy_coords_button.instate(['!disabled']) and a.solution is original_solution
                 with patch.object(root,'clipboard_clear'), patch.object(root,'clipboard_append') as copied:
                     a.copy_coords_button.invoke()
-                    np.testing.assert_allclose([float(v) for v in copied.call_args.args[0].split()],
-                                               [row['gaia_ra'],row['gaia_dec']],rtol=0,atol=1e-8)
+                    text=copied.call_args.args[0]
+                    assert len(text.split())==6 and text.split()[3].startswith('+')
+                    pasted=SkyCoord(text,unit=(u.hourangle,u.deg),frame='icrs')
+                    expected=SkyCoord(row['gaia_ra']*u.deg,row['gaia_dec']*u.deg)
+                    assert pasted.separation(expected).arcsec < .002
+                    # Aladin's space-separated syntax must preserve southern declinations.
+                    saved_ra, saved_dec = row['gaia_ra'], row['gaia_dec']
+                    try:
+                        row['gaia_ra'], row['gaia_dec'] = 274.8441666666667, -25.402416666666667
+                        a.copy_coords_button.invoke()
+                        assert copied.call_args.args[0]=='18 19 22.6000 -25 24 08.700'
+                    finally:
+                        row['gaia_ra'], row['gaia_dec'] = saved_ra, saved_dec
                 ring = next(artist for artist in a.overlays if hasattr(artist, 'get_markersize') and artist.get_markersize()==23)
                 np.testing.assert_allclose([ring.get_xdata()[0],ring.get_ydata()[0]], [row['x'],row['y']])
                 assert min(ax.get_xlim()) <= row['x'] <= max(ax.get_xlim())

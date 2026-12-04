@@ -108,8 +108,19 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.canvas.mpl_connect('motion_notify_event', self.cursor_moved)
         self.canvas.mpl_connect('figure_leave_event', self.cursor_left)
         self.report = tk.StringVar()
-        help_tip(ttk.Label(parent, textvariable=self.report, padding=(12, 4), wraplength=1100),
-                 'Scale and north direction refer to the centre of this output image. North is measured from +y toward +x with origin at the lower left. Errors are conditional formal 1-sigma values; catalogue matching, distortion and atmospheric systematics are not independently validated.').grid(row=5, column=0, sticky='w')
+        summary = ttk.Frame(parent, padding=(12,4))
+        summary.grid(row=5,column=0,sticky='ew')
+        summary.columnconfigure(0,weight=1)
+        report_label = help_tip(ttk.Label(summary, textvariable=self.report, wraplength=800),
+                 'Scale and north direction refer to the centre of this output image. North is measured from +y toward +x with origin at the lower left. Errors are conditional formal 1-sigma values; catalogue matching, distortion and atmospheric systematics are not independently validated.')
+        report_label.grid(row=0,column=0,sticky='ew')
+        report_label.bind('<Configure>',lambda event: report_label.configure(wraplength=max(100,event.width)))
+        self.copy_stats_button = help_tip(ttk.Button(summary,text='Copy statistics',command=self.copy_statistics,state='disabled'),
+            'Copy the calibration summary and all matched-star rows as tab-separated text.')
+        self.copy_stats_button.grid(row=0,column=1,padx=(8,6),sticky='e')
+        self.copy_coords_button = help_tip(ttk.Button(summary,text='Copy coordinates',command=self.copy_coordinates,state='disabled'),
+            'Copy the selected matched star’s ICRS RA and Dec in decimal degrees for Aladin. With no row selected, copy the calibrated image centre. Positions refer to the observation epoch.')
+        self.copy_coords_button.grid(row=0,column=2,sticky='e')
         self.matches = ttk.Treeview(parent, columns=('star','id','ra','dec','residual'), show='headings', height=4, selectmode='browse')
         for column, title, width in [('star','Star',50),('id','Gaia DR3 source',200),('ra','Epoch RA (deg)',145),('dec','Epoch Dec (deg)',145),('residual','Residual (arcsec)',140)]:
             self.matches.heading(column,text=title)
@@ -175,6 +186,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.report.set('')
         self.matches.delete(*self.matches.get_children())
         self.save_button.configure(state='disabled')
+        self.update_copy_buttons()
         # Stack products retain their source headers separately in older results.
         merged = fits.Header()
         for name in ('source_header.txt', 'observation_header.txt'):
@@ -201,7 +213,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         ax = self.figure.add_subplot()
         self.arrays = [np.ma.masked_invalid(data)]
         self.artists = [ax.imshow(self.arrays[0], origin='lower', interpolation='nearest')]
-        ax.set_title(self.images[path], fontsize=11)
+        ax.set_title(self.images[path], fontsize=12)
         # These are actual output pixels, not the alignment viewer's reference grid.
         ax.set_xlabel('Stack x (pixels)')
         ax.set_ylabel('Stack y (pixels)')
@@ -226,6 +238,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self._selected_match = None
         self.update_coordinates()
         self.save_button.configure(state='disabled')
+        self.update_copy_buttons()
         self.report.set('')
         if hasattr(self.app, 'binary'):
             self.app.binary.show_measurements()
@@ -302,7 +315,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         for i,p in enumerate(self.points,1):
             color='#35a66b' if i in matched else '#d89100'
             self.overlays.extend(ax.plot(p['x'],p['y'],'o',mfc='none',mec=color,ms=12))
-            self.overlays.append(ax.text(p['x']+6,p['y']+6,str(i),color=color,fontsize=9))
+            self.overlays.append(ax.text(p['x']+6,p['y']+6,str(i),color=color,fontsize=10))
         if self.solution is not None:
             t=self.solution.matches
             self.overlays.extend(ax.plot(t['predicted_x'],t['predicted_y'],'+',color='#007bbc',ms=9))
@@ -319,7 +332,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                 label = ax.annotate(f"Star {int(row['image_index'])} · Gaia {int(row['source_id'])}",
                     (row['x'], row['y']), xytext=(-12 if left else 12, -15 if below else 15),
                     ha='right' if left else 'left', va='top' if below else 'bottom',
-                    textcoords='offset points', fontsize=9,
+                    textcoords='offset points', fontsize=10,
                     color='#cf25bd', zorder=11, annotation_clip=True,
                     bbox=dict(facecolor='white', edgecolor='#cf25bd', alpha=.9, pad=3))
                 label.set_in_layout(False)
@@ -395,6 +408,42 @@ class AstrometryWorkspace(PlotControlsMixin):
             widget.configure(state='disabled' if busy else ('readonly' if widget is self.selector else 'normal'))
         self.cancel_button.configure(state='normal' if busy else 'disabled')
         self.save_button.configure(state='normal' if not busy and self.solution is not None else 'disabled')
+        self.update_copy_buttons()
+
+    def update_copy_buttons(self):
+        state = 'normal' if self.solution is not None and not self.busy else 'disabled'
+        self.copy_stats_button.configure(state=state)
+        self.copy_coords_button.configure(state=state)
+
+    def copy_statistics(self):
+        if self.busy or self.solution is None:
+            return
+        rows = ['\t'.join(self.matches.heading(column,'text') for column in self.matches['columns'])]
+        rows.extend('\t'.join(str(value) for value in self.matches.item(item,'values'))
+                    for item in self.matches.get_children())
+        text = f'{self.selected.get()}\nObservation date (UTC): {self.date.get()}\n{self.report.get()}\n\n'+'\n'.join(rows)
+        self.app.root.clipboard_clear()
+        self.app.root.clipboard_append(text)
+        self.status.set(f'Copied calibration statistics and {len(self.solution.matches)} matched stars.')
+
+    def copy_coordinates(self):
+        if self.busy or self.solution is None:
+            return
+        selected = self.matches.selection()
+        rows = self.solution.matches
+        if selected:
+            rows = rows[rows['image_index'] == int(selected[0])]
+            if not len(rows):
+                return
+            ra, dec = float(rows[0]['gaia_ra']), float(rows[0]['gaia_dec'])
+            description = f'Star {selected[0]}'
+        else:
+            centre = self.solution.wcs.pixel_to_world((self.data.shape[1]-1)/2,(self.data.shape[0]-1)/2).icrs
+            ra, dec = centre.ra.deg, centre.dec.deg
+            description = 'Calibrated image centre'
+        self.app.root.clipboard_clear()
+        self.app.root.clipboard_append(f'{ra:.8f} {dec:+.8f}')
+        self.status.set(f'{description}: copied ICRS RA/Dec in degrees (observation epoch).')
 
     def _run(self, action):
         self.cancel_event=threading.Event()
@@ -505,6 +554,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                         self.status.set(' '.join(r.warnings))
                         self.draw_stars()
                         self.save_button.configure(state='normal')
+                        self.update_copy_buttons()
                         if hasattr(self.app, 'binary'):
                             self.app.binary.show_measurements()
         except queue.Empty:

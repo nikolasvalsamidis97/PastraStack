@@ -98,6 +98,19 @@ def main():
                 assert len(a.solution.matches)==8
                 assert len(a.matches.get_children())==8
                 assert a.save_button.instate(['!disabled'])
+                assert a.copy_stats_button.instate(['!disabled'])
+                assert a.copy_coords_button.instate(['!disabled'])
+                with patch.object(root,'clipboard_clear') as clear, patch.object(root,'clipboard_append') as copied:
+                    a.copy_stats_button.invoke()
+                    text=copied.call_args.args[0]
+                    assert 'Scale:' in text and 'North:' in text and 'Residual (arcsec)' in text
+                    for matched in a.solution.matches:
+                        assert str(matched['source_id']) in text
+                    a.copy_coords_button.invoke()
+                    centre=a.solution.wcs.pixel_to_world(159.5,119.5).icrs
+                    np.testing.assert_allclose([float(v) for v in copied.call_args.args[0].split()],
+                                               [centre.ra.deg,centre.dec.deg],rtol=0,atol=1e-8)
+                    assert clear.call_count==2
                 # Row IDs refer to image-star numbers, not row ordering.
                 row = a.solution.matches[-1]
                 ax = a.figure.axes[0]
@@ -106,6 +119,10 @@ def main():
                 a.matches.selection_set(str(int(row['image_index'])))
                 a.matches.event_generate('<<TreeviewSelect>>'); root.update()
                 assert a._selected_match == int(row['image_index'])
+                with patch.object(root,'clipboard_clear'), patch.object(root,'clipboard_append') as copied:
+                    a.copy_coords_button.invoke()
+                    np.testing.assert_allclose([float(v) for v in copied.call_args.args[0].split()],
+                                               [row['gaia_ra'],row['gaia_dec']],rtol=0,atol=1e-8)
                 ring = next(artist for artist in a.overlays if hasattr(artist, 'get_markersize') and artist.get_markersize()==23)
                 np.testing.assert_allclose([ring.get_xdata()[0],ring.get_ydata()[0]], [row['x'],row['y']])
                 assert min(ax.get_xlim()) <= row['x'] <= max(ax.get_xlim())
@@ -148,6 +165,7 @@ def main():
                 a.remove_button.invoke()
                 a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=point['x'],ydata=point['y']))
                 assert len(a.points)==7 and a.solution is None
+                assert a.copy_stats_button.instate(['disabled']) and a.copy_coords_button.instate(['disabled'])
                 assert not a.matches.get_children() and a.save_button.instate(['disabled'])
                 a.date.set('2026-03-21');assert a.solution is None
                 assert a.save_button.instate(['disabled'])

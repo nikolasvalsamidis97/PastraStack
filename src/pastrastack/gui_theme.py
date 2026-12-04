@@ -81,17 +81,17 @@ class ObservationTheme:
 
     def _build_palette(self,p):
         s=self.style
-        s.configure('.',font=(self.family,11),background=p['bg'],foreground=p['fg'],
+        s.configure('.',font=(self.family,12),background=p['bg'],foreground=p['fg'],
                     bordercolor=p['border'],lightcolor=p['border'],darkcolor=p['border'],
                     troughcolor=p['border'],selectbackground=p['selected'],selectforeground=p['fg'],
                     focuscolor=p['accent'],borderwidth=0)
         for name in ('TFrame','TLabel','TCheckbutton','TRadiobutton','TPanedwindow','TNotebook'):
             s.configure(name,background=p['bg'],foreground=p['fg'])
-        s.configure('Small.TLabel',font=(self.family,10),foreground=p['muted'])
-        s.configure('Header.TLabel',font=(self.family,21,'bold'))
-        s.configure('Section.TLabel',font=(self.family,13,'bold'))
+        s.configure('Small.TLabel',font=(self.family,11),foreground=p['muted'])
+        s.configure('Header.TLabel',font=(self.family,22,'bold'))
+        s.configure('Section.TLabel',font=(self.family,14,'bold'))
         s.configure('TLabelframe',background=p['bg'],borderwidth=0,relief='flat')
-        s.configure('TLabelframe.Label',background=p['bg'],foreground=p['muted'],font=(self.family,11,'bold'))
+        s.configure('TLabelframe.Label',background=p['bg'],foreground=p['muted'],font=(self.family,12,'bold'))
         for name,fill,fg in [('TButton',p['surface'],p['fg']),('Primary.TButton',p['primary'],p['on_accent']),
                              ('Active.TButton',p['selected'],p['fg'])]:
             element=name+'.rounded'
@@ -139,18 +139,18 @@ class ObservationTheme:
                   bordercolor=[('focus',p['accent'])],lightcolor=[('focus',p['accent'])],darkcolor=[('focus',p['accent'])],
                   selectbackground=[('!disabled',p['selected'])],selectforeground=[('!disabled',p['fg'])])
         s.configure('Treeview',background=p['surface'],fieldbackground=p['surface'],foreground=p['fg'],
-                    rowheight=30,borderwidth=0,relief='flat')
+                    rowheight=32,borderwidth=0,relief='flat')
         s.map('Treeview',background=[('selected',p['selected'])],foreground=[('selected',p['fg'])])
         s.layout('Treeview',[('Treeview.treearea',{'sticky':'nsew'})])
         s.configure('Treeview.Heading',background=p['bg'],foreground=p['muted'],padding=(8,9),
-                    font=(self.family,10,'bold'),relief='flat',borderwidth=0)
+                    font=(self.family,11,'bold'),relief='flat',borderwidth=0)
         s.layout('Treeview.Heading',[('Treeheading.padding',{'sticky':'nsew','children':[
             ('Treeheading.image',{'side':'right','sticky':''}),('Treeheading.text',{'sticky':'we'})]})])
         s.map('Treeview.Heading',background=[('active',p['active'])])
         s.configure('TNotebook',tabmargins=(0,4,0,0),borderwidth=0,
                     bordercolor=p['bg'],lightcolor=p['bg'],darkcolor=p['bg'])
         s.configure('TNotebook.Tab',padding=(14,9),background=p['bg'],foreground=p['muted'],
-                    borderwidth=0,font=(self.family,11))
+                    borderwidth=0,font=(self.family,12))
         tab=self._image(p['bg']); tab_on=self._image(p['selected']); tab_hover=self._image(p['active'])
         s.element_create('Modern.tab','image',tab,('selected',tab_on),('active',tab_hover),border=8,padding=0,sticky='nsew')
         s.layout('TNotebook.Tab',[('Modern.tab',{'sticky':'nsew','children':[

@@ -377,8 +377,8 @@ class BinaryWorkspace(PlotControlsMixin):
         self.arrays.append(np.ma.masked_invalid(data))
         self.artists.append(ax.imshow(self.arrays[0], origin='lower', interpolation='nearest'))
         title = f'PSF reference file: {Path(self.psf_path).name}' if external else 'Target image'
-        ax.set_title(title+'\nClick to select: '+self.role.get(), fontsize=10)
-        ax.set_xlabel('x (output pixels)', fontsize=8); ax.set_ylabel('y (output pixels)', fontsize=8)
+        ax.set_title(title+'\nClick to select: '+self.role.get(), fontsize=11)
+        ax.set_xlabel('x (output pixels)', fontsize=9); ax.set_ylabel('y (output pixels)', fontsize=9)
         ax.tick_params(labelsize=8)
         for role, xy in self.points.items():
             if role == 'PSF reference' and self.measurement_type.get() == 'Wide binary': continue
@@ -387,13 +387,13 @@ class BinaryWorkspace(PlotControlsMixin):
             color = '#cf25bd' if role == 'PSF reference' else '#00a6c8'
             ax.plot(*xy, '+', color=color, ms=12, scalex=False, scaley=False)
             offset = (6, -12) if role == 'B' else (6, 6)
-            label = ax.annotate(role, xy, xytext=offset, textcoords='offset points', color=color, fontsize=8)
+            label = ax.annotate(role, xy, xytext=offset, textcoords='offset points', color=color, fontsize=9)
             label.set_in_layout(False)
             if role == 'PSF reference':
                 try: ax.add_patch(Circle(xy, float(self.radius.get()), fill=False, edgecolor=color))
                 except ValueError: pass
         if self.measurement_type.get() == 'Wide binary':
-            ax.set_title('Wide pair: aperture and sky annuli\nClick to select: '+self.role.get(), fontsize=10)
+            ax.set_title('Wide pair: aperture and sky annuli\nClick to select: '+self.role.get(), fontsize=11)
             for role in ('A', 'B'):
                 if role not in self.points: continue
                 for variable in (self.aperture, self.sky_inner, self.sky_outer):
@@ -437,7 +437,7 @@ class BinaryWorkspace(PlotControlsMixin):
                 limit = max(float(np.max(abs(values[key]))), 1e-8)
                 ax.imshow(values[key], origin='lower', cmap='RdBu_r', vmin=-limit, vmax=limit)
             else: self._fit_artists.append(ax.imshow(values[key], origin='lower', interpolation='nearest'))
-            ax.set_title(title, fontsize=10); ax.set_xlabel('Cutout x (pixels)', fontsize=8)
+            ax.set_title(title, fontsize=11); ax.set_xlabel('Cutout x (pixels)', fontsize=9)
             ax.tick_params(labelsize=8)
             if previous_view is not None:
                 ax.set_xlim(previous_view[0]); ax.set_ylim(previous_view[1])
@@ -454,8 +454,8 @@ class BinaryWorkspace(PlotControlsMixin):
                         cmap='RdBu_r', vmin=-limit, vmax=limit, linewidth=0)
         ax.set_zlim(-limit, limit)
         ax.view_init(elev=elev, azim=azim)
-        ax.set_title('3D residual (drag to rotate)', fontsize=10)
-        ax.set_xlabel('x', fontsize=8); ax.set_ylabel('y', fontsize=8); ax.set_zlabel('Residual', fontsize=8)
+        ax.set_title('3D residual (drag to rotate)', fontsize=11)
+        ax.set_xlabel('x', fontsize=9); ax.set_ylabel('y', fontsize=9); ax.set_zlabel('Residual', fontsize=9)
         ax.tick_params(labelsize=7)
         if not had_surface:
             self.plot_toolbars['surface'].update(); self.plot_toolbars['surface'].push_current()

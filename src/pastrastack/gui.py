@@ -31,7 +31,7 @@ def entry(parent, **options):
                     insertofftime=300,selectbackground=colors['selected'],selectforeground=colors['fg'],
                     disabledbackground=colors['bg'],disabledforeground=colors['disabled'],
                     relief='flat',highlightthickness=1,highlightbackground=colors['border'],
-                    highlightcolor=colors['accent'],font=(family,11))
+                    highlightcolor=colors['accent'],font=(family,12))
     return tk.Entry(parent, **(defaults | options))
 
 
@@ -107,7 +107,7 @@ class PastraStackApp(PlotControlsMixin):
         from .gui_browser import FileBrowser
         self.browser = FileBrowser(body, self)
         body.add(self.browser, weight=0)
-        sidebar = ttk.Frame(body, width=306, padding=(10,8,6,6))
+        sidebar = ttk.Frame(body, width=340, padding=(10,8,6,6))
         body.add(sidebar, weight=0)
         sidebar.pack_propagate(False)
         viewer = ttk.Frame(body, padding=(10,8,0,0))
@@ -123,7 +123,7 @@ class PastraStackApp(PlotControlsMixin):
         from .gui_binary import BinaryWorkspace
         self.binary = BinaryWorkspace(self.binary_workspace, self)
         self.change_theme(save=False)
-        root.after(200, lambda: (body.sashpos(0, 238), body.sashpos(1, 552)))
+        root.after(200, lambda: (body.sashpos(0, 238), body.sashpos(1, 586)))
         root.after(100, self.poll)
         if initial_result and Path(initial_result).is_dir():
             root.after(300, lambda: self.start_job({'action': 'open', 'path': str(initial_result),
@@ -368,7 +368,7 @@ class PastraStackApp(PlotControlsMixin):
         ax.text(.5, .5, 'Your next clear view starts here', ha='center', va='center',
                 transform=ax.transAxes, color='#63758a', fontsize=17)
         ax.text(.5,.42,'Choose your observations in Files, or open a saved result.',
-                ha='center',va='center',transform=ax.transAxes,color='#63758a',fontsize=10)
+                ha='center',va='center',transform=ax.transAxes,color='#63758a',fontsize=11)
         self.tabs = ttk.Notebook(parent)
         self.tabs.grid(row=3, column=0, sticky='nsew')
         self.image_tab = ttk.Frame(self.tabs)
@@ -471,7 +471,7 @@ class PastraStackApp(PlotControlsMixin):
             ax = figure.add_subplot()
             ax.axis('off')
             ax.text(.5, .5, 'No result loaded',
-                    ha='center', va='center', transform=ax.transAxes, fontsize=9, wrap=True)
+                    ha='center', va='center', transform=ax.transAxes, fontsize=10, wrap=True)
             canvas.draw_idle()
         self.current_path.set('Selected input: '+label.replace('\n', ' · '))
         self.browser.navigate(parent)
@@ -569,7 +569,7 @@ class PastraStackApp(PlotControlsMixin):
                 circle = Circle(point, radius=self.advanced['search_radius'], fill=False, edgecolor='#48e5a4', linewidth=1.3,
                                 visible=self.show_reference.get())
                 ax.add_patch(circle)
-                label = ax.text(point[0]+self.advanced['search_radius'], point[1], str(index+1), color='#48e5a4', fontsize=9,
+                label = ax.text(point[0]+self.advanced['search_radius'], point[1], str(index+1), color='#48e5a4', fontsize=10,
                                 visible=self.show_reference.get())
                 self.overlay_artists.extend([circle, label])
         self.theme_plots()
@@ -597,7 +597,7 @@ class PastraStackApp(PlotControlsMixin):
         data = np.load(info['path'])
         self.arrays = [np.ma.masked_invalid(data)]
         self.artists = [ax.imshow(self.arrays[0], origin='lower', interpolation='nearest')]
-        ax.set_title(f"Exposure {info['index']+1} / {info['count']} · {info['preview_selected']}", fontsize=10)
+        ax.set_title(f"Exposure {info['index']+1} / {info['count']} · {info['preview_selected']}", fontsize=11)
         ax.set_xlabel('Prepared x (pixels)')
         ax.set_ylabel('Prepared y (pixels)')
         self.figure.set_layout_engine('constrained')
@@ -1000,10 +1000,10 @@ class PastraStackApp(PlotControlsMixin):
             extent = (x-scale/2, x+(data.shape[1]-.5)*scale, y-scale/2, y+(data.shape[0]-.5)*scale)
             self.arrays.append(np.ma.masked_invalid(data))
             self.artists.append(ax.imshow(self.arrays[-1], origin='lower', extent=extent, interpolation='nearest'))
-            ax.set_title(f"{info['title']}\n{info['frames']} exposures", fontsize=10)
-            ax.set_xlabel('Reference x (pixels)', fontsize=9)
+            ax.set_title(f"{info['title']}\n{info['frames']} exposures", fontsize=11)
+            ax.set_xlabel('Reference x (pixels)', fontsize=10)
             if i % cols == 0:
-                ax.set_ylabel('Reference y (pixels)', fontsize=9)
+                ax.set_ylabel('Reference y (pixels)', fontsize=10)
             ax.tick_params(labelsize=8)
         self.figure.set_layout_engine('constrained')
         self.summary.set(f"{result['accepted']} / {result['total']} exposures accepted  ·  {result['method']}  ·  "
@@ -1045,7 +1045,7 @@ class PastraStackApp(PlotControlsMixin):
                 width = image['width']
                 label = (f"FWHM: {width['minor']:.2f} × {width['major']:.2f} px\ne = {width['ellipticity']:.3f}"
                          if 'minor' in width else 'Width unavailable: unsuitable Gaussian fit')
-                ax.set_title(image['title']+'\n'+label, fontsize=9)
+                ax.set_title(image['title']+'\n'+label, fontsize=10)
                 ax.set_xlabel('Prepared-input pixels')
                 ax.tick_params(labelsize=8)
             self.comparison_figure.set_layout_engine('constrained')

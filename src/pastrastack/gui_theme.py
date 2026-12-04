@@ -34,7 +34,7 @@ class ObservationTheme:
             self.style.theme_create(name, parent='clam')
             self.style.theme_use(name)
             self._build_palette(colors)
-            self.copy_icons[mode] = self._image(colors['fg'],colors['surface'],kind='copy')
+            self.copy_icons[mode] = self._image(colors['fg'],kind='copy')
             self.themes[mode] = name
         self.normal_theme, self.red_theme = self.themes['light'], self.themes['observation']
         self.style.theme_use(self.normal_theme)
@@ -78,7 +78,7 @@ class ObservationTheme:
         elif kind=='copy':
             draw.rounded_rectangle((3*scale,3*scale,12*scale,13*scale),radius=scale,outline=fill,width=scale)
             draw.rounded_rectangle((7*scale,7*scale,16*scale,17*scale),radius=scale,
-                                   fill=border,outline=fill,width=scale)
+                                   fill=(0,0,0,0),outline=fill,width=scale)
         elif kind=='tab':
             box((1,1,23,23),7,fill)
             if selected:
@@ -191,6 +191,7 @@ class ObservationTheme:
                     lightcolor=p['accent'],darkcolor=p['accent'],thickness=4)
         s.configure('TPanedwindow',sashwidth=14,background=p['bg'])
         s.configure('Icon.TButton',padding=2,background=p['surface'])
+        s.configure('Selected.Icon.TButton',background=p['selected'])
         for style in ('TFrame','TLabel','Small.TLabel','Section.TLabel','TLabelframe',
                       'TLabelframe.Label','TCheckbutton','TRadiobutton','TButton','Primary.TButton','Active.TButton'):
             s.configure('Panel.'+style,background=p['surface'])

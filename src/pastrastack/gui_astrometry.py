@@ -282,6 +282,7 @@ class AstrometryWorkspace(PlotControlsMixin):
     def refresh_copy_buttons(self):
         from tkinter import font as tkfont
         rows = set(self.matches.get_children())
+        selected = set(self.matches.selection())
         for key in list(self._cell_copy_buttons):
             if key[0] not in rows:
                 self._cell_copy_buttons.pop(key).destroy()
@@ -299,6 +300,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                     self._cell_copy_buttons[key] = button
                 button = self._cell_copy_buttons[key]
                 button.configure(image=self.theme.copy_icons[self.theme.mode],
+                                 style='Selected.Icon.TButton' if item in selected else 'Icon.TButton',
                                  state='disabled' if self.busy else 'normal')
                 bounds = self.matches.bbox(item, column)
                 if not bounds:

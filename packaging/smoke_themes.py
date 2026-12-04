@@ -55,6 +55,10 @@ def main():
                 for child in widget.winfo_children():
                     yield child
                     yield from descendants(child)
+            edge=app.settings_scroller.winfo_rootx()+app.settings_scroller.winfo_width()
+            for box in descendants(app.new_settings_panel):
+                if isinstance(box,ttk.Combobox):
+                    assert box.winfo_rootx()+box.winfo_width()<=edge, 'Settings dropdown clipped'
             slider=next(w for w in descendants(app.display_controls) if isinstance(w,ttk.Scale))
             def thumb():
                 y=slider.winfo_height()//2

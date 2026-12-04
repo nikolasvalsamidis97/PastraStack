@@ -182,6 +182,7 @@ class PastraStackApp(PlotControlsMixin):
         self.saved_settings_panel.bind('<Configure>', lambda _: scroller.configure(scrollregion=scroller.bbox('all')))
         settings = ttk.LabelFrame(parent, text='New stack settings', padding=12)
         settings.pack(fill='x', pady=(0, 10))
+        settings.columnconfigure(1, weight=1)
         self.stack_all = tk.BooleanVar(value=True)
         self.observation_choices = {}
         self.observation_buttons = []

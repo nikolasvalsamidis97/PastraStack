@@ -5,13 +5,13 @@ from tkinter import ttk, font as tkfont
 from weakref import WeakKeyDictionary
 
 LIGHT = dict(bg='#f5f7fb', surface='#ffffff', field='#ffffff', fg='#202c40', muted='#62728a',
-             border='#dce3ee', active='#eaf0fc', selected='#dbe7ff', disabled='#8c98ab',
+             border='#9aaac0', active='#eaf0fc', selected='#dbe7ff', disabled='#8c98ab',
              accent='#4263eb', primary='#4263eb', on_accent='#ffffff', plot='#ffffff')
 DARK = dict(bg='#111823', surface='#1a2433', field='#172130', fg='#e5edf8', muted='#a2b1c6',
-            border='#334158', active='#26364d', selected='#304a70', disabled='#6f8098',
+            border='#61738e', active='#26364d', selected='#304a70', disabled='#6f8098',
             accent='#90b2ff', primary='#4263db', on_accent='#ffffff', plot='#161f2d')
 RED = dict(bg='#100202', surface='#190404', field='#200606', fg='#d56b6b', muted='#b05a5a',
-           border='#602020', active='#421010', selected='#6e2020', disabled='#6f3434',
+           border='#8c3d3d', active='#421010', selected='#6e2020', disabled='#6f3434',
            accent='#d56b6b', primary='#6e2020', on_accent='#f0aaaa', plot='#100202')
 PALETTES = {'light': LIGHT, 'dark': DARK, 'observation': RED}
 
@@ -73,6 +73,12 @@ class ObservationTheme:
             if selected: draw.ellipse((7*scale,7*scale,13*scale,13*scale),fill=self._drawing_fg)
         elif kind=='slider':
             draw.ellipse((3*scale,3*scale,17*scale,17*scale),fill=fill,outline=border,width=scale)
+        elif kind=='tab':
+            # Rounded top corners and a square foot attach the tab to its page.
+            box((1,1,23,29),5,fill,border)
+            draw.line((scale,23*scale,23*scale,23*scale),fill=border,width=scale)
+            if selected:
+                draw.line((6*scale,3*scale,18*scale,3*scale),fill=self._drawing_fg,width=2*scale)
         else:
             box((1,1,23,23),7,fill,border)
         image=ImageTk.PhotoImage(im.resize((width,height),Image.Resampling.LANCZOS),master=self.root)
@@ -147,15 +153,18 @@ class ObservationTheme:
         s.layout('Treeview.Heading',[('Treeheading.padding',{'sticky':'nsew','children':[
             ('Treeheading.image',{'side':'right','sticky':''}),('Treeheading.text',{'sticky':'we'})]})])
         s.map('Treeview.Heading',background=[('active',p['active'])])
-        s.configure('TNotebook',tabmargins=(0,4,0,0),borderwidth=0,
-                    bordercolor=p['bg'],lightcolor=p['bg'],darkcolor=p['bg'])
-        s.configure('TNotebook.Tab',padding=(14,9),background=p['bg'],foreground=p['muted'],
+        s.configure('TNotebook',tabmargins=(0,4,0,0),borderwidth=1,
+                    bordercolor=p['border'],lightcolor=p['border'],darkcolor=p['border'])
+        s.configure('TNotebook.Tab',padding=(16,10),background=p['bg'],foreground=p['fg'],
                     borderwidth=0,font=(self.family,12))
-        tab=self._image(p['bg']); tab_on=self._image(p['selected']); tab_hover=self._image(p['active'])
+        self._drawing_fg=p['accent']
+        tab=self._image(p['surface'],p['border'],kind='tab')
+        tab_on=self._image(p['selected'],p['accent'],kind='tab',selected=True)
+        tab_hover=self._image(p['active'],p['accent'],kind='tab')
         s.element_create('Modern.tab','image',tab,('selected',tab_on),('active',tab_hover),border=8,padding=0,sticky='nsew')
         s.layout('TNotebook.Tab',[('Modern.tab',{'sticky':'nsew','children':[
             ('Notebook.padding',{'sticky':'nsew','children':[('Notebook.label',{'sticky':'nsew'})]})]})])
-        s.map('TNotebook.Tab',foreground=[('disabled',p['disabled']),('selected',p['fg']),('!disabled',p['muted'])])
+        s.map('TNotebook.Tab',foreground=[('disabled',p['disabled']),('!disabled',p['fg'])])
         for axis in ('Horizontal','Vertical'):
             # Remove the 1990s arrow buttons and raised grip from the scrollbar.
             name=axis+'.TScrollbar'

@@ -95,6 +95,12 @@ def main():
                 a.match();assert a.selector.instate(['disabled']) and a.remove_button.instate(['disabled']);state=2
             elif state==2:
                 assert a.solution is not None,errors
+                canvas=a.canvas.get_tk_widget()
+                assert a.selector.winfo_rootx()+a.selector.winfo_width() < canvas.winfo_rootx()
+                assert a.match_button.winfo_rootx() < canvas.winfo_rootx()
+                assert canvas.winfo_height() > app.astrometry_workspace.winfo_height()*.5
+                assert a.matches.winfo_rooty() > canvas.winfo_rooty()+canvas.winfo_height()
+                assert a.controls_scroller.bindtags()[0] != app.sidebar_scroller.bindtags()[0]
                 assert len(a.solution.matches)==8
                 assert len(a.matches.get_children())==8
                 assert a.save_button.instate(['!disabled'])

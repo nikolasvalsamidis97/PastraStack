@@ -10,7 +10,7 @@ from .gui_tooltips import help_tip
 
 
 class PlotControlsMixin:
-    def build_plot_controls(self, parent, *, navigation_row, display_row, selection, display_tip=None):
+    def build_plot_controls(self, parent, *, navigation_row, display_row, selection, display_tip=None, compact=False):
         from matplotlib.backends.backend_tkagg import NavigationToolbar2Tk
         from .gui import entry
         self._navigation_pick = selection
@@ -26,7 +26,9 @@ class PlotControlsMixin:
                               ('Pan', lambda: self.navigate('pan')),
                               ('Zoom', lambda: self.navigate('zoom')),
                               ('Save figure', lambda: self.toolbar.save_figure())]:
-            button = ttk.Button(toolbar_frame, text=name, command=command, width=10 if name == 'Save figure' else 7)
+            button = ttk.Button(toolbar_frame, text=name, command=command,
+                                width=(9 if name == 'Save figure' else 7 if name == 'Forward' else 5)
+                                if compact else (10 if name == 'Save figure' else 7))
             button.pack(side='left', padx=(0,4))
             self.navigation_buttons[name] = button
         self.navigation_hint = tk.StringVar(value='Pan: left-drag · Zoom: draw a box')
@@ -65,6 +67,23 @@ class PlotControlsMixin:
         help_tip(ttk.Label(controls, text='White %'), 'Pixels above this percentile are displayed as white.').grid(row=2, column=3, sticky='e')
         ttk.Scale(controls, variable=self.white_slider, from_=.01, to=100,
                   command=lambda value: self.slide_percentile('white', value)).grid(row=2, column=4, columnspan=3, sticky='ew', padx=5)
+        if compact:
+            # Keep the same widgets/callbacks in a narrow, vertically arranged panel.
+            original = {(int(w.grid_info()['row']),int(w.grid_info()['column'])):w
+                        for w in controls.winfo_children()}
+            for widget in original.values():
+                widget.grid_forget()
+            placements = [((0,0),0,0,1),((0,1),0,1,1),((0,2),0,2,1),
+                          ((0,3),1,0,1),((0,4),1,1,1),((0,5),1,2,1),
+                          ((1,0),2,0,1),((1,1),2,1,2),
+                          ((1,3),3,0,1),((1,4),3,1,2),
+                          ((2,0),4,0,1),((2,1),4,1,2),
+                          ((2,3),5,0,1),((2,4),5,1,2),
+                          ((0,6),6,1,1),((1,6),6,2,1)]
+            original[(0,3)].configure(text='Black / white %')
+            controls.columnconfigure((1,2),weight=1)
+            for old,row,column,span in placements:
+                original[old].grid(row=row,column=column,columnspan=span,sticky='ew',padx=3,pady=4)
 
     def navigate(self, mode):
         getattr(self.toolbar, mode)()

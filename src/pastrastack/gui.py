@@ -261,7 +261,7 @@ class PastraStackApp(PlotControlsMixin):
         self.settings_scroller.configure(scrollregion=self.settings_scroller.bbox('all'))
 
     def bind_sidebar_wheel(self, scroller):
-        tag = f'PastraSidebarWheel{id(self)}'
+        tag = f'PastraSidebarWheel{id(scroller)}'
         def scroll(event):
             bounds = scroller.bbox('all')
             if not bounds or bounds[3] <= scroller.winfo_height():

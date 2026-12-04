@@ -12,7 +12,7 @@ datas = [(str(root / 'LICENSE'), 'licenses/pastrastack')]
 for package in ('pastrastack', 'numpy', 'scipy', 'astropy', 'matplotlib', 'drizzle', 'pillow', 'certifi'):
     datas += copy_metadata(package)
 datas += collect_data_files('drizzle', excludes=['tests/**'])
-datas += collect_data_files('pastrastack', includes=['assets/*.png'])
+datas += collect_data_files('pastrastack', includes=['assets/*.png', 'assets/fonts/*'])
 
 a = Analysis(
     [str(root / 'packaging/macos/launcher.py')],

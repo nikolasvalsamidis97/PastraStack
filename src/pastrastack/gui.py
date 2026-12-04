@@ -29,10 +29,11 @@ def entry(parent, **options):
     defaults = dict(background=colors['field'],foreground=colors['fg'],
                     insertbackground=colors['fg'],insertwidth=2,insertontime=600,
                     insertofftime=300,selectbackground=colors['selected'],selectforeground=colors['fg'],
-                    disabledbackground=colors['bg'],disabledforeground=colors['disabled'],
+                    disabledbackground=colors['field'],readonlybackground=colors['field'],disabledforeground=colors['disabled'],
                     relief='flat',highlightthickness=1,highlightbackground=colors['border'],
                     highlightcolor=colors['accent'],font=(family,12))
-    return tk.Entry(parent, **(defaults | options))
+    from .gui_shell import RoundedEntry
+    return RoundedEntry(parent, **(defaults | options))
 
 
 class PastraStackApp(PlotControlsMixin):
@@ -269,8 +270,10 @@ class PastraStackApp(PlotControlsMixin):
                 units = -int(np.sign(delta))*max(1,min(12,int(abs(delta)/divisor)))
             scroller.yview_scroll(units, 'units')
             return 'break'
-        for sequence in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
-            self.root.bind_class(tag, sequence, scroll)
+        if not getattr(scroller, '_wheel_bindings_registered', False):
+            for sequence in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+                self.root.bind_class(tag, sequence, scroll)
+            scroller._wheel_bindings_registered = True
         def attach(widget):
             if tag not in widget.bindtags():
                 widget.bindtags((tag, *widget.bindtags()))
@@ -358,9 +361,9 @@ class PastraStackApp(PlotControlsMixin):
         self.figure = Figure(figsize=(10, 6), dpi=100, facecolor='#f8fafc', layout='constrained')
         ax = self.figure.add_subplot()
         ax.set_axis_off()
-        ax.text(.5, .5, 'Your next clear view starts here', ha='center', va='center',
-                transform=ax.transAxes, color='#63758a', fontsize=17)
-        ax.text(.5,.42,'Choose your observations in Files, or open a saved result.',
+        ax.text(.5, .58, 'Open an observation', ha='center', va='center',
+                transform=ax.transAxes, color='#63758a', fontsize=14)
+        ax.text(.5,.34,'Choose an input or open a saved result in Files.',
                 ha='center',va='center',transform=ax.transAxes,color='#63758a',fontsize=11)
         self.tabs = ttk.Notebook(parent)
         self.tabs.grid(row=3, column=0, sticky='nsew')
@@ -421,11 +424,14 @@ class PastraStackApp(PlotControlsMixin):
                  self.current_path.get).pack(fill='x',pady=(2,0))
         self.progress = ttk.Progressbar(footer,maximum=100)
         self.progress.pack(fill='x',pady=(6,2))
-        self.log = tk.Text(footer,height=4,font='TkFixedFont',relief='flat',state='disabled',padx=10,pady=8)
+        self.log_panel = ttk.Frame(footer,style='Field.TFrame',padding=9)
+        self.log_panel._appearance_field = True
+        self.log = tk.Text(self.log_panel,height=4,font='TkFixedFont',relief='flat',borderwidth=0,highlightthickness=0,state='disabled')
+        self.log.pack(fill='both',expand=True)
 
     def toggle_log(self):
-        if self.show_log.get(): self.log.pack(fill='x',pady=(8,0))
-        else: self.log.pack_forget()
+        if self.show_log.get(): self.log_panel.pack(fill='x',pady=(8,0))
+        else: self.log_panel.pack_forget()
 
     def append_log(self, text):
         self.log.configure(state='normal')
@@ -565,7 +571,7 @@ class PastraStackApp(PlotControlsMixin):
                 label = ax.text(point[0]+self.advanced['search_radius'], point[1], str(index+1), color='#48e5a4', fontsize=10,
                                 visible=self.show_reference.get())
                 self.overlay_artists.extend([circle, label])
-        self.theme_plots()
+        self.theme.figure(self.figure)
         self.canvas.draw_idle()
 
     def render_preview(self, info):

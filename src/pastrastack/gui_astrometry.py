@@ -171,7 +171,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.matches.bind('<Configure>',lambda _:self.root.after_idle(self.refresh_copy_buttons))
         self.matches.configure(yscrollcommand=lambda *_:self.root.after_idle(self.refresh_copy_buttons))
         self.status = tk.StringVar(value='Produce or open a stack to start.')
-        ttk.Label(parent, textvariable=self.status, padding=12, wraplength=1100).grid(row=3, column=0, sticky='w')
+        ttk.Label(parent, textvariable=self.status, padding=8, wraplength=1100).grid(row=3, column=0, sticky='w')
         for variable in (self.field,self.date,self.radius,self.magnitude,self.scale_hint):
             variable.trace_add('write',self.settings_changed)
         self.app.root.after(100, self.poll)
@@ -323,6 +323,9 @@ class AstrometryWorkspace(PlotControlsMixin):
                     button.place_forget()
                     continue
                 x,y,width,height = bounds
+                if y+height > self.matches.winfo_height()-8:
+                    button.place_forget()
+                    continue
                 value = self.matches.set(item, column)
                 # Keep the value centred and place its icon immediately after it.
                 button.place(x=min(x+width-28,x+(width+font.measure(value))/2+5),
@@ -463,7 +466,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                     ha='right' if left else 'left', va='top' if below else 'bottom',
                     textcoords='offset points', fontsize=10,
                     color='#cf25bd', zorder=11, annotation_clip=True,
-                    bbox=dict(facecolor=self.theme.colors['field'], edgecolor='#cf25bd', alpha=.9, pad=3))
+                    bbox=dict(facecolor=self.theme.colors['field'], edgecolor='#cf25bd', alpha=.9, boxstyle='round,pad=0.3'))
                 label.set_in_layout(False)
                 self.overlays.append(label)
         self.apply_theme()

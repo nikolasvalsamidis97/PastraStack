@@ -37,7 +37,7 @@ pastrastack-gui = "pastrastack.desktop:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-pastrastack = ["assets/*.png"]
+pastrastack = ["assets/*.png", "assets/fonts/*.ttf", "assets/fonts/OFL.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

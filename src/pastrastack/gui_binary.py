@@ -203,8 +203,8 @@ class BinaryWorkspace(PlotControlsMixin):
         self.measurements.grid(row=1, column=0, sticky='ew', padx=10)
         self.status = tk.StringVar(value='Produce or open a stack to start.')
         ttk.Label(parent, textvariable=self.status, padding=10, wraplength=1150).grid(row=2, column=0, sticky='w')
-        self.app.bind_sidebar_wheel(self.controls_scroller)
         self.app.root.after(150, self.poll)
+        self.app.bind_sidebar_wheel(self.controls_scroller)
         self.update_modes()
 
     def result_plot_key(self):
@@ -216,7 +216,6 @@ class BinaryWorkspace(PlotControlsMixin):
         self.toolbar = self.plot_toolbars[key]
         self.navigation_pane.set('selection' if key == 'selection' else 'results')
         self.refresh_navigation()
-        self.apply_theme()
 
     def plot_changed(self, event=None):
         selected = self.plot_tabs.select()
@@ -586,7 +585,6 @@ class BinaryWorkspace(PlotControlsMixin):
                         self.apply_theme()
         except queue.Empty: pass
         if preview is not None: self.draw_residual(preview)
-        self.app.bind_sidebar_wheel(self.controls_scroller)
         self.app.root.after(150, self.poll)
 
     def show_measurements(self):

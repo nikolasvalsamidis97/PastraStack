@@ -1,8 +1,26 @@
 """Presentation components for the imaging workbench; no scientific state."""
 from pathlib import Path
+import tkinter as tk
 from tkinter import ttk
 
 from .gui_tooltips import help_tip
+
+
+class RoundedEntry(tk.Entry):
+    """Native editable text and caret inside a rounded, padded field."""
+    def __init__(self, parent, **options):
+        self.container = ttk.Frame(parent, style='Field.TFrame', padding=(9, 6))
+        self.container._appearance_field = True
+        options.update(highlightthickness=0, borderwidth=0)
+        super().__init__(self.container, **options)
+        tk.Entry.pack(self, fill='both', expand=True)
+        self.bind('<FocusIn>', lambda _: self.container.state(['focus']), add='+')
+        self.bind('<FocusOut>', lambda _: self.container.state(['!focus']), add='+')
+        # Geometry belongs to the field, while editing/bindings retain the Entry API.
+        for method in ('pack', 'pack_configure', 'pack_forget', 'pack_info',
+                       'grid', 'grid_configure', 'grid_forget', 'grid_remove', 'grid_info',
+                       'place', 'place_configure', 'place_forget', 'place_info'):
+            setattr(self, method, getattr(self.container, method))
 
 
 class Card(ttk.Frame):

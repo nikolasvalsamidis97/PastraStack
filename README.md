@@ -327,6 +327,9 @@ The desktop workbench uses a charcoal theme with rounded panels and a left
 navigation rail for **Stack**, **Astrometry**, and **PSF fit**. Astrometry and PSF
 fitting become available after producing or opening a stack. The separate
 dark-mode switch is archived; the workbench opens in its native dark appearance.
+The rounded controls and inset lists use bundled [Poppins fonts](https://github.com/google/fonts/tree/main/ofl/poppins),
+licensed under the SIL Open Font License (included with the font files). Fonts are
+registered privately for the app; no system-wide font installation is needed.
 
 The **Observation mode** switch in the top-right corner applies a dark red theme
 to the interface, plots, image display, reference markers and hover help. Switch

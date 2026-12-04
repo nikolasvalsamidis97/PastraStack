@@ -323,6 +323,11 @@ available when tabbing into controls. Calibration details, reference-selection
 hints, display explanations and diagnostic notes are provided as tooltips rather
 than permanent help paragraphs. Live progress and error messages remain visible.
 
+The desktop workbench uses a charcoal theme with rounded panels and a left
+navigation rail for **Stack**, **Astrometry**, and **PSF fit**. Astrometry and PSF
+fitting become available after producing or opening a stack. The separate
+dark-mode switch is archived; the workbench opens in its native dark appearance.
+
 The **Observation mode** switch in the top-right corner applies a dark red theme
 to the interface, plots, image display, reference markers and hover help. Switch
 it off to restore normal colors. It preserves display levels, zoom and scientific

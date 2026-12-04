@@ -27,9 +27,14 @@ class PlotControlsMixin:
                               ('Zoom', lambda: self.navigate('zoom')),
                               ('Save figure', lambda: self.toolbar.save_figure())]:
             button = ttk.Button(toolbar_frame, text=name, command=command,
-                                width=(9 if name == 'Save figure' else 7 if name == 'Forward' else 5)
-                                if compact else (10 if name == 'Save figure' else 7))
-            button.pack(side='left', padx=(0,4))
+                                width=0 if compact else (10 if name == 'Save figure' else 7),
+                                padding=(5,6) if compact else (9,6))
+            if compact:
+                index=len(self.navigation_buttons)
+                toolbar_frame.columnconfigure(index%3,weight=1,uniform='navigation')
+                button.grid(row=index//3,column=index%3,sticky='ew',padx=2,pady=2)
+            else:
+                button.pack(side='left', padx=(0,4))
             self.navigation_buttons[name] = button
         self.navigation_hint = tk.StringVar(value='Pan: left-drag · Zoom: draw a box')
         for name, button in self.navigation_buttons.items():
@@ -45,12 +50,12 @@ class PlotControlsMixin:
         help_tip(ttk.Label(controls, text='Scale'), 'Choose a linear, logarithmic, asinh or square-root display stretch.').grid(row=0, column=0, sticky='w')
         for col, variable, values in [(1, self.stretch, ['Linear', 'Log', 'Asinh', 'Sqrt']),
                                       (2, self.palette, ['gray', 'magma', 'viridis'])]:
-            field = ttk.Combobox(controls, textvariable=variable, values=values, state='readonly', width=10)
+            field = ttk.Combobox(controls, textvariable=variable, values=values, state='readonly', width=8)
             field.grid(row=0, column=col, padx=5)
             field.bind('<<ComboboxSelected>>', self.update_display)
-        help_tip(ttk.Label(controls, text='Black / white percentiles'), 'Set the pixel-value percentiles mapped to black and white. This changes visualization only.').grid(row=0, column=3, padx=(10, 4))
+        help_tip(ttk.Label(controls, text='Black / white %'), 'Set the pixel-value percentiles mapped to black and white. This changes visualization only.').grid(row=0, column=3, padx=(10, 4))
         for col, variable in [(4, self.black), (5, self.white)]:
-            field = entry(controls, textvariable=variable, width=7)
+            field = entry(controls, textvariable=variable, width=5)
             field.grid(row=0, column=col, padx=2)
             field.bind('<Return>', self.apply_levels)
         ttk.Button(controls, text='Apply', command=self.apply_levels).grid(row=0, column=6, padx=4)
@@ -67,6 +72,16 @@ class PlotControlsMixin:
         help_tip(ttk.Label(controls, text='White %'), 'Pixels above this percentile are displayed as white.').grid(row=2, column=3, sticky='e')
         ttk.Scale(controls, variable=self.white_slider, from_=.01, to=100,
                   command=lambda value: self.slide_percentile('white', value)).grid(row=2, column=4, columnspan=3, sticky='ew', padx=5)
+        if not compact:
+            # Keep all controls inside narrower viewers; actions get their own row.
+            for widget in controls.winfo_children():
+                info=widget.grid_info()
+                row,column=int(info['row']),int(info['column'])
+                if column==6:
+                    widget.grid_configure(row=3,column=4 if row==0 else 5,pady=(6,0))
+                elif row==2 and column==4:
+                    widget.grid_configure(columnspan=2)
+            controls.columnconfigure((1,2,4,5),weight=1)
         if compact:
             # Keep the same widgets/callbacks in a narrow, vertically arranged panel.
             original = {(int(w.grid_info()['row']),int(w.grid_info()['column'])):w

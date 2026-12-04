@@ -41,7 +41,6 @@ def main():
         import pastrastack.gui as gui
         gui.DialogHistory = lambda: DialogHistory(folder/'history.json')
         root = tk.Tk(); app = PastraStackApp(root)
-        app.dark_switch.invoke()
         b = app.binary
         errors, completed = [], []
         def fail(exc_type, value, tb):
@@ -107,12 +106,14 @@ def main():
                 assert b.canvas is b.plot_canvases[key] and b.toolbar is b.plot_toolbars[key]
                 assert b.plot_canvases['selection'].get_tk_widget().winfo_ismapped()
                 assert b.canvas.get_tk_widget().winfo_ismapped()
-                assert abs(b.selection_pane.winfo_width()-b.plot_tabs.winfo_width()) <= 1
+                assert abs(b.selection_pane.winfo_width()-b.results_pane.winfo_width()) <= 1
                 assert len(b.figure.axes) == 1
                 assert b.figure.axes[0].get_subplotspec().get_gridspec().get_geometry() == (1, 1)
             geometry = root.geometry()
             root.geometry('1180x760'); root.update()
-            assert abs(b.selection_pane.winfo_width()-b.plot_tabs.winfo_width()) <= 1
+            assert abs(b.selection_pane.winfo_width()-b.results_pane.winfo_width()) <= 1
+            for key in ('selection', b.result_plot_key()):
+                assert b.plot_canvases[key].get_tk_widget().winfo_height() >= 300, 'Plot collapsed behind controls'
             root.geometry(geometry); root.update()
             b.plot_tabs.select(b.plot_pages['data']); b.plot_changed()
             target_view = b.selection_ax.get_xlim()

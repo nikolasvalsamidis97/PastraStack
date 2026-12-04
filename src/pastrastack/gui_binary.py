@@ -8,6 +8,7 @@ from tkinter import ttk, filedialog, messagebox
 import numpy as np
 
 from .gui_tooltips import help_tip
+from .gui_shell import Card
 from .gui_plot_controls import PlotControlsMixin
 
 
@@ -33,95 +34,132 @@ class BinaryWorkspace(PlotControlsMixin):
         self.events = queue.Queue()
         self.preview = None
         self.widgets = []
-        parent.columnconfigure(0, weight=1); parent.rowconfigure(1, weight=1)
-        controls = ttk.Frame(parent, padding=10)
-        controls.grid(row=0, column=0, sticky='ew'); controls.columnconfigure(1, weight=1)
-        ttk.Label(controls, text='Stacked image').grid(row=0, column=0, padx=4)
+        parent.columnconfigure(0, weight=1); parent.rowconfigure(0, weight=1)
+        self.workspace_panes = ttk.Panedwindow(parent,orient='horizontal')
+        self.workspace_panes.grid(row=0,column=0,sticky='nsew')
+        sidebar=ttk.Frame(self.workspace_panes,width=380)
+        sidebar.columnconfigure(0,weight=1);sidebar.rowconfigure(0,weight=1)
+        self.workspace_panes.add(sidebar,weight=0)
+        self.controls_scroller=tk.Canvas(sidebar,highlightthickness=0,yscrollincrement=20)
+        self.controls_scroller.grid(row=0,column=0,sticky='nsew')
+        scrollbar=ttk.Scrollbar(sidebar,orient='vertical',command=self.controls_scroller.yview)
+        scrollbar.grid(row=0,column=1,sticky='ns')
+        self.controls_scroller.configure(yscrollcommand=scrollbar.set)
+        left=ttk.Frame(self.controls_scroller)
+        left.columnconfigure(0,weight=1)
+        window=self.controls_scroller.create_window((0,0),window=left,anchor='nw')
+        left.bind('<Configure>',lambda _:self.controls_scroller.configure(scrollregion=self.controls_scroller.bbox('all')))
+        self.controls_scroller.bind('<Configure>',lambda event:self.controls_scroller.itemconfigure(window,width=event.width))
+        # Remap embedded controls when returning from another workspace on macOS.
+        def restore(_=None):
+            def remap():
+                if self.controls_scroller.winfo_ismapped():
+                    self.controls_scroller.itemconfigure(window,state='hidden')
+                    self.root.after_idle(lambda:self.controls_scroller.itemconfigure(window,state='normal'))
+            self.root.after_idle(remap)
+        self.controls_scroller.bind('<Map>',restore)
+        viewer=ttk.Frame(self.workspace_panes)
+        viewer.columnconfigure(0,weight=1);viewer.rowconfigure(0,weight=1)
+        self.workspace_panes.add(viewer,weight=1)
+        self._panes_initialized=False
+        def initialize(_=None):
+            if not self._panes_initialized and self.workspace_panes.winfo_ismapped() and self.workspace_panes.winfo_width()>600:
+                self.workspace_panes.sashpos(0,380);self._panes_initialized=True
+        self.workspace_panes.bind('<Map>',initialize)
+        self.workspace_panes.bind('<Configure>',initialize)
+        controls = Card(left, padding=16)
+        controls.grid(row=0, column=0, sticky='ew'); controls.columnconfigure((0,1), weight=1)
+        ttk.Label(controls, text='System settings',style='Section.TLabel').grid(row=0,column=0,columnspan=2,sticky='w',pady=(0,8))
         self.selected = tk.StringVar()
-        self.selector = ttk.Combobox(controls, textvariable=self.selected, state='readonly')
-        self.selector.grid(row=0, column=1, sticky='ew')
+        self.selector = ttk.Combobox(controls, textvariable=self.selected, state='readonly',width=22)
+        self.selector.grid(row=1,column=0,columnspan=2,sticky='ew',pady=(0,8))
         self.selector.bind('<<ComboboxSelected>>', self.show_selected)
         open_button = ttk.Button(controls, text='Open stacked FITS', command=self.open_image)
-        open_button.grid(row=0, column=2, padx=4)
+        open_button.grid(row=2,column=0,sticky='ew',padx=(0,3))
         reference_button = help_tip(ttk.Button(controls, text='Load PSF FITS', command=self.open_psf),
             'Choose a stacked reference-star image with the same pixel sampling, filter and similar observing conditions. The selection preview shows this file when the PSF reference role is selected.')
-        reference_button.grid(row=0, column=3, padx=4)
+        reference_button.grid(row=2,column=1,sticky='ew',padx=(3,0))
         same_button = ttk.Button(controls, text='PSF from this image', command=self.same_psf)
-        same_button.grid(row=0, column=4, padx=4)
+        same_button.grid(row=3,column=0,columnspan=2,sticky='ew',pady=6)
         classification = ttk.Frame(controls)
-        classification.grid(row=1, column=0, columnspan=5, sticky='ew', pady=5)
+        classification.grid(row=4,column=0,columnspan=2,sticky='ew',pady=8)
+        classification.columnconfigure(1,weight=1)
         from .measurement_batch import TYPES
         self.measurement_type = tk.StringVar(value='Close binary')
-        ttk.Label(classification, text='System type').pack(side='left')
+        ttk.Label(classification,text='System type').grid(row=0,column=0,sticky='w',padx=(0,8))
         self.type_selector = help_tip(ttk.Combobox(classification, textvariable=self.measurement_type,
-            values=list(TYPES), state='readonly', width=25),
+            values=list(TYPES), state='readonly', width=16),
             'Classify manually: overlapping binary/triple PSFs use a template; wide binaries use centroiding and aperture photometry. Fake-triple interpretation remains unverified.')
-        self.type_selector.pack(side='left', padx=4)
+        self.type_selector.grid(row=0,column=1,sticky='ew',pady=4)
         self.type_selector.bind('<<ComboboxSelected>>', self.type_changed)
         self.system_id = tk.StringVar(value='system_1')
-        ttk.Label(classification, text='System ID').pack(side='left', padx=(12, 4))
+        ttk.Label(classification,text='System ID').grid(row=1,column=0,sticky='w')
         id_entry = entry(classification, textvariable=self.system_id, width=18)
-        id_entry.pack(side='left')
+        id_entry.grid(row=1,column=1,sticky='ew',pady=4)
         self.aperture = tk.StringVar(value='10'); self.sky_inner = tk.StringVar(value='15'); self.sky_outer = tk.StringVar(value='25')
         self.aperture_widgets = []
-        for label, variable in [('Aperture', self.aperture), ('Sky inner', self.sky_inner), ('Sky outer', self.sky_outer)]:
+        for index,(label, variable) in enumerate([('Aperture', self.aperture), ('Sky inner', self.sky_inner), ('Sky outer', self.sky_outer)],2):
             tip = 'Wide binaries only: equal circular apertures and local sky annuli, in output pixels. Annuli must not overlap. Flux errors use measured sky noise; source photon noise is not known.'
-            help_tip(ttk.Label(classification, text=label), tip).pack(side='left', padx=(12, 4))
+            help_tip(ttk.Label(classification,text=label),tip).grid(row=index,column=0,sticky='w')
             widget = help_tip(entry(classification, textvariable=variable, width=5), tip)
-            widget.pack(side='left'); self.aperture_widgets.append(widget)
+            widget.grid(row=index,column=1,sticky='ew',pady=4); self.aperture_widgets.append(widget)
             variable.trace_add('write', self.aperture_changed)
-        fields = ttk.Frame(controls); fields.grid(row=2, column=0, columnspan=5, sticky='ew', pady=5)
+        fields = ttk.Frame(controls); fields.grid(row=5,column=0,columnspan=2,sticky='ew',pady=8)
+        fields.columnconfigure(1,weight=1)
         self.role = tk.StringVar(value='A')
         self.pick = tk.BooleanVar(value=True)
         self.pick_button = help_tip(ttk.Checkbutton(fields, text='Select stars', variable=self.pick,
                                                    command=self.select_mode),
             'Enable clicking to select the chosen component or PSF reference. This exits Pan or Zoom mode.')
-        self.pick_button.pack(side='left')
+        self.pick_button.grid(row=0,column=0,sticky='w')
         self.role_selector = help_tip(ttk.Combobox(fields, textvariable=self.role,
             values=('A', 'B', 'C', 'PSF reference'), state='readonly', width=14),
             'Choose A, B, optional C, or PSF reference, then click in the same selection preview. A separate PSF file appears only for the PSF reference role. Labels retain click order; brightness ratio is second / first.')
-        self.role_selector.pack(side='left', padx=4)
+        self.role_selector.grid(row=0,column=1,sticky='ew',pady=4)
         self.role_selector.bind('<<ComboboxSelected>>', self.role_changed)
         self.radius = tk.StringVar(value='20')
         self.smoothing = tk.StringVar(value='10')
         self.search = tk.StringVar(value='4')
         self.psf_widgets = [reference_button, same_button]
-        for label, variable, tip in [
+        for index,(label, variable, tip) in enumerate([
             ('PSF radius', self.radius, 'Radius of the empirical PSF stamp, in output pixels. Include the stellar wings but exclude nearby sources.'),
             ('High-pass FWHM', self.smoothing, 'Subtract a Gaussian-smoothed image from both data and model, following the supplied fitting method. FWHM in pixels; 0 disables filtering and fits a constant background. Flux ratios assume a shared PSF.'),
-            ('Search radius', self.search, 'Maximum x/y movement from each component click, in output pixels.')]:
-            help_tip(ttk.Label(fields, text=label), tip).pack(side='left', padx=(12, 4))
+            ('Search radius', self.search, 'Maximum x/y movement from each component click, in output pixels.')],1):
+            help_tip(ttk.Label(fields,text=label),tip).grid(row=index,column=0,sticky='w',padx=(0,8))
             widget = help_tip(entry(fields, textvariable=variable, width=5), tip)
-            widget.pack(side='left'); self.widgets.append(widget)
+            widget.grid(row=index,column=1,sticky='ew',pady=4); self.widgets.append(widget)
             if variable is not self.search: self.psf_widgets.append(widget)
             variable.trace_add('write', self.invalidate)
         clear_button = ttk.Button(fields, text='Clear selections', command=self.clear)
-        clear_button.pack(side='left', padx=12)
-        actions = ttk.Frame(controls); actions.grid(row=3, column=0, columnspan=5, sticky='ew')
-        self.fit_button = ttk.Button(actions, text='Measure system', command=self.fit, state='disabled')
-        self.fit_button.pack(side='left')
+        clear_button.grid(row=4,column=0,columnspan=2,sticky='ew',pady=(6,0))
+        actions = ttk.Frame(controls); actions.grid(row=6,column=0,columnspan=2,sticky='ew')
+        actions.columnconfigure((0,1),weight=1)
+        self.fit_button = ttk.Button(actions, text='Measure system', style='Primary.TButton',command=self.fit, state='disabled')
+        self.fit_button.grid(row=0,column=0,sticky='ew',padx=(0,3))
         self.cancel_button = ttk.Button(actions, text='Cancel fit', command=self.cancel, state='disabled')
-        self.cancel_button.pack(side='left', padx=4)
+        self.cancel_button.grid(row=0,column=1,sticky='ew',padx=(3,0))
         self.export_button = help_tip(ttk.Button(actions, text='Export two CSVs', command=self.export, state='disabled'),
             'Creates a new folder containing reference_stars.csv and binary_measurements.csv. Requires celestial calibration for this exact stack. Pixel coordinates are zero-based; position angle is east of north; brightness ratio is second component / first.')
-        self.export_button.pack(side='left', padx=4)
+        self.export_button.grid(row=1,column=0,columnspan=2,sticky='ew',pady=6)
         batch_button = ttk.Button(actions, text='Batch measurements…', command=self.open_batch)
-        batch_button.pack(side='left', padx=4)
+        batch_button.grid(row=2,column=0,columnspan=2,sticky='ew')
         self.report = tk.StringVar()
-        ttk.Label(actions, textvariable=self.report).pack(side='left', padx=12)
+        ttk.Label(actions,textvariable=self.report,wraplength=300).grid(row=3,column=0,columnspan=2,sticky='w',pady=(8,0))
         self.widgets += [self.selector, self.role_selector, self.pick_button, open_button, reference_button,
                          same_button, clear_button, self.fit_button, self.type_selector, id_entry,
                          *self.aperture_widgets, batch_button]
         self.batch = None
-        self.plot_area = ttk.Frame(parent)
-        self.plot_area.grid(row=1, column=0, sticky='nsew')
+        self.plot_area = ttk.Frame(viewer)
+        self.plot_area.grid(row=0,column=0,sticky='nsew')
         self.plot_area.rowconfigure(0, weight=1)
         self.plot_area.columnconfigure((0, 1), weight=1, uniform='plot_panes')
-        self.selection_pane = ttk.Frame(self.plot_area)
-        self.selection_pane.grid(row=0, column=0, sticky='nsew')
+        self.selection_pane = Card(self.plot_area,padding=12)
+        self.selection_pane.grid(row=0, column=0, sticky='nsew',padx=(0,6))
         ttk.Label(self.selection_pane, text='Selection preview', padding=(6, 5)).pack(fill='x')
-        self.plot_tabs = ttk.Notebook(self.plot_area)
-        self.plot_tabs.grid(row=0, column=1, sticky='nsew')
+        self.results_pane = Card(self.plot_area,padding=12)
+        self.results_pane.grid(row=0,column=1,sticky='nsew',padx=(6,0))
+        self.plot_tabs = ttk.Notebook(self.results_pane)
+        self.plot_tabs.pack(fill='both',expand=True)
         self.plot_pages, self.plot_figures, self.plot_canvases = {}, {}, {}
         for key, title in [('selection', 'Select stars'), ('data', 'Fit data'), ('model', 'PSF model'),
                            ('residual', 'Residual'), ('surface', '3D residual')]:
@@ -133,7 +171,11 @@ class BinaryWorkspace(PlotControlsMixin):
             canvas.get_tk_widget().pack(fill='both', expand=True)
             self.plot_pages[key], self.plot_figures[key], self.plot_canvases[key] = page, figure, canvas
         self.figure, self.canvas = self.plot_figures['selection'], self.plot_canvases['selection']
-        self.build_plot_controls(parent, navigation_row=2, display_row=3, selection=self.pick,
+        plot_settings=Card(left,padding=16)
+        plot_settings.grid(row=1,column=0,sticky='ew',pady=(14,0))
+        plot_settings.columnconfigure(0,weight=1)
+        ttk.Label(plot_settings,text='Plot settings',style='Section.TLabel').grid(row=0,column=0,sticky='w')
+        self.build_plot_controls(plot_settings,navigation_row=1,display_row=2,selection=self.pick,compact=True,
             display_tip='Adjust target, reference, fit data and model visualization. Data and model share intensity limits; '
                         'the reference has its own percentile limits. Residuals keep a signed colour scale centred on zero. '
                         'Display changes do not alter fitting or saved measurements.')
@@ -142,9 +184,11 @@ class BinaryWorkspace(PlotControlsMixin):
             if key != 'selection':
                 self.plot_toolbars[key] = NavigationToolbar2Tk(canvas, self.image_toolbar_frame, pack_toolbar=False)
         self.navigation_pane = tk.StringVar(value='selection')
-        ttk.Label(self.image_toolbar_frame, text='Navigate:').pack(side='left', padx=(14, 4))
+        navigation_targets=ttk.Frame(plot_settings)
+        navigation_targets.grid(row=3,column=0,sticky='ew',pady=8)
+        ttk.Label(navigation_targets,text='Navigate:').pack(side='left',padx=(0,6))
         for text, value in [('Preview', 'selection'), ('Results', 'results')]:
-            help_tip(ttk.Radiobutton(self.image_toolbar_frame, text=text, value=value,
+            help_tip(ttk.Radiobutton(navigation_targets, text=text, value=value,
                                     variable=self.navigation_pane, command=self.navigation_pane_changed),
                      'Choose which pane the navigation and Save figure buttons control. Clicking a plot also selects its pane.').pack(side='left', padx=4)
         for key, canvas in self.plot_canvases.items():
@@ -156,9 +200,10 @@ class BinaryWorkspace(PlotControlsMixin):
         for key, title in [('pair', 'Pair'), ('sep', 'Separation (arcsec)'), ('pa', 'Position angle (deg E of N)'), ('ratio', 'Brightness ratio (second / first)')]:
             self.measurements.heading(key, text=title)
             self.measurements.column(key, width=200, anchor='center')
-        self.measurements.grid(row=4, column=0, sticky='ew', padx=10)
+        self.measurements.grid(row=1, column=0, sticky='ew', padx=10)
         self.status = tk.StringVar(value='Produce or open a stack to start.')
-        ttk.Label(parent, textvariable=self.status, padding=10, wraplength=1150).grid(row=5, column=0, sticky='w')
+        ttk.Label(parent, textvariable=self.status, padding=10, wraplength=1150).grid(row=2, column=0, sticky='w')
+        self.app.bind_sidebar_wheel(self.controls_scroller)
         self.app.root.after(150, self.poll)
         self.update_modes()
 
@@ -541,6 +586,7 @@ class BinaryWorkspace(PlotControlsMixin):
                         self.apply_theme()
         except queue.Empty: pass
         if preview is not None: self.draw_residual(preview)
+        self.app.bind_sidebar_wheel(self.controls_scroller)
         self.app.root.after(150, self.poll)
 
     def show_measurements(self):

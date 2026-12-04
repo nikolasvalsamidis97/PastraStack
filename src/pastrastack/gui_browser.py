@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 from .gui_tooltips import help_tip
+from .gui_shell import Card
 
 FITS_SUFFIXES = {'.fits', '.fit', '.fts'}
 
@@ -26,9 +27,9 @@ def list_directory(directory):
     return sorted(rows, key=lambda row: (row[1] == 'FITS', Path(row[0]).name.casefold()))
 
 
-class FileBrowser(ttk.Frame):
+class FileBrowser(Card):
     def __init__(self, parent, app):
-        super().__init__(parent, padding=(6, 8, 6, 6))
+        super().__init__(parent, padding=16)
         self.app = app
         self.directory = Path(app.history.start('browser'))
         self.back = []

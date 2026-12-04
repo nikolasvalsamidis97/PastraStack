@@ -1,4 +1,4 @@
-"""Light, dark and red observation themes; scientific arrays are never modified."""
+"""Workbench surfaces and red observation mode; light palette retained for archival use."""
 
 import tkinter as tk
 from tkinter import ttk, font as tkfont
@@ -7,9 +7,9 @@ from weakref import WeakKeyDictionary
 LIGHT = dict(bg='#eaf0f6', surface='#ffffff', field='#ffffff', fg='#202c40', muted='#586980',
              button='#e4ecf7', border='#b1bfd2', active='#eaf0fc', selected='#dbe7ff', disabled='#8c98ab',
              accent='#4263eb', primary='#4263eb', on_accent='#ffffff', plot='#ffffff')
-DARK = dict(bg='#0e1520', surface='#1b2738', field='#172130', fg='#e5edf8', muted='#a2b1c6',
-            button='#2d4059', border='#4c6280', active='#26364d', selected='#304a70', disabled='#6f8098',
-            accent='#90b2ff', primary='#4263db', on_accent='#ffffff', plot='#161f2d')
+DARK = dict(bg='#171b22', surface='#222832', field='#1b212a', fg='#e5ebf0', muted='#a5afbb',
+            button='#2c3541', border='#394450', active='#354552', selected='#203f48', disabled='#687581',
+            accent='#4bd2cb', primary='#246f76', on_accent='#f3ffff', plot='#222832')
 RED = dict(bg='#100202', surface='#190404', field='#200606', fg='#d56b6b', muted='#b05a5a',
            button='#411212', border='#763131', active='#421010', selected='#6e2020', disabled='#6f3434',
            accent='#d56b6b', primary='#6e2020', on_accent='#f0aaaa', plot='#100202')
@@ -19,7 +19,7 @@ PALETTES = {'light': LIGHT, 'dark': DARK, 'observation': RED}
 class ObservationTheme:
     """Keep the observation API while applying a complete palette to every mode."""
     def __init__(self, root):
-        self.root, self.enabled, self.mode = root, False, 'light'
+        self.root, self.enabled, self.mode = root, False, 'dark'
         self.style = ttk.Style(root)
         self.widgets, self.artists = WeakKeyDictionary(), WeakKeyDictionary()
         self.text_colors = WeakKeyDictionary()
@@ -37,8 +37,8 @@ class ObservationTheme:
             self.copy_icons[mode] = self._image(colors['fg'],kind='copy')
             self.themes[mode] = name
         self.normal_theme, self.red_theme = self.themes['light'], self.themes['observation']
-        self.style.theme_use(self.normal_theme)
-        root.appearance_colors = LIGHT
+        self.style.theme_use(self.themes['dark'])
+        root.appearance_colors = DARK
         root.observation_colors = None
 
     @property
@@ -49,14 +49,16 @@ class ObservationTheme:
         # Code-drawn, antialiased controls. Nine-slice borders keep corners round
         # at arbitrary button widths and Tk display scaling; no OS theme assets.
         from PIL import Image, ImageDraw, ImageTk
-        width,height = (36,22) if kind=='switch' else (20,20) if kind in ('check','radio','slider','copy') else (24,6) if kind=='progress' else (24,24)
+        width,height = (36,22) if kind=='switch' else (20,20) if kind in ('check','radio','slider','copy','arrow') else (24,6) if kind=='progress' else (48,48) if kind=='card' else (24,24)
         scale=3
         im=Image.new('RGBA',(width*scale,height*scale))
         draw=ImageDraw.Draw(im)
         def box(coords,radius,color,outline=None):
             draw.rounded_rectangle(tuple(int(x*scale) for x in coords), radius=radius*scale,
                                    fill=color,outline=outline,width=scale)
-        if kind=='track':
+        if kind=='card':
+            box((1,2,47,47),14,fill,border)
+        elif kind=='track':
             box((0,11,24,13),1,fill)
         elif kind=='vertical_track':
             box((11,0,13,24),1,fill)
@@ -75,6 +77,8 @@ class ObservationTheme:
             if selected: draw.ellipse((7*scale,7*scale,13*scale,13*scale),fill=self._drawing_fg)
         elif kind=='slider':
             draw.ellipse((3*scale,3*scale,17*scale,17*scale),fill=fill,outline=border,width=scale)
+        elif kind=='arrow':
+            draw.polygon([(6*scale,8*scale),(10*scale,12*scale),(14*scale,8*scale)],fill=fill)
         elif kind=='copy':
             draw.rounded_rectangle((3*scale,3*scale,12*scale,13*scale),radius=scale,outline=fill,width=scale)
             draw.rounded_rectangle((7*scale,7*scale,16*scale,17*scale),radius=scale,
@@ -99,7 +103,13 @@ class ObservationTheme:
             s.configure(name,background=p['bg'],foreground=p['fg'])
         s.configure('Small.TLabel',font=(self.family,11),foreground=p['muted'])
         s.configure('Header.TLabel',font=(self.family,22,'bold'))
+        s.configure('PageTitle.TLabel',font=(self.family,24,'bold'),foreground=p['fg'])
+        s.configure('Eyebrow.TLabel',font=(self.family,9,'bold'),foreground=p['muted'])
         s.configure('Section.TLabel',font=(self.family,14,'bold'))
+        card = self._image(p['surface'],p['surface'],kind='card')
+        s.element_create('Card.surface','image',card,border=16,sticky='nsew')
+        s.layout('Card.TFrame',[('Card.surface',{'sticky':'nsew'})])
+        s.configure('Card.TFrame',background=p['bg'])
         s.configure('TLabelframe',background=p['bg'],borderwidth=0,relief='flat')
         s.configure('TLabelframe.Label',background=p['bg'],foreground=p['muted'],font=(self.family,12,'bold'))
         for name,fill,fg in [('TButton',p['button'],p['fg']),('Primary.TButton',p['primary'],p['on_accent']),
@@ -114,8 +124,17 @@ class ObservationTheme:
                              ('active',hover),('focus',focus),border=8,padding=0,sticky='nsew')
             s.layout(name,[(element,{'sticky':'nsew','children':[
                 ('Button.padding',{'sticky':'nsew','children':[('Button.label',{'sticky':'nsew'})]})]})])
-            s.configure(name,padding=(11,7),anchor='center',background=p['bg'],foreground=fg)
+            s.configure(name,padding=(12,8),anchor='center',background=p['bg'],foreground=fg)
             s.map(name,foreground=[('disabled',p['disabled']),('pressed',p['fg']),('!disabled',fg)])
+        for name,fill in [('Nav.TButton',p['bg']),('Selected.Nav.TButton',p['selected'])]:
+            element=name+'.tile'
+            normal=self._image(fill,fill)
+            hover=self._image(p['active'],p['active'])
+            focus=self._image(fill,p['accent'])
+            s.element_create(element,'image',normal,('disabled',normal),('active',hover),('focus',focus),border=8,sticky='nsew')
+            s.layout(name,[(element,{'sticky':'nsew','children':[('Button.padding',{'sticky':'nsew','children':[('Button.label',{'sticky':'nsew'})]})]})])
+            s.configure(name,padding=(3,14),font=(self.family,10),anchor='center',background=p['bg'])
+            s.map(name,foreground=[('disabled',p['disabled']),('!disabled',p['accent'] if name.startswith('Selected') else p['muted'])])
         for kind,name in [('check','TCheckbutton'),('radio','TRadiobutton')]:
             self._drawing_fg=p['on_accent']
             off=self._image(p['field'],p['border'],kind=kind)
@@ -148,6 +167,15 @@ class ObservationTheme:
                   foreground=[('disabled',p['disabled']),('!disabled',p['fg'])],
                   bordercolor=[('focus',p['accent'])],lightcolor=[('focus',p['accent'])],darkcolor=[('focus',p['accent'])],
                   selectbackground=[('!disabled',p['selected'])],selectforeground=[('!disabled',p['fg'])])
+        field=self._image(p['field'],p['field'])
+        focused=self._image(p['field'],p['accent'])
+        s.element_create('Field.rounded','image',field,('focus',focused),border=8,sticky='nsew')
+        s.element_create('Field.arrow','image',self._image(p['muted'],kind='arrow'))
+        s.configure('TCombobox',background=p['bg'])
+        s.configure('Panel.TCombobox',background=p['surface'])
+        s.layout('TCombobox',[('Field.rounded',{'sticky':'nsew','children':[
+            ('Field.arrow',{'side':'right','sticky':''}),
+            ('Combobox.padding',{'sticky':'nsew','children':[('Combobox.textarea',{'sticky':'nsew'})]})]})])
         s.configure('Treeview',background=p['surface'],fieldbackground=p['surface'],foreground=p['fg'],
                     rowheight=32,borderwidth=0,relief='flat')
         s.map('Treeview',background=[('selected',p['selected'])],foreground=[('selected',p['fg'])])
@@ -159,7 +187,7 @@ class ObservationTheme:
         s.map('Treeview.Heading',background=[('active',p['active'])])
         s.configure('TNotebook',tabmargins=(0,4,0,8),borderwidth=0,
                     bordercolor=p['bg'],lightcolor=p['bg'],darkcolor=p['bg'])
-        s.configure('TNotebook.Tab',padding=(16,10),background=p['bg'],foreground=p['fg'],
+        s.configure('TNotebook.Tab',padding=(12,7),background=p['bg'],foreground=p['fg'],
                     borderwidth=0,font=(self.family,12))
         self._drawing_fg=p['accent']
         tab=self._image(p['surface'],p['border'],kind='tab')
@@ -169,6 +197,8 @@ class ObservationTheme:
         s.layout('TNotebook.Tab',[('Modern.tab',{'sticky':'nsew','children':[
             ('Notebook.padding',{'sticky':'nsew','children':[('Notebook.label',{'sticky':'nsew'})]})]})])
         s.map('TNotebook.Tab',foreground=[('disabled',p['disabled']),('!disabled',p['fg'])])
+        s.layout('Workspace.TNotebook.Tab',[])
+        s.configure('Workspace.TNotebook',tabmargins=0,borderwidth=0)
         for axis in ('Horizontal','Vertical'):
             # Remove the 1990s arrow buttons and raised grip from the scrollbar.
             name=axis+'.TScrollbar'
@@ -215,10 +245,12 @@ class ObservationTheme:
         tip=getattr(widget,'help_tip',None)
         if tip: tip.hide()
         options={}
+        if getattr(widget,'_appearance_card',False):
+            widget.configure(style='Card.TFrame')
         if isinstance(widget,ttk.Scale):
             widget.configure(style='Panel.TScale' if surface else 'TScale')
         if isinstance(widget,ttk.Widget):
-            if surface and isinstance(widget,(ttk.Frame,ttk.Label,ttk.LabelFrame,ttk.Button,ttk.Checkbutton,ttk.Radiobutton)):
+            if surface and not getattr(widget,'_appearance_card',False) and isinstance(widget,(ttk.Frame,ttk.Label,ttk.LabelFrame,ttk.Button,ttk.Checkbutton,ttk.Radiobutton,ttk.Combobox)):
                 current = str(widget.cget('style') or widget.winfo_class())
                 if not current.startswith('Panel.') and not isinstance(widget,(ttk.Scrollbar,ttk.Treeview)):
                     widget.configure(style='Panel.'+current)

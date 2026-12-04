@@ -9,6 +9,7 @@ from tkinter import filedialog, messagebox, ttk
 import numpy as np
 
 from .gui_tooltips import help_tip
+from .gui_shell import Card
 from .gui_plot_controls import PlotControlsMixin
 
 
@@ -46,20 +47,20 @@ class AstrometryWorkspace(PlotControlsMixin):
         scrollbar = ttk.Scrollbar(sidebar,orient='vertical',command=self.controls_scroller.yview)
         scrollbar.grid(row=0,column=1,sticky='ns')
         self.controls_scroller.configure(yscrollcommand=scrollbar.set)
-        left = ttk.Frame(self.controls_scroller,padding=(10,8,12,8))
+        left = ttk.Frame(self.controls_scroller,padding=(0,0,0,0))
         left.columnconfigure(0,weight=1)
         window = self.controls_scroller.create_window((0,0),window=left,anchor='nw')
         self._controls_window = window
         self.controls_scroller.bind('<Map>', self.remap_controls)
         left.bind('<Configure>',lambda _:self.controls_scroller.configure(scrollregion=self.controls_scroller.bbox('all')))
         self.controls_scroller.bind('<Configure>',lambda event:self.controls_scroller.itemconfigure(window,width=event.width))
-        self.viewer = ttk.Frame(self.workspace_panes,padding=(8,8,8,0))
+        self.viewer = Card(self.workspace_panes,padding=16)
         self.workspace_panes.add(self.viewer,weight=1)
         self.viewer.columnconfigure(0,weight=1); self.viewer.rowconfigure(0,weight=1)
         self._panes_initialized = False
         self.workspace_panes.bind('<Map>',self.initialize_panes)
         self.workspace_panes.bind('<Configure>',self.initialize_panes)
-        controls = ttk.Frame(left,padding=12)
+        controls = Card(left,padding=16)
         controls._appearance_surface = True
         controls.grid(row=0, column=0, sticky='ew')
         controls.columnconfigure(0, weight=1)
@@ -132,7 +133,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                  'Cursor position in ICRS: RA in hours:minutes:seconds and declination in degrees:minutes:seconds. '
                  'Uses the fitted observation-epoch solution, or the image’s celestial FITS WCS. '
                  'x/y are zero-based output pixels.').grid(row=0, column=0, sticky='ew')
-        plot_settings = ttk.Frame(left,padding=12)
+        plot_settings = Card(left,padding=16)
         plot_settings._appearance_surface = True
         plot_settings.grid(row=1,column=0,sticky='ew',pady=(14,0))
         plot_settings.columnconfigure(0,weight=1)
@@ -278,7 +279,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         width = self.workspace_panes.winfo_width()
         if width < 600:
             return
-        self.workspace_panes.sashpos(0,min(520,int(width*.42)))
+        self.workspace_panes.sashpos(0,min(460,int(width*.38)))
         self._panes_initialized = True
 
     def remap_controls(self, _=None):
@@ -462,7 +463,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                     ha='right' if left else 'left', va='top' if below else 'bottom',
                     textcoords='offset points', fontsize=10,
                     color='#cf25bd', zorder=11, annotation_clip=True,
-                    bbox=dict(facecolor='white', edgecolor='#cf25bd', alpha=.9, pad=3))
+                    bbox=dict(facecolor=self.theme.colors['field'], edgecolor='#cf25bd', alpha=.9, pad=3))
                 label.set_in_layout(False)
                 self.overlays.append(label)
         self.apply_theme()

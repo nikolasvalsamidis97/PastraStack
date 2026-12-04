@@ -21,6 +21,19 @@ def main():
         root.report_callback_exception=lambda t,v,tb:failures.append(str(v))
         try:
             root.update()
+            assert app.theme.mode=='dark'
+            assert not app.dark_switch.winfo_manager()
+            assert len(app.shell.buttons)==3
+            assert app.shell.buttons[1][0].instate(['disabled'])
+            app.workspaces.tab(app.astrometry_workspace,state='normal')
+            app.shell.refresh_navigation()
+            app.shell.buttons[1][0].invoke();root.update()
+            assert app.workspaces.select()==str(app.astrometry_workspace)
+            assert app.shell.title.cget('text')=='Astrometric calibration'
+            app.shell.buttons[0][0].invoke();root.update()
+            assert app.workspaces.select()==str(app.align_workspace)
+            assert app.shell.title.cget('text')=='Align and stack'
+            app.dark_switch.invoke();root.update()  # Archived light palette remains reversible.
             raw=np.arange(3600,dtype=float).reshape(60,60)
             app.figure.clear(); ax=app.figure.add_subplot()
             artist=ax.imshow(raw,origin='lower',cmap='gray')
@@ -50,6 +63,10 @@ def main():
                 assert (app.browser.choose_folder_button.winfo_reqwidth(),app.browser.choose_folder_button.winfo_reqheight())==sizes
                 np.testing.assert_array_equal(raw,original)
                 assert (ax.get_xlim(),ax.get_ylim())==limits
+            # Display actions must remain inside the narrower viewer.
+            right=app.display_controls.winfo_rootx()+app.display_controls.winfo_width()
+            for widget in app.display_controls.winfo_children():
+                assert widget.winfo_rootx()+widget.winfo_width()<=right, 'Display control clipped'
             # Sliders must expose a movable hit-testable thumb, not just draw one.
             def descendants(widget):
                 for child in widget.winfo_children():
@@ -82,7 +99,7 @@ def main():
             popup=box.tk.call('ttk::combobox::PopdownWindow',str(box))
             assert box.tk.call(str(popup)+'.f.l','cget','-background')==DARK['field']
             dialog.destroy()
-            tip=app.dark_switch.help_tip;tip.show()
+            tip=app.theme_switch.help_tip;tip.show()
             assert tip.window.winfo_children()[0].cget('background')==DARK['field']
             tip.hide()
             assert DialogHistory(preference).locations['appearance']=='dark'

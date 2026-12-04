@@ -1,4 +1,4 @@
-"""Tk desktop prototype; computation is isolated from the GUI process."""
+"""Imaging workspace controllers; presentation lives in gui_shell and gui_theme."""
 
 import json
 import os
@@ -63,37 +63,28 @@ class PastraStackApp(PlotControlsMixin):
                          'reference_index': None, 'reference_xy': None,
                          'aperture_radius': 20., 'search_radius': 8., 'clip_sigma': 5.}
         root.title('PastraStack · Imaging workbench')
-        root.geometry(f'{min(1380, root.winfo_screenwidth()-40)}x{min(940, root.winfo_screenheight()-100)}')
-        root.minsize(1080, 700)
+        root.geometry(f'{min(1640, root.winfo_screenwidth()-40)}x{min(940, root.winfo_screenheight()-100)}')
+        root.minsize(1180, 720)
         root.columnconfigure(0, weight=1)
-        root.rowconfigure(1, weight=1)
+        root.rowconfigure(0, weight=1)
         root.configure(background='#eef2f6')
         root.protocol('WM_DELETE_WINDOW', self.close)
         from .gui_theme import ObservationTheme
         self.theme = ObservationTheme(root)
-        header = ttk.Frame(root, padding=(20, 14))
-        header.grid(row=0, column=0, sticky='ew')
-        from PIL import Image, ImageTk
-        self.brand_image = ImageTk.PhotoImage(Image.open(Path(__file__).parent/'assets/icon.png').resize((42,42)),master=root)
-        ttk.Label(header,image=self.brand_image).pack(side='left',padx=(0,12))
-        title = ttk.Frame(header)
-        title.pack(side='left')
-        ttk.Label(title, text='PastraStack', style='Header.TLabel').pack(anchor='w')
-        ttk.Label(title, text='ASTRONOMICAL IMAGING', style='Small.TLabel').pack(anchor='w')
-        appearance = self.history.locations.get('appearance','light')
+        from .gui_shell import WorkbenchShell, Card
+        self.shell = WorkbenchShell(root)
+        self.shell.grid(row=0,column=0,sticky='nsew')
+        appearance = self.history.locations.get('appearance','dark')
         self.observation_mode = tk.BooleanVar(value=appearance=='observation')
-        self.dark_mode = tk.BooleanVar(value=(appearance=='dark' or
-            (appearance=='observation' and self.history.locations.get('base_appearance')=='dark')))
-        self.theme_switch = help_tip(ttk.Checkbutton(header, text='Observation mode  ',
+        # The alternate light appearance is retained internally, but the new
+        # interface always starts in its native charcoal palette.
+        self.dark_mode = tk.BooleanVar(value=True)
+        self.theme_switch = help_tip(ttk.Checkbutton(self.shell.header, text='Observation mode  ',
             variable=self.observation_mode, command=self.change_theme, style='ObservationSwitch.TCheckbutton'),
-            'Red-only interface and image display for observing. Turn off to return to your light or dark theme. Saved pixels stay unchanged.')
+            'Red-only interface and image display for observing. Turn off to return to the charcoal workspace. Saved pixels stay unchanged.')
         self.theme_switch.pack(side='right')
-        self.dark_switch = help_tip(ttk.Checkbutton(header, text='Dark mode  ',
-            variable=self.dark_mode, command=self.change_theme, style='ObservationSwitch.TCheckbutton'),
-            'Use a dark workspace without changing image colours or saved pixels. Your preference is remembered. Observation mode takes precedence while enabled.')
-        self.dark_switch.pack(side='right',padx=(0,12))
-        self.workspaces = ttk.Notebook(root)
-        self.workspaces.grid(row=1, column=0, sticky='nsew', padx=14, pady=(0,8))
+        self.dark_switch = ttk.Checkbutton(self.shell.header,variable=self.dark_mode,command=self.change_theme)
+        self.workspaces = self.shell.notebook
         self.align_workspace = ttk.Frame(self.workspaces)
         self.align_workspace.columnconfigure(0, weight=1)
         self.align_workspace.rowconfigure(0, weight=1)
@@ -102,15 +93,16 @@ class PastraStackApp(PlotControlsMixin):
         self.workspaces.add(self.astrometry_workspace, text='Astrometric calibration', state='disabled')
         self.binary_workspace = ttk.Frame(self.workspaces)
         self.workspaces.add(self.binary_workspace, text='PSF fitting', state='disabled')
+        self.shell.connect((self.align_workspace,self.astrometry_workspace,self.binary_workspace),self.theme)
         body = ttk.Panedwindow(self.align_workspace, orient='horizontal')
         body.grid(row=0, column=0, sticky='nsew')
         from .gui_browser import FileBrowser
         self.browser = FileBrowser(body, self)
         body.add(self.browser, weight=0)
-        sidebar = ttk.Frame(body, width=340, padding=(10,8,6,6))
+        sidebar = Card(body, width=330, padding=16)
         body.add(sidebar, weight=0)
         sidebar.pack_propagate(False)
-        viewer = ttk.Frame(body, padding=(10,8,0,0))
+        viewer = Card(body,padding=16)
         body.add(viewer, weight=1)
         self._build_setup(sidebar)
         if startup_progress: startup_progress('Preparing image viewer…')
@@ -123,7 +115,7 @@ class PastraStackApp(PlotControlsMixin):
         from .gui_binary import BinaryWorkspace
         self.binary = BinaryWorkspace(self.binary_workspace, self)
         self.change_theme(save=False)
-        root.after(200, lambda: (body.sashpos(0, 238), body.sashpos(1, 586)))
+        root.after(200, lambda: (body.sashpos(0, 240), body.sashpos(1, 580)))
         root.after(100, self.poll)
         if initial_result and Path(initial_result).is_dir():
             root.after(300, lambda: self.start_job({'action': 'open', 'path': str(initial_result),
@@ -132,6 +124,7 @@ class PastraStackApp(PlotControlsMixin):
     def change_theme(self, *, save=True):
         mode = 'observation' if self.observation_mode.get() else 'dark' if self.dark_mode.get() else 'light'
         self.theme.apply(mode)
+        self.shell.refresh_navigation()
         self.dark_switch.configure(state='disabled' if self.observation_mode.get() else 'normal')
         self.theme_plots()
         self.update_display()
@@ -1020,6 +1013,7 @@ class PastraStackApp(PlotControlsMixin):
         self.workspaces.tab(self.astrometry_workspace, state='normal')
         self.binary.add_result(result)
         self.workspaces.tab(self.binary_workspace, state='normal')
+        self.shell.refresh_navigation()
 
     def render_diagnostics(self, result):
         from .diagnostics import draw_quality

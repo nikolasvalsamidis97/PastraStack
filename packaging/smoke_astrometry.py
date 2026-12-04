@@ -52,7 +52,7 @@ def main():
         messagebox.showerror=lambda *args,**kw:errors.append(str(args))
         a.add_result({'images':[{'path':str(source),'title':'Top 100%'}], 'jobs':{'result':str(datafolder.parent)}})
         app.workspaces.tab(app.astrometry_workspace,state='normal')
-        app.workspaces.select(app.astrometry_workspace)
+        root.after(400,lambda:app.workspaces.select(app.astrometry_workspace))
         assert a.field.get()=='202.0, 47.0'
         state=0
         def query(*args,**kw):
@@ -61,9 +61,10 @@ def main():
             return catalogue
         def step():
             nonlocal state
-            if a.busy:
+            if a.busy or not a.workspace_panes.winfo_ismapped():
                 root.after(100,step);return
             if state==0:
+                assert a.workspace_panes.sashpos(0)>=300
                 assert list(a.navigation_buttons) == ['Home','Back','Forward','Pan','Zoom','Save figure']
                 assert list(a.navigation_buttons) == list(app.navigation_buttons)
                 a.cursor_moved(SimpleNamespace(inaxes=a.figure.axes[0],xdata=50.,ydata=60.))
@@ -104,19 +105,17 @@ def main():
                 assert len(a.solution.matches)==8
                 assert len(a.matches.get_children())==8
                 assert a.save_button.instate(['!disabled'])
-                assert a.copy_stats_button.instate(['!disabled'])
-                assert a.copy_coords_button.instate(['!disabled'])
+                assert a.copy_coords_button.instate(['disabled'])
+                assert not hasattr(a,'copy_stats_button')
+                a.refresh_id_buttons()
+                assert len(a._id_copy_buttons)==8
                 with patch.object(root,'clipboard_clear') as clear, patch.object(root,'clipboard_append') as copied:
-                    a.copy_stats_button.invoke()
-                    text=copied.call_args.args[0]
-                    assert 'Scale:' in text and 'North:' in text and 'Residual (arcsec)' in text
-                    for matched in a.solution.matches:
-                        assert str(matched['source_id']) in text
-                    a.copy_coords_button.invoke()
-                    centre=a.solution.wcs.pixel_to_world(159.5,119.5).icrs
-                    np.testing.assert_allclose([float(v) for v in copied.call_args.args[0].split()],
-                                               [centre.ra.deg,centre.dec.deg],rtol=0,atol=1e-8)
-                    assert clear.call_count==2
+                    first=str(int(a.solution.matches[0]['image_index']))
+                    a._id_copy_buttons[first].invoke()
+                    assert copied.call_args.args[0]==str(a.solution.matches[0]['source_id'])
+                    assert clear.call_count==1
+                    a.copy_coordinates()
+                    assert copied.call_count==1  # No centre-coordinate fallback.
                 # Row IDs refer to image-star numbers, not row ordering.
                 row = a.solution.matches[-1]
                 ax = a.figure.axes[0]
@@ -125,6 +124,13 @@ def main():
                 a.matches.selection_set(str(int(row['image_index'])))
                 a.matches.event_generate('<<TreeviewSelect>>'); root.update()
                 assert a._selected_match == int(row['image_index'])
+                assert a.copy_coords_button.instate(['disabled'])  # A table click alone is insufficient.
+                a.pick.set(False)
+                original_solution=a.solution
+                a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=row['x'],ydata=row['y']))
+                root.update()
+                assert a._plot_selected_match==int(row['image_index'])
+                assert a.copy_coords_button.instate(['!disabled']) and a.solution is original_solution
                 with patch.object(root,'clipboard_clear'), patch.object(root,'clipboard_append') as copied:
                     a.copy_coords_button.invoke()
                     np.testing.assert_allclose([float(v) for v in copied.call_args.args[0].split()],
@@ -171,7 +177,7 @@ def main():
                 a.remove_button.invoke()
                 a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=point['x'],ydata=point['y']))
                 assert len(a.points)==7 and a.solution is None
-                assert a.copy_stats_button.instate(['disabled']) and a.copy_coords_button.instate(['disabled'])
+                assert a.copy_coords_button.instate(['disabled']) and not a._id_copy_buttons
                 assert not a.matches.get_children() and a.save_button.instate(['disabled'])
                 a.date.set('2026-03-21');assert a.solution is None
                 assert a.save_button.instate(['disabled'])

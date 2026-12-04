@@ -4,14 +4,14 @@ import tkinter as tk
 from tkinter import ttk, font as tkfont
 from weakref import WeakKeyDictionary
 
-LIGHT = dict(bg='#f5f7fb', surface='#ffffff', field='#ffffff', fg='#202c40', muted='#62728a',
-             border='#9aaac0', active='#eaf0fc', selected='#dbe7ff', disabled='#8c98ab',
+LIGHT = dict(bg='#eaf0f6', surface='#ffffff', field='#ffffff', fg='#202c40', muted='#586980',
+             button='#e4ecf7', border='#b1bfd2', active='#eaf0fc', selected='#dbe7ff', disabled='#8c98ab',
              accent='#4263eb', primary='#4263eb', on_accent='#ffffff', plot='#ffffff')
-DARK = dict(bg='#111823', surface='#1a2433', field='#172130', fg='#e5edf8', muted='#a2b1c6',
-            border='#61738e', active='#26364d', selected='#304a70', disabled='#6f8098',
+DARK = dict(bg='#0e1520', surface='#1b2738', field='#172130', fg='#e5edf8', muted='#a2b1c6',
+            button='#2d4059', border='#4c6280', active='#26364d', selected='#304a70', disabled='#6f8098',
             accent='#90b2ff', primary='#4263db', on_accent='#ffffff', plot='#161f2d')
 RED = dict(bg='#100202', surface='#190404', field='#200606', fg='#d56b6b', muted='#b05a5a',
-           border='#8c3d3d', active='#421010', selected='#6e2020', disabled='#6f3434',
+           button='#411212', border='#763131', active='#421010', selected='#6e2020', disabled='#6f3434',
            accent='#d56b6b', primary='#6e2020', on_accent='#f0aaaa', plot='#100202')
 PALETTES = {'light': LIGHT, 'dark': DARK, 'observation': RED}
 
@@ -24,6 +24,7 @@ class ObservationTheme:
         self.widgets, self.artists = WeakKeyDictionary(), WeakKeyDictionary()
         self.text_colors = WeakKeyDictionary()
         self._images = []
+        self.copy_icons = {}
         self.family = tkfont.nametofont('TkDefaultFont').actual('family')
         self.themes = {}
         from matplotlib.colors import LinearSegmentedColormap
@@ -33,6 +34,7 @@ class ObservationTheme:
             self.style.theme_create(name, parent='clam')
             self.style.theme_use(name)
             self._build_palette(colors)
+            self.copy_icons[mode] = self._image(colors['fg'],colors['surface'],kind='copy')
             self.themes[mode] = name
         self.normal_theme, self.red_theme = self.themes['light'], self.themes['observation']
         self.style.theme_use(self.normal_theme)
@@ -47,7 +49,7 @@ class ObservationTheme:
         # Code-drawn, antialiased controls. Nine-slice borders keep corners round
         # at arbitrary button widths and Tk display scaling; no OS theme assets.
         from PIL import Image, ImageDraw, ImageTk
-        width,height = (36,22) if kind=='switch' else (20,20) if kind in ('check','radio','slider') else (24,6) if kind=='progress' else (24,24)
+        width,height = (36,22) if kind=='switch' else (20,20) if kind in ('check','radio','slider','copy') else (24,6) if kind=='progress' else (24,24)
         scale=3
         im=Image.new('RGBA',(width*scale,height*scale))
         draw=ImageDraw.Draw(im)
@@ -73,12 +75,14 @@ class ObservationTheme:
             if selected: draw.ellipse((7*scale,7*scale,13*scale,13*scale),fill=self._drawing_fg)
         elif kind=='slider':
             draw.ellipse((3*scale,3*scale,17*scale,17*scale),fill=fill,outline=border,width=scale)
+        elif kind=='copy':
+            draw.rounded_rectangle((3*scale,3*scale,12*scale,13*scale),radius=scale,outline=fill,width=scale)
+            draw.rounded_rectangle((7*scale,7*scale,16*scale,17*scale),radius=scale,
+                                   fill=border,outline=fill,width=scale)
         elif kind=='tab':
-            # Rounded top corners and a square foot attach the tab to its page.
-            box((1,1,23,29),5,fill,border)
-            draw.line((scale,23*scale,23*scale,23*scale),fill=border,width=scale)
+            box((1,1,23,23),7,fill)
             if selected:
-                draw.line((6*scale,3*scale,18*scale,3*scale),fill=self._drawing_fg,width=2*scale)
+                draw.line((7*scale,21*scale,17*scale,21*scale),fill=border,width=2*scale)
         else:
             box((1,1,23,23),7,fill,border)
         image=ImageTk.PhotoImage(im.resize((width,height),Image.Resampling.LANCZOS),master=self.root)
@@ -98,7 +102,7 @@ class ObservationTheme:
         s.configure('Section.TLabel',font=(self.family,14,'bold'))
         s.configure('TLabelframe',background=p['bg'],borderwidth=0,relief='flat')
         s.configure('TLabelframe.Label',background=p['bg'],foreground=p['muted'],font=(self.family,12,'bold'))
-        for name,fill,fg in [('TButton',p['surface'],p['fg']),('Primary.TButton',p['primary'],p['on_accent']),
+        for name,fill,fg in [('TButton',p['button'],p['fg']),('Primary.TButton',p['primary'],p['on_accent']),
                              ('Active.TButton',p['selected'],p['fg'])]:
             element=name+'.rounded'
             default=self._image(fill,p['border'] if name=='TButton' else fill)
@@ -153,8 +157,8 @@ class ObservationTheme:
         s.layout('Treeview.Heading',[('Treeheading.padding',{'sticky':'nsew','children':[
             ('Treeheading.image',{'side':'right','sticky':''}),('Treeheading.text',{'sticky':'we'})]})])
         s.map('Treeview.Heading',background=[('active',p['active'])])
-        s.configure('TNotebook',tabmargins=(0,4,0,0),borderwidth=1,
-                    bordercolor=p['border'],lightcolor=p['border'],darkcolor=p['border'])
+        s.configure('TNotebook',tabmargins=(0,4,0,8),borderwidth=0,
+                    bordercolor=p['bg'],lightcolor=p['bg'],darkcolor=p['bg'])
         s.configure('TNotebook.Tab',padding=(16,10),background=p['bg'],foreground=p['fg'],
                     borderwidth=0,font=(self.family,12))
         self._drawing_fg=p['accent']
@@ -185,7 +189,11 @@ class ObservationTheme:
             s.element_create('Horizontal.Progressbar.'+name,'image',im,border=(3,0,3,0),padding=0,sticky='nsew')
         s.configure('Horizontal.TProgressbar',background=p['accent'],troughcolor=p['border'],borderwidth=0,
                     lightcolor=p['accent'],darkcolor=p['accent'],thickness=4)
-        s.configure('TPanedwindow',sashwidth=10,background=p['bg'])
+        s.configure('TPanedwindow',sashwidth=14,background=p['bg'])
+        s.configure('Icon.TButton',padding=2,background=p['surface'])
+        for style in ('TFrame','TLabel','Small.TLabel','Section.TLabel','TLabelframe',
+                      'TLabelframe.Label','TCheckbutton','TRadiobutton','TButton','Primary.TButton','Active.TButton'):
+            s.configure('Panel.'+style,background=p['surface'])
 
     def apply(self, mode):
         # bool remains supported for existing callers and observation tests.
@@ -197,22 +205,27 @@ class ObservationTheme:
         self.style.theme_use(self.themes[mode])
         self.apply_widgets(self.root)
 
-    def apply_widgets(self, widget):
+    def apply_widgets(self, widget, surface=False):
         p=self.colors
+        surface = getattr(widget,'_appearance_surface',surface)
+        background = p['surface'] if surface else p['bg']
         tip=getattr(widget,'help_tip',None)
         if tip: tip.hide()
         options={}
         if isinstance(widget,ttk.Widget):
-            pass
+            if surface and isinstance(widget,(ttk.Frame,ttk.Label,ttk.LabelFrame,ttk.Button,ttk.Checkbutton,ttk.Radiobutton)):
+                current = str(widget.cget('style') or widget.winfo_class())
+                if not current.startswith('Panel.') and not isinstance(widget,(ttk.Scrollbar,ttk.Treeview)):
+                    widget.configure(style='Panel.'+current)
         elif isinstance(widget,(tk.Tk,tk.Toplevel,tk.Canvas,tk.Frame)):
-            options=dict(background=p['bg'])
+            options=dict(background=background)
         elif isinstance(widget,(tk.Entry,tk.Text,tk.Listbox)):
             options=dict(background=p['field'],foreground=p['fg'],selectbackground=p['selected'],
                          selectforeground=p['fg'],highlightbackground=p['border'],highlightcolor=p['accent'])
             if isinstance(widget,(tk.Entry,tk.Text)): options['insertbackground']=p['fg']
             if isinstance(widget,tk.Entry): options.update(disabledbackground=p['bg'],disabledforeground=p['disabled'])
         elif isinstance(widget,(tk.Label,tk.Button,tk.Checkbutton)):
-            options=dict(background=p['bg'],foreground=p['fg'])
+            options=dict(background=background,foreground=p['fg'])
             if isinstance(widget,(tk.Button,tk.Checkbutton)):
                 options.update(activebackground=p['active'],activeforeground=p['fg'])
                 if isinstance(widget,tk.Checkbutton): options['selectcolor']=p['selected']
@@ -227,7 +240,7 @@ class ObservationTheme:
                           '-selectbackground',p['selected'],'-selectforeground',p['fg'])
         if isinstance(widget,ttk.Treeview): widget.tag_configure('active',foreground=p['accent'])
         for child in list(widget.winfo_children()):
-            if child.winfo_exists(): self.apply_widgets(child)
+            if child.winfo_exists(): self.apply_widgets(child,surface)
 
     def figure(self, figure):
         from matplotlib.collections import Collection

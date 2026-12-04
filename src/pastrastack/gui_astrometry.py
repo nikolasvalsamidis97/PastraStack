@@ -20,6 +20,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.root, self.theme = app.root, app.theme
         self.arrays, self.artists = [], []
         self._selected_match = None
+        self._plot_selected_match = None
         self._header_wcs = None
         self._cursor_xy = None
         self.images = {}
@@ -53,11 +54,14 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.viewer = ttk.Frame(self.workspace_panes,padding=(8,8,8,0))
         self.workspace_panes.add(self.viewer,weight=1)
         self.viewer.columnconfigure(0,weight=1); self.viewer.rowconfigure(0,weight=1)
-        self.root.after(200,lambda:self.workspace_panes.sashpos(0,500))
-        controls = ttk.Frame(left)
+        self._panes_initialized = False
+        self.workspace_panes.bind('<Map>',self.initialize_panes)
+        self.workspace_panes.bind('<Configure>',self.initialize_panes)
+        controls = ttk.Frame(left,padding=12)
+        controls._appearance_surface = True
         controls.grid(row=0, column=0, sticky='ew')
         controls.columnconfigure(0, weight=1)
-        ttk.Label(controls, text='Stacked image').grid(row=0, column=0,sticky='w',pady=(0,4))
+        ttk.Label(controls, text='Search settings',style='Section.TLabel').grid(row=0, column=0,sticky='w',pady=(0,4))
         self.selected = tk.StringVar()
         self.selector = help_tip(ttk.Combobox(controls, textvariable=self.selected, state='readonly',width=30),
                                  lambda: self.current_path or 'Choose a saved stack and percentage group. This selection is independent of the alignment preview.')
@@ -99,7 +103,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.pick = tk.BooleanVar(value=True)
         self.removing_stars = False
         self.pick_button = help_tip(ttk.Checkbutton(actions, text='Select stars', variable=self.pick, command=self.select_mode),
-                                   'Click at least three isolated stars, spread across the image. Centres are fitted locally. Click a selected circle again to remove it. Six or more stars are recommended. Pan/zoom modes temporarily suspend selection.')
+                                   'Click at least three isolated stars, spread across the image. Centres are fitted locally. After matching, click a green circle to highlight it and enable coordinate copying. Use Remove stars to remove candidates. Six or more stars are recommended. Pan/zoom modes temporarily suspend selection.')
         self.pick_button.grid(row=0,column=0,sticky='ew',padx=(0,4),pady=3)
         self.find_button = ttk.Button(actions, text='Find stars', command=self.find_stars)
         self.find_button.grid(row=0,column=1,sticky='ew',padx=(0,4),pady=3)
@@ -110,22 +114,28 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.clear_button.grid(row=1,column=0,sticky='ew',padx=(0,4),pady=3)
         self.cancel_button = ttk.Button(controls, text='Cancel matching', command=self.cancel, state='disabled')
         self.cancel_button.grid(row=5,column=0,sticky='e',pady=(10,0))
-        self.save_button = help_tip(ttk.Button(actions, text='Save FITS', command=self.save, state='disabled'),
-                                    'Save the calibrated image, fitted sky coordinates, Gaia matches and uncertainties in a FITS file.')
-        self.save_button.grid(row=1,column=1,sticky='ew',padx=(0,4),pady=3)
-        self.csv_button = help_tip(ttk.Button(actions, text='Export CSV', command=self.export_csv),
-            'Export selected reference-star positions in zero-based output pixels, plus Gaia IDs and residuals when matched.')
-        self.csv_button.grid(row=1,column=2,sticky='ew',padx=(0,4),pady=3)
-        self.widgets += [self.selector,self.match_button,self.pick_button,self.find_button,self.remove_button,self.clear_button,self.csv_button]
+        self.widgets += [self.selector,self.match_button,self.pick_button,self.find_button,self.remove_button,self.clear_button]
         self.figure = Figure(figsize=(10, 7), dpi=100, facecolor='#f8fafc', layout='constrained')
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.viewer)
         self.canvas.get_tk_widget().grid(row=0, column=0, sticky='nsew')
+        self.viewer._appearance_surface = True
+        viewer_actions = ttk.Frame(self.viewer,padding=(4,4))
+        viewer_actions.grid(row=1,column=0,sticky='ew')
+        viewer_actions.columnconfigure(0,weight=1)
+        self.copy_coords_button = help_tip(ttk.Button(viewer_actions,text='Copy coordinates',command=self.copy_coordinates,state='disabled'),
+            'Click a matched star on the plot to highlight it, then copy its ICRS RA and Dec in decimal degrees for Aladin. Positions refer to the observation epoch.')
+        self.copy_coords_button.grid(row=0,column=1,sticky='e',padx=(8,0))
         self.coordinates = tk.StringVar(value='ICRS: load a calibrated image or match Gaia.')
-        help_tip(ttk.Label(self.viewer, textvariable=self.coordinates, anchor='w', padding=(0, 4)),
+        help_tip(ttk.Label(viewer_actions, textvariable=self.coordinates, anchor='w', padding=(0, 4),wraplength=430),
                  'Cursor position in ICRS: RA in hours:minutes:seconds and declination in degrees:minutes:seconds. '
                  'Uses the fitted observation-epoch solution, or the image’s celestial FITS WCS. '
-                 'x/y are zero-based output pixels.').grid(row=1, column=0, sticky='ew')
-        self.build_plot_controls(left, navigation_row=2, display_row=3, selection=self.pick,compact=True)
+                 'x/y are zero-based output pixels.').grid(row=0, column=0, sticky='ew')
+        plot_settings = ttk.Frame(left,padding=12)
+        plot_settings._appearance_surface = True
+        plot_settings.grid(row=1,column=0,sticky='ew',pady=(14,0))
+        plot_settings.columnconfigure(0,weight=1)
+        ttk.Label(plot_settings,text='Plot settings',style='Section.TLabel').grid(row=0,column=0,sticky='w')
+        self.build_plot_controls(plot_settings, navigation_row=1, display_row=2, selection=self.pick,compact=True)
         self.app.bind_sidebar_wheel(self.controls_scroller)
         self.canvas.mpl_connect('button_press_event', self.select_star)
         self.canvas.mpl_connect('motion_notify_event', self.cursor_moved)
@@ -138,18 +148,23 @@ class AstrometryWorkspace(PlotControlsMixin):
                  'Scale and north direction refer to the centre of this output image. North is measured from +y toward +x with origin at the lower left. Errors are conditional formal 1-sigma values; catalogue matching, distortion and atmospheric systematics are not independently validated.')
         report_label.grid(row=0,column=0,sticky='ew')
         report_label.bind('<Configure>',lambda event: report_label.configure(wraplength=max(100,event.width)))
-        self.copy_stats_button = help_tip(ttk.Button(summary,text='Copy statistics',command=self.copy_statistics,state='disabled'),
-            'Copy the calibration summary and all matched-star rows as tab-separated text.')
-        self.copy_stats_button.grid(row=0,column=1,padx=(8,6),sticky='e')
-        self.copy_coords_button = help_tip(ttk.Button(summary,text='Copy coordinates',command=self.copy_coordinates,state='disabled'),
-            'Copy the selected matched star’s ICRS RA and Dec in decimal degrees for Aladin. With no row selected, copy the calibrated image centre. Positions refer to the observation epoch.')
-        self.copy_coords_button.grid(row=0,column=2,sticky='e')
+        self.save_button = help_tip(ttk.Button(summary,text='Save FITS',command=self.save,state='disabled'),
+            'Save the calibrated image, fitted sky coordinates, Gaia matches and uncertainties in a FITS file.')
+        self.save_button.grid(row=0,column=1,padx=(8,6),sticky='e')
+        self.csv_button = help_tip(ttk.Button(summary,text='Export CSV',command=self.export_csv),
+            'Export selected reference-star positions and available Gaia matches.')
+        self.csv_button.grid(row=0,column=2,sticky='e')
+        self.widgets.append(self.csv_button)
+        self._id_copy_buttons = {}
         self.matches = ttk.Treeview(parent, columns=('star','id','ra','dec','residual'), show='headings', height=4, selectmode='browse')
-        for column, title, width in [('star','Star',50),('id','Gaia DR3 source',200),('ra','Epoch RA (deg)',145),('dec','Epoch Dec (deg)',145),('residual','Residual (arcsec)',140)]:
+        for column, title, width in [('star','Star',50),('id','Gaia DR3 source',270),('ra','Epoch RA (deg)',145),('dec','Epoch Dec (deg)',145),('residual','Residual (arcsec)',140)]:
             self.matches.heading(column,text=title)
             self.matches.column(column,width=width,anchor='center')
         self.matches.grid(row=2,column=0,sticky='ew',padx=12)
+        self.matches.column('id',minwidth=250)
         self.matches.bind('<<TreeviewSelect>>', self.highlight_match)
+        self.matches.bind('<Configure>',lambda _:self.root.after_idle(self.refresh_id_buttons))
+        self.matches.configure(yscrollcommand=lambda *_:self.root.after_idle(self.refresh_id_buttons))
         self.status = tk.StringVar(value='Produce or open a stack to start.')
         ttk.Label(parent, textvariable=self.status, padding=12, wraplength=1100).grid(row=3, column=0, sticky='w')
         for variable in (self.field,self.date,self.radius,self.magnitude,self.scale_hint):
@@ -198,6 +213,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.current_path, self.data, self.header = path, data, header
         self.points, self.solution, self.overlays = [], None, []
         self._selected_match, self._cursor_xy = None, None
+        self._plot_selected_match = None
         self._header_wcs = None
         from astropy.wcs import WCS
         try:
@@ -249,6 +265,49 @@ class AstrometryWorkspace(PlotControlsMixin):
     def apply_theme(self):
         self.app.theme.figure(self.figure)
         self.canvas.draw_idle()
+        self.refresh_id_buttons()
+
+    def initialize_panes(self, _=None):
+        # Hidden notebook pages have width 1: set the sash only after real layout.
+        if self._panes_initialized or not self.workspace_panes.winfo_ismapped():
+            return
+        width = self.workspace_panes.winfo_width()
+        if width < 600:
+            return
+        self.workspace_panes.sashpos(0,min(520,int(width*.42)))
+        self._panes_initialized = True
+
+    def refresh_id_buttons(self):
+        from tkinter import font as tkfont
+        rows = set(self.matches.get_children())
+        for item in list(self._id_copy_buttons):
+            if item not in rows:
+                self._id_copy_buttons.pop(item).destroy()
+        font = tkfont.Font(font=ttk.Style(self.root).lookup('Treeview','font'))
+        for item in rows:
+            values = self.matches.item(item,'values')
+            if item not in self._id_copy_buttons:
+                button = help_tip(ttk.Button(self.matches,style='Icon.TButton',
+                    command=lambda item=item:self.copy_gaia_id(item)), 'Copy Gaia source ID')
+                self._id_copy_buttons[item] = button
+            button = self._id_copy_buttons[item]
+            button.configure(image=self.theme.copy_icons[self.theme.mode],state='disabled' if self.busy else 'normal')
+            bounds = self.matches.bbox(item,'id')
+            if not bounds:
+                button.place_forget()
+                continue
+            x,y,width,height = bounds
+            # The ID stays centred; its copy icon sits immediately after the text.
+            button.place(x=min(x+width-28,x+(width+font.measure(str(values[1])))/2+5),
+                         y=y+(height-24)/2,width=24,height=24)
+
+    def copy_gaia_id(self, item):
+        if self.busy or self.solution is None or not self.matches.exists(item):
+            return
+        source_id = str(self.matches.item(item,'values')[1])
+        self.root.clipboard_clear()
+        self.root.clipboard_append(source_id)
+        self.status.set(f'Copied Gaia source ID {source_id}.')
 
     def settings_changed(self, *_):
         if self.solution is not None and not self.busy:
@@ -259,6 +318,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.matches.delete(*self.matches.get_children())
         self.solution = None
         self._selected_match = None
+        self._plot_selected_match = None
         self.update_coordinates()
         self.save_button.configure(state='disabled')
         self.update_copy_buttons()
@@ -298,9 +358,11 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.remove_button.configure(style='Active.TButton' if self.removing_stars else 'TButton')
 
     def select_star(self, event):
-        if (self.busy or self.data is None or not (self.pick.get() or self.removing_stars) or self.toolbar.mode
+        if (self.busy or self.data is None or self.toolbar.mode
                 or event.button != 1 or event.inaxes not in self.figure.axes
                 or event.xdata is None or event.ydata is None):
+            return
+        if not (self.pick.get() or self.removing_stars or self.solution is not None):
             return
         from .astrometry import centroid, CalibrationError
         location = np.array([event.xdata,event.ydata])
@@ -312,11 +374,25 @@ class AstrometryWorkspace(PlotControlsMixin):
             distances = np.linalg.norm(positions-transform.transform(location), axis=1)
             i = int(np.argmin(distances))
             if distances[i] <= 8*self.figure.dpi/72:
+                if self.solution is not None and not self.removing_stars:
+                    if i+1 in self.solution.matches['image_index']:
+                        self._plot_selected_match = i+1
+                        self.matches.selection_set(str(i+1))
+                        self.matches.see(str(i+1))
+                        self.highlight_match()
+                    else:
+                        self._plot_selected_match = None
+                        self.update_copy_buttons()
+                    return
                 self.points.pop(i)
                 self.invalidate()
                 self.draw_stars()
                 return
-        if self.removing_stars:
+        if self.solution is not None:
+            self._plot_selected_match = None
+            self.matches.selection_remove(*self.matches.selection())
+            self.highlight_match()
+        if self.removing_stars or not self.pick.get():
             return
         if len(self.points)>=30:
             self.status.set('Select at most 30 stars; remove a circle before adding another.')
@@ -367,6 +443,9 @@ class AstrometryWorkspace(PlotControlsMixin):
     def highlight_match(self, _=None):
         selected = self.matches.selection()
         self._selected_match = int(selected[0]) if selected and self.solution is not None else None
+        if self._selected_match != self._plot_selected_match:
+            self._plot_selected_match = None
+        self.update_copy_buttons()
         if self._selected_match is not None:
             rows = self.solution.matches[self.solution.matches['image_index'] == self._selected_match]
             if len(rows):
@@ -436,39 +515,21 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.update_copy_buttons()
 
     def update_copy_buttons(self):
-        state = 'normal' if self.solution is not None and not self.busy else 'disabled'
-        self.copy_stats_button.configure(state=state)
-        self.copy_coords_button.configure(state=state)
-
-    def copy_statistics(self):
-        if self.busy or self.solution is None:
-            return
-        rows = ['\t'.join(self.matches.heading(column,'text') for column in self.matches['columns'])]
-        rows.extend('\t'.join(str(value) for value in self.matches.item(item,'values'))
-                    for item in self.matches.get_children())
-        text = f'{self.selected.get()}\nObservation date (UTC): {self.date.get()}\n{self.report.get()}\n\n'+'\n'.join(rows)
-        self.app.root.clipboard_clear()
-        self.app.root.clipboard_append(text)
-        self.status.set(f'Copied calibration statistics and {len(self.solution.matches)} matched stars.')
+        enabled = self.solution is not None and not self.busy and self._plot_selected_match is not None
+        self.copy_coords_button.configure(state='normal' if enabled else 'disabled')
+        self.refresh_id_buttons()
 
     def copy_coordinates(self):
-        if self.busy or self.solution is None:
+        if self.busy or self.solution is None or self._plot_selected_match is None:
             return
-        selected = self.matches.selection()
         rows = self.solution.matches
-        if selected:
-            rows = rows[rows['image_index'] == int(selected[0])]
-            if not len(rows):
-                return
-            ra, dec = float(rows[0]['gaia_ra']), float(rows[0]['gaia_dec'])
-            description = f'Star {selected[0]}'
-        else:
-            centre = self.solution.wcs.pixel_to_world((self.data.shape[1]-1)/2,(self.data.shape[0]-1)/2).icrs
-            ra, dec = centre.ra.deg, centre.dec.deg
-            description = 'Calibrated image centre'
-        self.app.root.clipboard_clear()
-        self.app.root.clipboard_append(f'{ra:.8f} {dec:+.8f}')
-        self.status.set(f'{description}: copied ICRS RA/Dec in degrees (observation epoch).')
+        rows = rows[rows['image_index'] == self._plot_selected_match]
+        if not len(rows):
+            return
+        ra, dec = float(rows[0]['gaia_ra']), float(rows[0]['gaia_dec'])
+        self.root.clipboard_clear()
+        self.root.clipboard_append(f'{ra:.8f} {dec:+.8f}')
+        self.status.set(f'Star {self._plot_selected_match}: copied ICRS RA/Dec in degrees (observation epoch).')
 
     def _run(self, action):
         self.cancel_event=threading.Event()
@@ -564,6 +625,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                     else:
                         self.solution=value[1]
                         self._selected_match = None
+                        self._plot_selected_match = None
                         self.update_coordinates()
                         r=self.solution
                         self.matches.delete(*self.matches.get_children())

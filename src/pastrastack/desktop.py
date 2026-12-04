@@ -5,6 +5,39 @@ from pathlib import Path
 import sys
 
 
+def configure_plot_cache():
+    """Keep font discovery across launches of our stable, directory-based apps.
+
+    PyInstaller's default Matplotlib hook creates a fresh temporary cache on
+    every launch (needed for one-file bundles). Our installed app paths persist.
+    Namespace by bundle path/version so moved apps never reuse stale font paths.
+    """
+    if not getattr(sys, 'frozen', False) or not hasattr(sys, '_MEIPASS'):
+        return
+    bundle = Path(sys._MEIPASS).resolve()
+    if bundle.name.startswith('_MEI'):
+        return  # Keep the default for any future one-file/extracting build.
+    from hashlib import sha256
+    from importlib.metadata import version, PackageNotFoundError
+    import tempfile
+    try:
+        mpl_version = version('matplotlib')
+        if sys.platform == 'darwin':
+            base = Path.home()/'Library/Caches/PastraStack'
+        elif sys.platform == 'win32':
+            base = Path(os.environ.get('LOCALAPPDATA', Path.home()))/'PastraStack/Cache'
+        else:
+            base = Path(os.environ.get('XDG_CACHE_HOME', Path.home()/'.cache'))/'pastrastack'
+        key = sha256(f'{bundle}\n{mpl_version}'.encode()).hexdigest()[:20]
+        folder = base/'matplotlib'/key
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with tempfile.TemporaryFile(dir=folder):
+            pass  # An existing but read-only cache must retain the safe fallback.
+        os.environ['MPLCONFIGDIR'] = str(folder)
+    except (OSError, PackageNotFoundError):
+        pass
+
+
 def worker_command():
     if getattr(sys, 'frozen', False):
         if sys.platform == 'win32':
@@ -14,6 +47,7 @@ def worker_command():
 
 
 def main():
+    configure_plot_cache()
     if '--pastrastack-worker' in sys.argv[1:]:
         # A windowed executable may have no Python stream wrappers, even when
         # its parent supplied real pipes. Recreate them from inherited handles.

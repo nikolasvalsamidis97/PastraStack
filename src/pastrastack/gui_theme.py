@@ -1,146 +1,224 @@
-"""Reversible display-only observation theme for the Tk workbench."""
+"""Light, dark and red observation themes; scientific arrays are never modified."""
 
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, font as tkfont
 from weakref import WeakKeyDictionary
 
-RED = dict(bg='#100202', field='#200606', fg='#d56b6b', muted='#a94d4d',
-           border='#602020', active='#421010', selected='#6e2020', disabled='#6f3434')
+LIGHT = dict(bg='#f5f7fb', surface='#ffffff', field='#ffffff', fg='#202c40', muted='#62728a',
+             border='#dce3ee', active='#eaf0fc', selected='#dbe7ff', disabled='#8c98ab',
+             accent='#4263eb', primary='#4263eb', on_accent='#ffffff', plot='#ffffff')
+DARK = dict(bg='#111823', surface='#1a2433', field='#172130', fg='#e5edf8', muted='#a2b1c6',
+            border='#334158', active='#26364d', selected='#304a70', disabled='#6f8098',
+            accent='#90b2ff', primary='#4263db', on_accent='#ffffff', plot='#161f2d')
+RED = dict(bg='#100202', surface='#190404', field='#200606', fg='#d56b6b', muted='#b05a5a',
+           border='#602020', active='#421010', selected='#6e2020', disabled='#6f3434',
+           accent='#d56b6b', primary='#6e2020', on_accent='#f0aaaa', plot='#100202')
+PALETTES = {'light': LIGHT, 'dark': DARK, 'observation': RED}
 
 
 class ObservationTheme:
+    """Keep the observation API while applying a complete palette to every mode."""
     def __init__(self, root):
-        self.root = root
-        self.enabled = False
+        self.root, self.enabled, self.mode = root, False, 'light'
         self.style = ttk.Style(root)
-        self.normal_theme = self.style.theme_use()
-        self.red_theme = f'pastrastack_observation_{id(self)}'
         self.widgets, self.artists = WeakKeyDictionary(), WeakKeyDictionary()
+        self.text_colors = WeakKeyDictionary()
+        self._images = []
+        self.family = tkfont.nametofont('TkDefaultFont').actual('family')
+        self.themes = {}
         from matplotlib.colors import LinearSegmentedColormap
         self.cmap = LinearSegmentedColormap.from_list('pastrastack_observation', ['#000000', '#d53b3b'])
-        self._switch_images = []
-        for selected in (False, True):
-            image = tk.PhotoImage(master=root, width=36, height=20)
-            for y in range(20):
-                for x in range(36):
-                    # Pill track and a sliding circular thumb, drawn without an asset dependency.
-                    centre = min(26, max(9, x))
-                    if (x-centre)**2+(y-9.5)**2 <= 9**2:
-                        image.put('#692020' if selected else '#586575', (x, y))
-                    if (x-(26 if selected else 9))**2+(y-9.5)**2 <= 6.5**2:
-                        image.put('#e47474' if selected else '#e6ecf3', (x, y))
-            self._switch_images.append(image)
-        element = 'ObservationSwitch.indicator'
-        if element not in self.style.element_names():
-            self.style.element_create(element, 'image', self._switch_images[0],
-                                      ('selected', self._switch_images[1]))
-        self.style.layout('ObservationSwitch.TCheckbutton', [
-            ('Checkbutton.padding', {'sticky': 'nswe', 'children': [
-                (element, {'side': 'right', 'sticky': ''}),
-                ('Checkbutton.focus', {'side': 'left', 'sticky': 'w', 'children': [
-                    ('Checkbutton.label', {'sticky': 'nswe'})]})]})])
-        self.style.configure('ObservationSwitch.TCheckbutton', padding=(8, 4))
-        # A separate child theme preserves absent/inherited options in the normal
-        # theme. Setting them to '' on restoration is not equivalent to inheritance
-        # in ttk and can leave controls blank or shrink their requested dimensions.
-        # ttk inherits element layouts from the parent, but not its style settings.
-        # Copy the normal defaults so fonts, padding and control sizes stay intact.
-        names = ('.', 'TFrame', 'TLabel', 'TLabelframe', 'TLabelframe.Label', 'TButton',
-                 'TCheckbutton', 'TEntry', 'TCombobox', 'Treeview', 'Treeview.Heading',
-                 'TNotebook', 'TNotebook.Tab', 'TPanedwindow', 'Horizontal.TPanedwindow',
-                 'TScrollbar', 'Horizontal.TScrollbar', 'Vertical.TScrollbar',
-                 'TScale', 'Horizontal.TScale', 'Vertical.TScale',
-                 'TProgressbar', 'Horizontal.TProgressbar', 'Primary.TButton',
-                 'Active.TButton', 'Small.TLabel', 'Header.TLabel', 'ObservationSwitch.TCheckbutton')
-        settings = {name: {'configure': self.style.configure(name) or {}, 'map': self.style.map(name)}
-                    for name in names}
-        self.style.theme_create(self.red_theme, parent=self.normal_theme, settings=settings)
+        for mode, colors in PALETTES.items():
+            name = f'pastrastack_{mode}_{id(self)}'
+            self.style.theme_create(name, parent='clam')
+            self.style.theme_use(name)
+            self._build_palette(colors)
+            self.themes[mode] = name
+        self.normal_theme, self.red_theme = self.themes['light'], self.themes['observation']
+        self.style.theme_use(self.normal_theme)
+        root.appearance_colors = LIGHT
+        root.observation_colors = None
 
-    def configure(self, name, **options):
-        self.style.configure(name, **options)
+    @property
+    def colors(self):
+        return PALETTES.get(getattr(self,'mode','light'),LIGHT)
 
-    def map(self, name, **options):
-        self.style.map(name, **options)
+    def _image(self, fill, border=None, *, kind='button', selected=False):
+        # Code-drawn, antialiased controls. Nine-slice borders keep corners round
+        # at arbitrary button widths and Tk display scaling; no OS theme assets.
+        from PIL import Image, ImageDraw, ImageTk
+        width,height = (36,22) if kind=='switch' else (20,20) if kind in ('check','radio','slider') else (24,6) if kind=='progress' else (24,24)
+        scale=3
+        im=Image.new('RGBA',(width*scale,height*scale))
+        draw=ImageDraw.Draw(im)
+        def box(coords,radius,color,outline=None):
+            draw.rounded_rectangle(tuple(int(x*scale) for x in coords), radius=radius*scale,
+                                   fill=color,outline=outline,width=scale)
+        if kind=='track':
+            box((0,11,24,13),1,fill)
+        elif kind=='vertical_track':
+            box((11,0,13,24),1,fill)
+        elif kind=='progress':
+            box((0,1,24,5),2,fill)
+        elif kind=='switch':
+            box((1,2,35,20),9,fill)
+            x=25 if selected else 11
+            draw.ellipse(((x-7)*scale,4*scale,(x+7)*scale,18*scale),fill=border)
+        elif kind=='check':
+            box((2,2,18,18),4,fill,border)
+            if selected:
+                draw.line([(6*scale,10*scale),(9*scale,13*scale),(15*scale,7*scale)],fill=self._drawing_fg,width=2*scale,joint='curve')
+        elif kind=='radio':
+            draw.ellipse((2*scale,2*scale,18*scale,18*scale),fill=fill,outline=border,width=scale)
+            if selected: draw.ellipse((7*scale,7*scale,13*scale,13*scale),fill=self._drawing_fg)
+        elif kind=='slider':
+            draw.ellipse((3*scale,3*scale,17*scale,17*scale),fill=fill,outline=border,width=scale)
+        else:
+            box((1,1,23,23),7,fill,border)
+        image=ImageTk.PhotoImage(im.resize((width,height),Image.Resampling.LANCZOS),master=self.root)
+        self._images.append(image)
+        return image
 
-    def apply(self, enabled):
-        self.enabled = bool(enabled)
-        self.root.observation_colors = RED if enabled else None
-        self.style.theme_use(self.red_theme if enabled else self.normal_theme)
-        if enabled:
-            p = RED
-            self.configure('.', background=p['bg'], foreground=p['fg'],
-                           bordercolor=p['border'], lightcolor=p['border'], darkcolor=p['border'],
-                           troughcolor=p['field'], selectbackground=p['selected'], selectforeground=p['fg'],
-                           focuscolor=p['fg'])
-            for name in ('TFrame', 'TLabel', 'TLabelframe', 'TLabelframe.Label',
-                         'TCheckbutton', 'TNotebook', 'TPanedwindow'):
-                self.configure(name, background=p['bg'], foreground=p['fg'])
-            self.configure('Small.TLabel', foreground=p['muted'])
-            self.configure('TCheckbutton', upperbordercolor=p['border'], lowerbordercolor=p['border'])
-            self.map('TCheckbutton', background=[('active', p['active'])],
-                     foreground=[('disabled', p['disabled'])],
-                     indicatorbackground=[('selected', p['selected']), ('!selected', p['field'])],
-                     indicatorforeground=[('selected', p['fg'])])
-            for name in ('TButton', 'Primary.TButton', 'Active.TButton', 'Treeview.Heading',
-                         'TNotebook.Tab', 'Horizontal.TScrollbar', 'Vertical.TScrollbar',
-                         'Horizontal.TScale', 'Vertical.TScale'):
-                self.configure(name, background=p['field'], foreground=p['fg'], arrowcolor=p['fg'])
-                self.map(name, background=[('disabled', p['bg']), ('pressed', p['selected']),
-                                          ('selected', p['selected']), ('active', p['active'])],
-                         foreground=[('disabled', p['disabled']), ('!disabled', p['fg'])])
-                for key in ('lightcolor', 'darkcolor', 'bordercolor'):
-                    self.map(name, **{key: [('disabled', p['border']), ('!disabled', p['border'])]})
-            for name in ('Primary.TButton', 'Active.TButton'):
-                self.configure(name, background=p['selected'])
-            for name in ('TEntry', 'TCombobox', 'Treeview'):
-                self.configure(name, background=p['field'], fieldbackground=p['field'], foreground=p['fg'],
-                               arrowcolor=p['fg'], insertcolor=p['fg'])
-                self.map(name, fieldbackground=[('disabled', p['bg']), ('readonly', p['field'])],
-                         background=[('selected', p['selected'])],
-                         foreground=[('disabled', p['disabled']), ('selected', p['fg']), ('readonly', p['fg'])],
-                         selectbackground=[('!disabled', p['selected'])], selectforeground=[('!disabled', p['fg'])])
-            self.configure('Horizontal.TProgressbar', background=p['selected'], troughcolor=p['field'])
+    def _build_palette(self,p):
+        s=self.style
+        s.configure('.',font=(self.family,11),background=p['bg'],foreground=p['fg'],
+                    bordercolor=p['border'],lightcolor=p['border'],darkcolor=p['border'],
+                    troughcolor=p['border'],selectbackground=p['selected'],selectforeground=p['fg'],
+                    focuscolor=p['accent'],borderwidth=0)
+        for name in ('TFrame','TLabel','TCheckbutton','TRadiobutton','TPanedwindow','TNotebook'):
+            s.configure(name,background=p['bg'],foreground=p['fg'])
+        s.configure('Small.TLabel',font=(self.family,10),foreground=p['muted'])
+        s.configure('Header.TLabel',font=(self.family,21,'bold'))
+        s.configure('Section.TLabel',font=(self.family,13,'bold'))
+        s.configure('TLabelframe',background=p['bg'],borderwidth=0,relief='flat')
+        s.configure('TLabelframe.Label',background=p['bg'],foreground=p['muted'],font=(self.family,11,'bold'))
+        for name,fill,fg in [('TButton',p['surface'],p['fg']),('Primary.TButton',p['primary'],p['on_accent']),
+                             ('Active.TButton',p['selected'],p['fg'])]:
+            element=name+'.rounded'
+            default=self._image(fill,p['border'] if name=='TButton' else fill)
+            hover=self._image(p['active'] if name=='TButton' else p['primary'],p['accent'])
+            pressed=self._image(p['selected'],p['accent'])
+            focus=self._image(fill,p['accent'])
+            disabled=self._image(p['bg'],p['border'])
+            s.element_create(element,'image',default,('disabled',disabled),('pressed',pressed),
+                             ('active',hover),('focus',focus),border=8,padding=0,sticky='nsew')
+            s.layout(name,[(element,{'sticky':'nsew','children':[
+                ('Button.padding',{'sticky':'nsew','children':[('Button.label',{'sticky':'nsew'})]})]})])
+            s.configure(name,padding=(11,7),anchor='center',background=p['bg'],foreground=fg)
+            s.map(name,foreground=[('disabled',p['disabled']),('pressed',p['fg']),('!disabled',fg)])
+        for kind,name in [('check','TCheckbutton'),('radio','TRadiobutton')]:
+            self._drawing_fg=p['on_accent']
+            off=self._image(p['field'],p['border'],kind=kind)
+            on=self._image(p['primary'],p['primary'],kind=kind,selected=True)
+            focus=self._image(p['field'],p['accent'],kind=kind)
+            disabled=self._image(p['bg'],p['border'],kind=kind)
+            self._drawing_fg=p['disabled']
+            disabled_on=self._image(p['selected'],p['border'],kind=kind,selected=True)
+            element=name+'.modern'
+            s.element_create(element,'image',off,('disabled','selected',disabled_on),('disabled',disabled),
+                             ('selected',on),('focus',focus),('active',focus))
+            s.layout(name,[('Checkbutton.padding',{'sticky':'nsew','children':[
+                (element,{'side':'left','sticky':''}),('Checkbutton.label',{'side':'left','sticky':'w'})]})])
+            s.configure(name,padding=(0,3))
+            s.map(name,foreground=[('disabled',p['disabled']),('!disabled',p['fg'])])
+        off=self._image(p['border'],p['surface'],kind='switch')
+        on=self._image(p['primary'],p['on_accent'],kind='switch',selected=True)
+        s.element_create('Appearance.indicator','image',off,('selected',on))
+        s.layout('ObservationSwitch.TCheckbutton',[('Checkbutton.padding',{'sticky':'nsew','children':[
+            ('Appearance.indicator',{'side':'right','sticky':''}),('Checkbutton.label',{'side':'left','sticky':'w'})]})])
+        s.configure('ObservationSwitch.TCheckbutton',padding=(10,4))
+        s.map('ObservationSwitch.TCheckbutton',foreground=[('disabled',p['disabled']),('focus',p['accent']),('!disabled',p['fg'])])
+        # Flat fields preserve native keyboard/dropdown behaviour.
+        for name in ('TEntry','TCombobox','TSpinbox'):
+            s.configure(name,fieldbackground=p['field'],background=p['field'],foreground=p['fg'],
+                        insertcolor=p['fg'],arrowcolor=p['muted'],borderwidth=1,padding=6,
+                        bordercolor=p['border'],lightcolor=p['border'],darkcolor=p['border'],
+                        arrowsize=12,relief='flat')
+            s.map(name,fieldbackground=[('disabled',p['bg']),('readonly',p['field'])],
+                  foreground=[('disabled',p['disabled']),('!disabled',p['fg'])],
+                  bordercolor=[('focus',p['accent'])],lightcolor=[('focus',p['accent'])],darkcolor=[('focus',p['accent'])],
+                  selectbackground=[('!disabled',p['selected'])],selectforeground=[('!disabled',p['fg'])])
+        s.configure('Treeview',background=p['surface'],fieldbackground=p['surface'],foreground=p['fg'],
+                    rowheight=30,borderwidth=0,relief='flat')
+        s.map('Treeview',background=[('selected',p['selected'])],foreground=[('selected',p['fg'])])
+        s.layout('Treeview',[('Treeview.treearea',{'sticky':'nsew'})])
+        s.configure('Treeview.Heading',background=p['bg'],foreground=p['muted'],padding=(8,9),
+                    font=(self.family,10,'bold'),relief='flat',borderwidth=0)
+        s.layout('Treeview.Heading',[('Treeheading.padding',{'sticky':'nsew','children':[
+            ('Treeheading.image',{'side':'right','sticky':''}),('Treeheading.text',{'sticky':'we'})]})])
+        s.map('Treeview.Heading',background=[('active',p['active'])])
+        s.configure('TNotebook',tabmargins=(0,4,0,0),borderwidth=0,
+                    bordercolor=p['bg'],lightcolor=p['bg'],darkcolor=p['bg'])
+        s.configure('TNotebook.Tab',padding=(14,9),background=p['bg'],foreground=p['muted'],
+                    borderwidth=0,font=(self.family,11))
+        tab=self._image(p['bg']); tab_on=self._image(p['selected']); tab_hover=self._image(p['active'])
+        s.element_create('Modern.tab','image',tab,('selected',tab_on),('active',tab_hover),border=8,padding=0,sticky='nsew')
+        s.layout('TNotebook.Tab',[('Modern.tab',{'sticky':'nsew','children':[
+            ('Notebook.padding',{'sticky':'nsew','children':[('Notebook.label',{'sticky':'nsew'})]})]})])
+        s.map('TNotebook.Tab',foreground=[('disabled',p['disabled']),('selected',p['fg']),('!disabled',p['muted'])])
+        for axis in ('Horizontal','Vertical'):
+            # Remove the 1990s arrow buttons and raised grip from the scrollbar.
+            name=axis+'.TScrollbar'
+            s.configure(name,background=p['border'],troughcolor=p['bg'],borderwidth=0,arrowsize=10,
+                        lightcolor=p['border'],darkcolor=p['border'],gripcount=0)
+            s.layout(name,[(axis+'.Scrollbar.trough',{'sticky':'nswe','children':[
+                (axis+'.Scrollbar.thumb',{'sticky':'nswe','expand':1})]})])
+            s.map(name,background=[('active',p['muted'])])
+            name=axis+'.TScale'; element=axis+'.Scale.slider'
+            dot=self._image(p['accent'],p['accent'],kind='slider')
+            s.element_create(element,'image',dot)
+            track=self._image(p['border'],kind='track' if axis=='Horizontal' else 'vertical_track')
+            s.element_create(axis+'.Scale.trough','image',track,border=(8,0,8,0) if axis=='Horizontal' else (0,8,0,8),padding=0,sticky='nsew')
+            s.layout(name,[(axis+'.Scale.trough',{'sticky':'nswe','children':[(element,{'side':'left','sticky':''})]})])
+            s.configure(name,background=p['bg'],troughcolor=p['border'],borderwidth=0,sliderlength=20)
+        for name,color in [('trough',p['border']),('pbar',p['accent'])]:
+            im=self._image(color,kind='progress')
+            s.element_create('Horizontal.Progressbar.'+name,'image',im,border=(3,0,3,0),padding=0,sticky='nsew')
+        s.configure('Horizontal.TProgressbar',background=p['accent'],troughcolor=p['border'],borderwidth=0,
+                    lightcolor=p['accent'],darkcolor=p['accent'],thickness=4)
+        s.configure('TPanedwindow',sashwidth=10,background=p['bg'])
+
+    def apply(self, mode):
+        # bool remains supported for existing callers and observation tests.
+        mode = ('observation' if mode else 'light') if isinstance(mode,bool) else mode
+        if mode not in PALETTES: raise ValueError('Unknown appearance mode')
+        self.mode, self.enabled = mode, mode=='observation'
+        self.root.appearance_colors = self.colors
+        self.root.observation_colors = RED if self.enabled else None
+        self.style.theme_use(self.themes[mode])
         self.apply_widgets(self.root)
 
     def apply_widgets(self, widget):
-        tip = getattr(widget, 'help_tip', None)
-        if tip:
-            tip.hide()
-        if self.enabled:
-            p = RED
-            options = {}
-            if isinstance(widget, ttk.Widget):
-                pass  # Themed entries inherit from tk.Entry but use ttk style options.
-            elif isinstance(widget, (tk.Tk, tk.Toplevel, tk.Canvas, tk.Frame)):
-                options = dict(background=p['bg'])
-            elif isinstance(widget, (tk.Entry, tk.Text, tk.Listbox)):
-                options = dict(background=p['field'], foreground=p['fg'],
-                               selectbackground=p['selected'], selectforeground=p['fg'],
-                               highlightbackground=p['border'], highlightcolor=p['fg'])
-                if isinstance(widget, (tk.Entry, tk.Text)):
-                    options['insertbackground'] = p['fg']
-                if isinstance(widget, tk.Entry):
-                    options.update(disabledbackground=p['bg'], disabledforeground=p['disabled'])
-            if options:
-                saved = self.widgets.setdefault(widget, {})
-                for key in options:
-                    saved.setdefault(key, widget.cget(key))
-                widget.configure(**options)
-        elif widget in self.widgets:
-            widget.configure(**self.widgets.pop(widget))
-        if isinstance(widget, ttk.Combobox):
-            # The popdown's listbox is created outside the ordinary widget children.
-            popdown = widget.tk.call('ttk::combobox::PopdownWindow', str(widget))
-            widget.tk.call(str(popdown)+'.f.l', 'configure',
-                           '-background', RED['field'] if self.enabled else 'white',
-                           '-foreground', RED['fg'] if self.enabled else 'black',
-                           '-selectbackground', RED['selected'] if self.enabled else '#2563b9',
-                           '-selectforeground', RED['fg'] if self.enabled else 'white')
-        if isinstance(widget, ttk.Treeview):
-            widget.tag_configure('active', foreground=RED['fg'] if self.enabled else '#2264b4')
+        p=self.colors
+        tip=getattr(widget,'help_tip',None)
+        if tip: tip.hide()
+        options={}
+        if isinstance(widget,ttk.Widget):
+            pass
+        elif isinstance(widget,(tk.Tk,tk.Toplevel,tk.Canvas,tk.Frame)):
+            options=dict(background=p['bg'])
+        elif isinstance(widget,(tk.Entry,tk.Text,tk.Listbox)):
+            options=dict(background=p['field'],foreground=p['fg'],selectbackground=p['selected'],
+                         selectforeground=p['fg'],highlightbackground=p['border'],highlightcolor=p['accent'])
+            if isinstance(widget,(tk.Entry,tk.Text)): options['insertbackground']=p['fg']
+            if isinstance(widget,tk.Entry): options.update(disabledbackground=p['bg'],disabledforeground=p['disabled'])
+        elif isinstance(widget,(tk.Label,tk.Button,tk.Checkbutton)):
+            options=dict(background=p['bg'],foreground=p['fg'])
+            if isinstance(widget,(tk.Button,tk.Checkbutton)):
+                options.update(activebackground=p['active'],activeforeground=p['fg'])
+                if isinstance(widget,tk.Checkbutton): options['selectcolor']=p['selected']
+        if options: widget.configure(**options)
+        if isinstance(widget,(tk.Button,tk.Checkbutton)) and hasattr(widget,'_image_file'):
+            widget.configure(relief='flat',borderwidth=0)
+            redraw=getattr(widget.master,'_set_image_for_button',None)
+            if redraw: redraw(widget)
+        if isinstance(widget,ttk.Combobox):
+            popdown=widget.tk.call('ttk::combobox::PopdownWindow',str(widget))
+            widget.tk.call(str(popdown)+'.f.l','configure','-background',p['field'],'-foreground',p['fg'],
+                          '-selectbackground',p['selected'],'-selectforeground',p['fg'])
+        if isinstance(widget,ttk.Treeview): widget.tag_configure('active',foreground=p['accent'])
         for child in list(widget.winfo_children()):
-            if child.winfo_exists():
-                self.apply_widgets(child)
+            if child.winfo_exists(): self.apply_widgets(child)
 
     def figure(self, figure):
         from matplotlib.collections import Collection
@@ -202,6 +280,31 @@ class ObservationTheme:
                 change(ax.patch, 'facecolor', RED['bg'])
                 if ax.get_legend():
                     change(ax.get_legend().get_frame(), 'facecolor', RED['field'])
+        if not self.enabled:
+            p = self.colors
+            figure.patch.set_facecolor(p['plot'])
+            if not hasattr(self,'text_colors'): self.text_colors=WeakKeyDictionary()
+            for artist in figure.findobj(Text):
+                original=self.text_colors.setdefault(artist,artist.get_color())
+                rgba=to_rgba_array(original)
+                if len(rgba) and np.ptp(rgba[0,:3]) < .15:
+                    artist.set_color(p['fg'])
+            for ax in figure.axes:
+                ax.patch.set_facecolor(p['plot'])
+                for spine in ax.spines.values(): spine.set_edgecolor(p['border'])
+                for axis in (ax.xaxis,ax.yaxis,getattr(ax,'zaxis',None)):
+                    if axis is None: continue
+                    axis.label.set_color(p['fg'])
+                    axis.set_tick_params(colors=p['fg'])
+                    if hasattr(axis,'line'): axis.line.set_color(p['border'])
+                    if hasattr(axis,'pane'):
+                        axis.pane.set_facecolor(p['surface'])
+                        axis.pane.set_edgecolor(p['border'])
+                ax.title.set_color(p['fg'])
+                legend=ax.get_legend()
+                if legend:
+                    legend.get_frame().set_facecolor(p['surface'])
+                    legend.get_frame().set_edgecolor(p['border'])
         for ax in figure.axes:
-            # Applies to new ticks too when zooming or panning after the switch.
-            ax.tick_params(colors=RED['fg'] if self.enabled else 'black', which='both')
+            # New ticks inherit the correct text colour after zoom and pan.
+            ax.tick_params(colors=RED['fg'] if self.enabled else self.colors['fg'], which='both')

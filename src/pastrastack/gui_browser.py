@@ -28,7 +28,7 @@ def list_directory(directory):
 
 class FileBrowser(ttk.Frame):
     def __init__(self, parent, app):
-        super().__init__(parent, padding=(0, 0, 10, 0))
+        super().__init__(parent, padding=(6, 8, 6, 6))
         self.app = app
         self.directory = Path(app.history.start('browser'))
         self.back = []
@@ -36,7 +36,7 @@ class FileBrowser(ttk.Frame):
         self.active_path = ''
         self.columnconfigure(0, weight=1)
         self.rowconfigure(3, weight=1)
-        ttk.Label(self, text='Files', style='Header.TLabel').grid(row=0, column=0, sticky='w')
+        ttk.Label(self, text='Files', style='Section.TLabel').grid(row=0, column=0, sticky='w')
         self.location = tk.StringVar(value=str(self.directory))
         working = ttk.Frame(self)
         working.grid(row=1, column=0, sticky='ew', pady=6)
@@ -48,9 +48,10 @@ class FileBrowser(ttk.Frame):
                            wraplength=220), self.location.get).pack(anchor='w', pady=(4, 0))
         nav = ttk.Frame(self)
         nav.grid(row=2, column=0, sticky='ew')
-        for label, command in [('Back', self.go_back), ('Up', lambda: self.navigate(self.directory.parent)),
-                               ('Home', lambda: self.navigate(Path.home())), ('Refresh', lambda: self.navigate(self.directory, remember=False))]:
-            ttk.Button(nav, text=label, command=command, padding=2, width=7).pack(side='left')
+        for column, (label, command) in enumerate([('Back', self.go_back), ('Up', lambda: self.navigate(self.directory.parent)),
+                               ('Home', lambda: self.navigate(Path.home())), ('Refresh', lambda: self.navigate(self.directory, remember=False))]):
+            nav.columnconfigure(column,weight=1,uniform='browser_nav')
+            ttk.Button(nav,text=label,command=command,padding=(3,5),width=1).grid(row=0,column=column,sticky='ew',padx=1)
         listing = ttk.Frame(self)
         listing.grid(row=3, column=0, sticky='nsew', pady=6)
         listing.columnconfigure(0, weight=1)

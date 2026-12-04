@@ -41,6 +41,7 @@ def main():
         import pastrastack.gui as gui
         gui.DialogHistory = lambda: DialogHistory(folder/'history.json')
         root = tk.Tk(); app = PastraStackApp(root)
+        app.dark_switch.invoke()
         b = app.binary
         errors, completed = [], []
         def fail(exc_type, value, tb):

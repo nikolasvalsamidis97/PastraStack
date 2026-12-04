@@ -28,6 +28,12 @@ image view and pan/zoom controls. Opening raw input does not discard an already
 loaded calibration image. Coordinates in this view are actual output pixels,
 including any drizzle resampling.
 
+The desktop has light and **Dark mode** themes, selected at the top right.
+**Observation mode** uses red tones and returns to your previous light/dark theme
+when switched off. Appearance is remembered across launches; changing themes
+never changes saved pixels, calibration, or PSF measurements. The **Activity log**
+control expands processing details when needed, and errors reveal it automatically.
+
 To calibrate a stack:
 
 1. Select the stacked image and percentage group in **Astrometric calibration**.

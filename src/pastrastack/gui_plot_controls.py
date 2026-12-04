@@ -15,7 +15,7 @@ class PlotControlsMixin:
         from .gui import entry
         self._navigation_pick = selection
         self.levels_timer = None
-        toolbar_frame = ttk.Frame(parent)
+        toolbar_frame = ttk.Frame(parent,padding=(0,7,0,2))
         self.image_toolbar_frame = toolbar_frame
         toolbar_frame.grid(row=navigation_row, column=0, sticky='ew')
         # Keep Matplotlib navigation behaviour, with readable labelled controls.

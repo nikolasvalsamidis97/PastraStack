@@ -22,12 +22,17 @@ from .gui_plot_controls import PlotControlsMixin
 
 def entry(parent, **options):
     """Explicit colours avoid an invisible insertion cursor with macOS themes."""
-    return tk.Entry(parent, background='white', foreground='#172536',
-                    insertbackground='#111111', insertwidth=2, insertontime=600,
-                    insertofftime=300, selectbackground='#2563b9', selectforeground='white',
-                    disabledbackground='#e3e8ef', disabledforeground='#667085',
-                    relief='flat', highlightthickness=1, highlightbackground='#a3afbe',
-                    highlightcolor='#2264b4', font=('Helvetica', 11), **options)
+    from .gui_theme import LIGHT
+    from tkinter import font as tkfont
+    colors = getattr(parent._root(),'appearance_colors',LIGHT)
+    family = tkfont.nametofont('TkDefaultFont').actual('family')
+    defaults = dict(background=colors['field'],foreground=colors['fg'],
+                    insertbackground=colors['fg'],insertwidth=2,insertontime=600,
+                    insertofftime=300,selectbackground=colors['selected'],selectforeground=colors['fg'],
+                    disabledbackground=colors['bg'],disabledforeground=colors['disabled'],
+                    relief='flat',highlightthickness=1,highlightbackground=colors['border'],
+                    highlightcolor=colors['accent'],font=(family,11))
+    return tk.Entry(parent, **(defaults | options))
 
 
 class PastraStackApp(PlotControlsMixin):
@@ -64,35 +69,31 @@ class PastraStackApp(PlotControlsMixin):
         root.rowconfigure(1, weight=1)
         root.configure(background='#eef2f6')
         root.protocol('WM_DELETE_WINDOW', self.close)
-        style = ttk.Style(root)
-        style.theme_use('clam')
-        style.configure('.', font=('Helvetica', 11))
-        style.configure('TFrame', background='#eef2f6')
-        style.configure('TLabel', background='#eef2f6', foreground='#1b2b41')
-        style.configure('TLabelframe', background='#eef2f6')
-        style.configure('TLabelframe.Label', background='#eef2f6', foreground='#1b2b41')
-        style.configure('TCheckbutton', background='#eef2f6')
-        style.configure('TButton', padding=(10, 6))
-        style.configure('Primary.TButton', background='#2264b4', foreground='white')
-        style.map('Primary.TButton', background=[('active', '#174c8b'), ('disabled', '#9aabc0')])
-        style.configure('Active.TButton', background='#2264b4', foreground='white')
-        style.map('Active.TButton', background=[('active', '#174c8b')], foreground=[('active', 'white')])
-        style.configure('Small.TLabel', font=('Helvetica', 10), foreground='#54657b')
-        style.configure('Header.TLabel', font=('Helvetica', 22, 'bold'))
-
-        header = ttk.Frame(root, padding=(18, 14))
-        header.grid(row=0, column=0, sticky='ew')
-        ttk.Label(header, text='PastraStack', style='Header.TLabel').pack(side='left')
-        ttk.Label(header, text='  /  Imaging workbench', style='Small.TLabel').pack(side='left', pady=8)
         from .gui_theme import ObservationTheme
         self.theme = ObservationTheme(root)
-        self.observation_mode = tk.BooleanVar(value=self.history.locations.get('appearance') == 'observation')
+        header = ttk.Frame(root, padding=(20, 14))
+        header.grid(row=0, column=0, sticky='ew')
+        from PIL import Image, ImageTk
+        self.brand_image = ImageTk.PhotoImage(Image.open(Path(__file__).parent/'assets/icon.png').resize((42,42)),master=root)
+        ttk.Label(header,image=self.brand_image).pack(side='left',padx=(0,12))
+        title = ttk.Frame(header)
+        title.pack(side='left')
+        ttk.Label(title, text='PastraStack', style='Header.TLabel').pack(anchor='w')
+        ttk.Label(title, text='ASTRONOMICAL IMAGING', style='Small.TLabel').pack(anchor='w')
+        appearance = self.history.locations.get('appearance','light')
+        self.observation_mode = tk.BooleanVar(value=appearance=='observation')
+        self.dark_mode = tk.BooleanVar(value=(appearance=='dark' or
+            (appearance=='observation' and self.history.locations.get('base_appearance')=='dark')))
         self.theme_switch = help_tip(ttk.Checkbutton(header, text='Observation mode  ',
             variable=self.observation_mode, command=self.change_theme, style='ObservationSwitch.TCheckbutton'),
-            'Use a dark red interface and red image display. This changes visualization only; saved image data stays unchanged.')
+            'Red-only interface and image display for observing. Turn off to return to your light or dark theme. Saved pixels stay unchanged.')
         self.theme_switch.pack(side='right')
+        self.dark_switch = help_tip(ttk.Checkbutton(header, text='Dark mode  ',
+            variable=self.dark_mode, command=self.change_theme, style='ObservationSwitch.TCheckbutton'),
+            'Use a dark workspace without changing image colours or saved pixels. Your preference is remembered. Observation mode takes precedence while enabled.')
+        self.dark_switch.pack(side='right',padx=(0,12))
         self.workspaces = ttk.Notebook(root)
-        self.workspaces.grid(row=1, column=0, sticky='nsew')
+        self.workspaces.grid(row=1, column=0, sticky='nsew', padx=14, pady=(0,8))
         self.align_workspace = ttk.Frame(self.workspaces)
         self.align_workspace.columnconfigure(0, weight=1)
         self.align_workspace.rowconfigure(0, weight=1)
@@ -106,10 +107,10 @@ class PastraStackApp(PlotControlsMixin):
         from .gui_browser import FileBrowser
         self.browser = FileBrowser(body, self)
         body.add(self.browser, weight=0)
-        sidebar = ttk.Frame(body, width=320)
+        sidebar = ttk.Frame(body, width=306, padding=(10,8,6,6))
         body.add(sidebar, weight=0)
         sidebar.pack_propagate(False)
-        viewer = ttk.Frame(body)
+        viewer = ttk.Frame(body, padding=(10,8,0,0))
         body.add(viewer, weight=1)
         self._build_setup(sidebar)
         if startup_progress: startup_progress('Preparing image viewer…')
@@ -122,18 +123,21 @@ class PastraStackApp(PlotControlsMixin):
         from .gui_binary import BinaryWorkspace
         self.binary = BinaryWorkspace(self.binary_workspace, self)
         self.change_theme(save=False)
-        root.after(200, lambda: (body.sashpos(0, 240), body.sashpos(1, 560)))
+        root.after(200, lambda: (body.sashpos(0, 238), body.sashpos(1, 552)))
         root.after(100, self.poll)
         if initial_result and Path(initial_result).is_dir():
             root.after(300, lambda: self.start_job({'action': 'open', 'path': str(initial_result),
                                                   'groups': self.groups.get()}))
 
     def change_theme(self, *, save=True):
-        self.theme.apply(self.observation_mode.get())
+        mode = 'observation' if self.observation_mode.get() else 'dark' if self.dark_mode.get() else 'light'
+        self.theme.apply(mode)
+        self.dark_switch.configure(state='disabled' if self.observation_mode.get() else 'normal')
         self.theme_plots()
         self.update_display()
         if save:
-            self.history.locations['appearance'] = 'observation' if self.observation_mode.get() else 'standard'
+            self.history.locations['appearance'] = mode
+            self.history.locations['base_appearance'] = 'dark' if self.dark_mode.get() else 'light'
             self.history.save()
 
     def theme_plots(self):
@@ -169,7 +173,7 @@ class PastraStackApp(PlotControlsMixin):
         self.new_settings_panel = parent
         self.saved_settings_panel = ttk.Frame(scroller, padding=12)
         self.saved_details = tk.StringVar()
-        ttk.Label(self.saved_settings_panel, text='Opened result', font=('', 13, 'bold')).pack(anchor='w')
+        ttk.Label(self.saved_settings_panel, text='Opened result', style='Section.TLabel').pack(anchor='w')
         ttk.Label(self.saved_settings_panel, textvariable=self.saved_details, wraplength=265,
                   justify='left').pack(anchor='w', pady=12)
         help_tip(ttk.Button(self.saved_settings_panel, text='Configure a new stack',
@@ -357,11 +361,13 @@ class PastraStackApp(PlotControlsMixin):
         self.anchor_hint = tk.StringVar(value='Preview an exposure to choose reference stars; three or more are recommended for rotation.')
         for button in self.preview_buttons:
             help_tip(button, lambda: self.anchor_hint.get())
-        self.figure = Figure(figsize=(10, 6), dpi=100, facecolor='#f8fafc')
+        self.figure = Figure(figsize=(10, 6), dpi=100, facecolor='#f8fafc', layout='constrained')
         ax = self.figure.add_subplot()
         ax.set_axis_off()
-        ax.text(.5, .5, 'No image loaded', ha='center', va='center',
+        ax.text(.5, .5, 'Your next clear view starts here', ha='center', va='center',
                 transform=ax.transAxes, color='#63758a', fontsize=17)
+        ax.text(.5,.42,'Choose your observations in Files, or open a saved result.',
+                ha='center',va='center',transform=ax.transAxes,color='#63758a',fontsize=10)
         self.tabs = ttk.Notebook(parent)
         self.tabs.grid(row=3, column=0, sticky='nsew')
         self.image_tab = ttk.Frame(self.tabs)
@@ -404,19 +410,28 @@ class PastraStackApp(PlotControlsMixin):
             widget.grid() if images else widget.grid_remove()
 
     def _build_status(self, parent):
-        footer = ttk.Frame(parent, padding=(16, 0, 16, 12))
+        footer = ttk.Frame(parent, padding=(12, 8, 12, 4))
         footer.grid(row=2, column=0, sticky='ew')
+        status_row=ttk.Frame(footer)
+        status_row.pack(fill='x')
         self.status = tk.StringVar(value='Ready')
-        ttk.Label(footer, textvariable=self.status).pack(anchor='w')
+        help_tip(ttk.Label(status_row,textvariable=self.status,width=1,anchor='w'),
+                 self.status.get).pack(side='left',fill='x',expand=True)
+        self.show_log=tk.BooleanVar(value=False)
+        self.log_button=ttk.Checkbutton(status_row,text='Activity log',variable=self.show_log,command=self.toggle_log)
+        self.log_button.pack(side='right')
         self.step_status = tk.StringVar(value='No processing job running')
-        ttk.Label(footer, textvariable=self.step_status, style='Small.TLabel').pack(anchor='w')
+        ttk.Label(status_row,textvariable=self.step_status,style='Small.TLabel').pack(side='right',padx=16)
         self.current_path = tk.StringVar(value='No input selected')
-        ttk.Entry(footer, textvariable=self.current_path, state='readonly').pack(fill='x', pady=2)
-        self.progress = ttk.Progressbar(footer, maximum=100)
-        self.progress.pack(fill='x', pady=5)
-        self.log = tk.Text(footer, height=4, font=('Menlo', 10), background='#172536',
-                           foreground='#d2deec', relief='flat', state='disabled')
-        self.log.pack(fill='x')
+        help_tip(ttk.Label(footer,textvariable=self.current_path,style='Small.TLabel',width=1,anchor='w'),
+                 self.current_path.get).pack(fill='x',pady=(2,0))
+        self.progress = ttk.Progressbar(footer,maximum=100)
+        self.progress.pack(fill='x',pady=(6,2))
+        self.log = tk.Text(footer,height=4,font='TkFixedFont',relief='flat',state='disabled',padx=10,pady=8)
+
+    def toggle_log(self):
+        if self.show_log.get(): self.log.pack(fill='x',pady=(8,0))
+        else: self.log.pack_forget()
 
     def append_log(self, text):
         self.log.configure(state='normal')
@@ -584,7 +599,7 @@ class PastraStackApp(PlotControlsMixin):
         ax.set_title(f"Exposure {info['index']+1} / {info['count']} · {info['preview_selected']}", fontsize=10)
         ax.set_xlabel('Prepared x (pixels)')
         ax.set_ylabel('Prepared y (pixels)')
-        self.figure.subplots_adjust(left=.09, right=.98, bottom=.14, top=.90)
+        self.figure.set_layout_engine('constrained')
         self.summary.set('Input preview · Bayer/crop applied · calibration and persistent-defect masking run during stacking.')
         self.toolbar.update()
         self.reset_display()
@@ -939,6 +954,8 @@ class PastraStackApp(PlotControlsMixin):
                         self.append_log(f'Unable to display images: {exc}')
                         messagebox.showerror('Display error', str(exc), parent=self.root)
                 elif value.startswith(ERROR_PREFIX):
+                    self.show_log.set(True)
+                    self.toggle_log()
                     self.append_log(value[len(ERROR_PREFIX):])
                     if not self.cancelled and not self.job_is_watched:
                         messagebox.showerror('Processing error', value[len(ERROR_PREFIX):].strip(), parent=self.root)
@@ -987,7 +1004,7 @@ class PastraStackApp(PlotControlsMixin):
             if i % cols == 0:
                 ax.set_ylabel('Reference y (pixels)', fontsize=9)
             ax.tick_params(labelsize=8)
-        self.figure.subplots_adjust(left=.065, right=.99, bottom=.10, top=.89, wspace=.25, hspace=.45)
+        self.figure.set_layout_engine('constrained')
         self.summary.set(f"{result['accepted']} / {result['total']} exposures accepted  ·  {result['method']}  ·  "
                          f"Ranking: {result['quality']}  ·  {result['bad_pixels']} bad pixels masked")
         self.toolbar.update()
@@ -1030,7 +1047,7 @@ class PastraStackApp(PlotControlsMixin):
                 ax.set_title(image['title']+'\n'+label, fontsize=9)
                 ax.set_xlabel('Prepared-input pixels')
                 ax.tick_params(labelsize=8)
-            self.comparison_figure.subplots_adjust(left=.08, right=.98, bottom=.14, top=.86, wspace=.25)
+            self.comparison_figure.set_layout_engine('constrained')
         self.comparison_help = info['note']
         if not images:
             ax = self.comparison_figure.add_subplot()

@@ -183,7 +183,9 @@ class ObservationTheme:
             track=self._image(p['border'],kind='track' if axis=='Horizontal' else 'vertical_track')
             s.element_create(axis+'.Scale.trough','image',track,border=(8,0,8,0) if axis=='Horizontal' else (0,8,0,8),padding=0,sticky='nsew')
             s.layout(name,[(axis+'.Scale.trough',{'sticky':'nswe','children':[(element,{'side':'left','sticky':''})]})])
-            s.configure(name,background=p['bg'],troughcolor=p['border'],borderwidth=0,sliderlength=20)
+            s.configure(name,background=p['bg'],troughcolor=p['bg'],borderwidth=0,sliderlength=20)
+            s.layout(axis+'.Panel.TScale',s.layout(name))
+            s.configure(axis+'.Panel.TScale',background=p['surface'],troughcolor=p['surface'])
         for name,color in [('trough',p['border']),('pbar',p['accent'])]:
             im=self._image(color,kind='progress')
             s.element_create('Horizontal.Progressbar.'+name,'image',im,border=(3,0,3,0),padding=0,sticky='nsew')
@@ -213,6 +215,8 @@ class ObservationTheme:
         tip=getattr(widget,'help_tip',None)
         if tip: tip.hide()
         options={}
+        if isinstance(widget,ttk.Scale):
+            widget.configure(style='Panel.TScale' if surface else 'TScale')
         if isinstance(widget,ttk.Widget):
             if surface and isinstance(widget,(ttk.Frame,ttk.Label,ttk.LabelFrame,ttk.Button,ttk.Checkbutton,ttk.Radiobutton)):
                 current = str(widget.cget('style') or widget.winfo_class())

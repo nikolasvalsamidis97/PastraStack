@@ -96,6 +96,22 @@ def main():
                 a.match();assert a.selector.instate(['disabled']) and a.remove_button.instate(['disabled']);state=2
             elif state==2:
                 assert a.solution is not None,errors
+                if any(a.matches.set(item,'identifier')=='Looking up…' for item in a.matches.get_children()):
+                    root.after(100,step); return
+                assert a.matches['columns'][1]=='identifier'
+                assert a.matches.set('1','identifier')=='V* Test star'
+                assert a.matches.set('2','identifier')=='—'
+                original_solution=a.solution
+                sash=a.workspace_panes.sashpos(0)
+                for _ in range(3):
+                    app.workspaces.select(0); root.update()
+                    app.workspaces.select(app.astrometry_workspace); root.update()
+                    assert a.controls_scroller.itemcget(a._controls_window,'state')=='normal'
+                    assert a.find_button.winfo_ismapped() and a.display_controls.winfo_ismapped()
+                    assert a.workspace_panes.sashpos(0)==sash and a.solution is original_solution
+                # Responses for earlier solutions must not overwrite this table.
+                a.apply_identifiers(object(),{str(a.solution.matches[0]['source_id']):'Wrong name'})
+                assert a.matches.set('1','identifier')=='V* Test star'
                 canvas=a.canvas.get_tk_widget()
                 assert a.selector.winfo_rootx()+a.selector.winfo_width() < canvas.winfo_rootx()
                 assert a.match_button.winfo_rootx() < canvas.winfo_rootx()
@@ -133,12 +149,16 @@ def main():
                 a.matches.selection_set(str(int(row['image_index'])))
                 a.matches.event_generate('<<TreeviewSelect>>'); root.update()
                 assert a._selected_match == int(row['image_index'])
-                assert a.copy_coords_button.instate(['disabled'])  # A table click alone is insufficient.
+                assert a.copy_coords_button.instate(['!disabled'])
+                with patch.object(root,'clipboard_clear'), patch.object(root,'clipboard_append') as copied:
+                    a.copy_coords_button.invoke()
+                    pasted=SkyCoord(copied.call_args.args[0],unit=(u.hourangle,u.deg))
+                    assert pasted.separation(SkyCoord(row['gaia_ra']*u.deg,row['gaia_dec']*u.deg)).arcsec < .002
                 a.pick.set(False)
                 original_solution=a.solution
                 a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=row['x'],ydata=row['y']))
                 root.update()
-                assert a._plot_selected_match==int(row['image_index'])
+                assert a._selected_match==int(row['image_index'])
                 assert a.copy_coords_button.instate(['!disabled']) and a.solution is original_solution
                 with patch.object(root,'clipboard_clear'), patch.object(root,'clipboard_append') as copied:
                     a.copy_coords_button.invoke()
@@ -215,7 +235,8 @@ def main():
                 assert not errors,errors
                 completed.append(True);root.destroy();return
             root.after(100,step)
-        with patch('pastrastack.gaia.query_gaia',side_effect=query):
+        with patch('pastrastack.gaia.query_gaia',side_effect=query), \
+             patch('pastrastack.simbad_names.lookup_names',return_value={'6000000000000000000':'V* Test star'}):
             root.after(100,step)
             root.after(60000,lambda:fail(RuntimeError,RuntimeError('Timeout'),None))
             root.mainloop()

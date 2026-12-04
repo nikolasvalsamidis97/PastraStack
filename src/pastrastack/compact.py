@@ -14,6 +14,8 @@ from .processing import ProcessingConfig, prepare, clipped_combine
 from .resampling import resample_frame
 from .drizzling import drizzle_frame
 
+_TILE_CACHE_BYTES = 128*1024**2
+
 
 def digest(path):
     value = hashlib.sha256()
@@ -128,9 +130,9 @@ def resampled(result, read, position):
 class _Tiles:
     """Pair of virtual cache arrays for the unchanged median/MAD clipper.
 
-    Exact clipping uses bounded row tiles across all exposures. Compact mode
-    recomputes resampling per tile; cached mode is preferable for large clipped
-    jobs. No approximate/replacement rejection algorithm is introduced.
+    Keep a wider strip in bounded RAM so successive small median/MAD tiles
+    share one resampling pass. Full-frame resampling preserves exactly the
+    same float32 values as cached storage; no persistent arrays are written.
     """
     def __init__(self, result, read):
         self.result, self.read = result, read
@@ -138,18 +140,27 @@ class _Tiles:
         self.key = self.pair = None
 
     def get(self, frames, rows):
-        key = (frames.start, frames.stop, frames.step, rows.start, rows.stop, rows.step)
-        if key != self.key:
+        frame_key = frames.indices(self.shape[0])
+        y0, y1, step = rows.indices(self.shape[1])
+        if step != 1:
+            raise ValueError('Clipping tiles must use contiguous rows')
+        if (self.key is None or self.key[0] != frame_key or
+                not self.key[1] <= y0 < y1 <= self.key[2]):
             self.pair = None
-            indices = range(*frames.indices(self.shape[0]))
-            height = len(range(*rows.indices(self.shape[1])))
+            indices = range(*frame_key)
+            height = max(y1-y0, _TILE_CACHE_BYTES//max(1, len(indices)*self.shape[2]*8))
+            height = min(height, self.shape[1]-y0)
+            block = slice(y0, y0+height)
             a = np.empty((len(indices), height, self.shape[2]), np.float32)
             b = np.empty_like(a)
             for i, position in enumerate(indices):
                 values, weights = resampled(self.result, self.read, position)
-                a[i], b[i] = values[rows], weights[rows]
-            self.key, self.pair = key, (a, b)
-        return self.pair
+                a[i], b[i] = values[block], weights[block]
+                if i == 0 or i+1 == len(indices) or (i+1) % 32 == 0:
+                    self.result._report('Resampling for outlier rejection', i+1, len(indices))
+            self.key, self.pair = (frame_key, block.start, block.stop), (a, b)
+        subset = slice(y0-self.key[1], y1-self.key[1])
+        return tuple(array[:, subset] for array in self.pair)
 
 
 class _TileArray:

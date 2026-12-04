@@ -63,7 +63,7 @@ def test_desktop_stack_then_open_arbitrary_groups_without_source(tmp_path, metho
     assert [image['frames'] for image in result['images']] == [1, 3, 10]
     assert all(Path(image['path']).is_file() for image in result['images'])
     source.unlink()
-    reopened, _ = worker({'action': 'open', 'path': str(destination), 'groups': '43,50-100'})
+    reopened, _ = worker({'action': 'open', 'path': str(destination), 'groups': '43,50-100', 'create_groups': True})
     assert [image['frames'] for image in reopened['images']] == [5, 5]
     assert load_jobs(destination/'data') == load_jobs(destination)
     with fits.open(reopened['images'][0]['path']) as hdus:
@@ -76,6 +76,34 @@ def test_batch_reopens_after_move(tmp_path):
     (job/'processing.json').write_text('{}')
     (tmp_path/'batch.json').write_text(json.dumps({'target': '/old/location/target'}))
     assert load_jobs(tmp_path) == {'target': str(job.parent)}
+
+
+def test_open_result_never_builds_missing_groups_or_comparisons(tmp_path, monkeypatch):
+    from pastrastack import stack, ProcessingConfig, compact
+    from pastrastack.gui_worker import run_job
+    from test_compact_storage import frames
+    source = tmp_path/'input.fits'
+    fits.writeto(source, frames(12))
+    result = stack(source, output_dir=tmp_path/'saved', verbose=False,
+                   processing=ProcessingConfig(bad_pixels=False, clip_sigma=5.))
+    folder = result.output_dir
+    result.close()
+    (folder/'data/stack_0_100.fits').unlink()  # Incomplete original run.
+    source.unlink()  # Saved images must open even if originals are unavailable.
+    before = {p.name:p.stat().st_mtime_ns for p in (folder/'data').iterdir()}
+    def forbidden(*args, **kwargs):
+        raise AssertionError('Opening saved images must never replay science exposures')
+    monkeypatch.setattr(compact, 'prepared_source', forbidden)
+    opened = run_job({'action':'open','path':str(folder),'groups':'5,30,100'})
+    assert opened['groups'] == ['5']
+    assert opened['missing_groups'] == ['30','100']
+    assert opened['clip_sigma'] == 5.
+    assert opened['comparison']['images'] == []
+    assert len(opened['images']) == 1
+    assert before == {p.name:p.stat().st_mtime_ns for p in (folder/'data').iterdir()}
+    # If none of the requested percentages exist, show available saved groups.
+    opened = run_job({'action':'open','path':str(folder),'groups':'43'})
+    assert opened['groups'] == ['0-5']
 
 
 def test_automatic_collection_appends_without_overwriting_or_reprocessing_outputs(tmp_path):

@@ -84,8 +84,8 @@ def main():
                                      'processing':{'bad_pixels':False}}})
         assert compact['storage'] == 'compact'
         assert not list((folder/'compact/data').glob('*.npy'))
-        compact = worker({'action':'open', 'path':str(folder/'compact'), 'groups':'43'})
-        cached = worker({'action':'open', 'path':str(folder/'drizzle'), 'groups':'43'})
+        compact = worker({'action':'open', 'path':str(folder/'compact'), 'groups':'43', 'create_groups':True})
+        cached = worker({'action':'open', 'path':str(folder/'drizzle'), 'groups':'43', 'create_groups':True})
         with fits.open(compact['images'][0]['path']) as a, fits.open(cached['images'][0]['path']) as b:
             for ext in (0, 'WEIGHT', 'COVERAGE', 'REJECTED'):
                 np.testing.assert_array_equal(a[ext].data, b[ext].data)

@@ -207,11 +207,29 @@ def run_job(job, progress=None):
     if name not in jobs:
         raise ValueError('Selected observation is not in this batch.')
     result = StackResult.open(jobs[name])
+    create_groups = job['action'] == 'stack' or job.get('create_groups', False)
+    missing_groups = []
+    if not create_groups:
+        available = set(result.saved_groups)
+        def limits(group):
+            if group.lower().startswith('lucky'): return (0., 5.)
+            parts = group.split('-')
+            return (0., float(parts[0])) if len(parts) == 1 else tuple(map(float, parts))
+        missing_groups = [group for group in groups if limits(group) not in available]
+        groups = [group for group in groups if limits(group) in available]
+        if not groups:
+            groups = [f'{lo:.17g}-{hi:.17g}' for lo, hi in sorted(available)[:9]]
+        if not groups:
+            result.close()
+            raise ValueError('This result contains no completed saved images. Finish the stack or request a new percentage with the Python API.')
     images = []
     if progress:
         progress.display(0, len(groups))
     for index, group in enumerate(groups):
-        selected = result.lucky_image if group.lower().startswith('lucky') else result.group[group]
+        if create_groups:
+            selected = result.lucky_image if group.lower().startswith('lucky') else result.group[group]
+        else:
+            selected = result._group(*limits(group), create=False)
         lo, hi = selected.percentage_range
         title = f'Top {hi:g}%' if lo == 0 else f'{lo:g}–{hi:g}%'
         if lo == 0 and hi == 5:
@@ -225,7 +243,7 @@ def run_job(job, progress=None):
     reference_xy = metadata.get('reference_xy') or metadata.get('config', {}).get('core', {}).get('reference_xy')
     anchors = metadata.get('reference_anchors') or ([reference_xy] if reference_xy else [])
     from .diagnostics import quality_summary, comparison_summary
-    quality = quality_summary(result, job.get('groups', '5,30,100'))
+    quality = quality_summary(result, ','.join(groups))
     comparison = comparison_summary(result, quality)
     if progress:
         progress.display(len(groups), len(groups))
@@ -234,6 +252,8 @@ def run_job(job, progress=None):
             'accepted': len(result.ranked_indices), 'total': len(result.diagnostics),
             'quality': result.quality_method, 'method': result.method,
             'storage': result.storage,
+            'groups': groups, 'missing_groups': missing_groups,
+            'clip_sigma': result.processing.get('clip_sigma'),
             'bad_pixels': result.processing.get('masked_pixels', 0),
             'diagnostics': quality, 'comparison': comparison}
     result.close()

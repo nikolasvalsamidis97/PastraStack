@@ -165,7 +165,7 @@ class PastraStackApp(PlotControlsMixin):
         content = scroller.create_window((0, 0), window=parent, anchor='nw')
         parent.bind('<Configure>', lambda _: scroller.configure(scrollregion=scroller.bbox('all')))
         scroller.bind('<Configure>', lambda event: scroller.itemconfigure(content, width=event.width))
-        settings = ttk.LabelFrame(parent, text='Stack settings', padding=12)
+        settings = ttk.LabelFrame(parent, text='New stack settings', padding=12)
         settings.pack(fill='x', pady=(0, 10))
         self.stack_all = tk.BooleanVar(value=True)
         self.observation_choices = {}
@@ -210,7 +210,7 @@ class PastraStackApp(PlotControlsMixin):
         help_tip(ttk.Checkbutton(settings, text='Mask persistent bad pixels', variable=self.bad_pixels),
                  'Detect and mask persistent isolated detector defects before measuring and aligning exposures.').grid(row=7, column=0, columnspan=2, sticky='w', pady=(6, 2))
         help_tip(ttk.Checkbutton(settings, text='Reject outliers when stacking', variable=self.clipping),
-                 'Sigma clipping rejects outlier pixels when combining enough exposures. It can affect changing stellar cores. Set the threshold in Advanced settings.').grid(row=8, column=0, columnspan=2, sticky='w')
+                 'Applies to new stacks. Saved results retain their original rejection settings, shown above the plots. Sigma clipping rejects outlier pixels when combining enough exposures. Set the threshold in Advanced settings.').grid(row=8, column=0, columnspan=2, sticky='w')
         ttk.Button(settings, text='Advanced settings…', command=self.edit_advanced).grid(row=9, column=0, columnspan=2, sticky='w', pady=(6, 0))
         self.storage = tk.StringVar(value='Compact')
         storage_help = ('Compact keeps rankings, transforms and calibration; keep the original FITS for new percentages. '
@@ -312,8 +312,11 @@ class PastraStackApp(PlotControlsMixin):
         help_tip(ttk.Label(row, text='Groups (%)'), 'Percentage selections, separated by commas. For example: 5, 30, 100 or 10-20. Top 5% is the lucky image.').pack(side='left', padx=(10, 2))
         self.groups = tk.StringVar(value='5, 30, 100')
         entry(row, textvariable=self.groups, width=16).pack(side='left', padx=4, ipady=4)
-        self.show_button = ttk.Button(row, text='Show', command=self.show_groups, state='disabled')
+        self.show_button = help_tip(ttk.Button(row, text='Show / create groups', command=self.show_groups, state='disabled'),
+            'Load saved percentages or calculate missing ones using this result’s original method and rejection settings. Compact results resample originals for new groups. Open result only reads saved images.')
         self.show_button.pack(side='left')
+        self.saved_settings = tk.StringVar()
+        ttk.Label(row, textvariable=self.saved_settings).pack(side='left', padx=12)
         self.summary = tk.StringVar(value='Open a saved result to explore it without running stacking again.')
         preview_bar = ttk.Frame(parent)
         self.preview_bar = preview_bar
@@ -778,7 +781,7 @@ class PastraStackApp(PlotControlsMixin):
         name = self.selected.get()
         if not self.busy and name in self.jobs:
             self.start_job({'action': 'open', 'path': self.jobs[name], 'groups': self.groups.get(),
-                            'keep_batch': True})
+                            'keep_batch': True, 'create_groups': True})
 
     def set_busy(self, busy):
         self.busy = busy
@@ -815,7 +818,8 @@ class PastraStackApp(PlotControlsMixin):
         self.progress.configure(mode='indeterminate')
         self.progress.start(12)
         self.step_status.set('Discovering input…' if job['action'] == 'preview' else 'Preparing step list…')
-        self.status.set({'stack': 'Processing…', 'open': 'Opening saved images…', 'preview': 'Loading exposure preview…'}[job['action']])
+        self.status.set('Loading / calculating requested groups…' if job.get('create_groups') else
+                        {'stack': 'Processing…', 'open': 'Opening saved images…', 'preview': 'Loading exposure preview…'}[job['action']])
         self.append_log(self.status.get())
         path = job.get('source', job.get('path', ''))
         self.current_path.set(('Searching / reading: ' if job['action'] != 'open' else 'Saved result: ')+str(path))
@@ -928,6 +932,10 @@ class PastraStackApp(PlotControlsMixin):
 
     def render(self, result):
         from astropy.io import fits
+        sigma = result.get('clip_sigma')
+        self.saved_settings.set(f"Saved: {result['method']} · outlier rejection " +
+                                ('off' if sigma is None else f'on ({sigma:g}σ)'))
+        if result.get('groups'): self.groups.set(', '.join(result['groups']))
         self.tabs.select(self.image_tab)
         self.render_diagnostics(result)
         self.view_mode = 'result'
@@ -961,7 +969,9 @@ class PastraStackApp(PlotControlsMixin):
         self.anchor_hint.set(f"Reference exposure {result.get('reference_index', 0)+1} · circles mark alignment reference stars."
                              if self.result_anchors else 'This older result did not save reference-star coordinates; no circles can be shown.')
         self.draw_anchors()
-        self.status.set('Ready')
+        missing = result.get('missing_groups', [])
+        self.status.set('Opened saved images. Not saved: '+', '.join(missing)+
+                        '%. Enter those percentages and use Show / create groups to calculate them.' if missing else 'Ready')
         self.astrometry.add_result(result)
         self.workspaces.tab(self.astrometry_workspace, state='normal')
         self.binary.add_result(result)

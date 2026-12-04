@@ -149,3 +149,31 @@ def test_compact_budget_allows_small_disk_while_cached_does_not(tmp_path, monkey
 def test_invalid_storage_fails_before_reading_input():
     with pytest.raises(ValueError, match='storage must'):
         stack('missing.fits', storage='unknown')
+
+
+def test_clipping_tiles_reuse_resampling_with_bounded_memory(monkeypatch):
+    from types import SimpleNamespace
+    from pastrastack import compact
+    n, h, w = 12, 24, 16
+    rng = np.random.default_rng(42)
+    values = rng.normal(size=(n,h,w)).astype(np.float32)
+    weights = rng.uniform(size=values.shape).astype(np.float32)
+    calls = []
+    def resampled(result, read, position):
+        calls.append(position)
+        return values[position], weights[position]
+    monkeypatch.setattr(compact, 'resampled', resampled)
+    budget = n*8*w*8  # Eight cached rows, while clipping requests two at a time.
+    monkeypatch.setattr(compact, '_TILE_CACHE_BYTES', budget)
+    result = SimpleNamespace(ranked_indices=np.arange(n), _metadata={'output_shape':(h,w)},
+                             _report=lambda *a: None)
+    tiles = compact._Tiles(result, None)
+    for y in range(0,h,2):
+        a,b = tiles.get(slice(0,n), slice(y,y+2))
+        np.testing.assert_array_equal(a,values[:,y:y+2])
+        np.testing.assert_array_equal(b,weights[:,y:y+2])
+        assert sum(part.nbytes for part in tiles.pair) <= budget
+    assert len(calls) == n*3  # Previously n*12 full-frame resampling calls.
+    a,b = tiles.get(slice(3,8), slice(0,2))
+    np.testing.assert_array_equal(a,values[3:8,:2])
+    np.testing.assert_array_equal(b,weights[3:8,:2])

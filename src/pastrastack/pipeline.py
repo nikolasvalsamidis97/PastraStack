@@ -144,7 +144,21 @@ class StackResult:
         """All accepted exposures; rejected alignments remain in diagnostics."""
         return self.group['100']
 
-    def _group(self, low, high):
+    @property
+    def saved_groups(self):
+        """Percentage ranges already on disk; never read or resample originals."""
+        ranges = []
+        for path in (self.output_dir/'data').glob('stack_*.fits'):
+            try:
+                low, high = map(float, path.stem[6:].split('_'))
+                if (0 <= low < high <= 100 and
+                        path.name == f'stack_{low:.17g}_{high:.17g}.fits'):
+                    ranges.append((low, high))
+            except ValueError:
+                continue
+        return sorted(ranges)
+
+    def _group(self, low, high, *, create=True):
         if self._closed:
             raise ValueError('StackResult is closed; reopen the saved run')
         n = len(self.ranked_indices)
@@ -154,6 +168,8 @@ class StackResult:
         label = f'{low:.17g}_{high:.17g}'
         path = self.output_dir / 'data' / f'stack_{label}.fits'
         if not path.exists():
+            if not create:
+                raise FileNotFoundError(f'{low:g}–{high:g}% is not saved. Explicitly request a new group to calculate it.')
             stage = f'Stacking {low:g}–{high:g}%'
             self._report(stage, 0, stop-start)
             shape = tuple(self._metadata['output_shape'])

@@ -310,3 +310,64 @@ def test_colour_dependent_brightness_does_not_remove_good_geometry():
     result=solve_astrometry(points,t,center,'2026-03-20',(256,320),
                             fluxes=np.arange(1,len(points)+1)**3)
     assert len(result.matches)==len(points)
+
+
+@pytest.mark.parametrize('parity', [-1, 1])
+def test_two_star_header_guided_fit_and_uncertainties(parity, tmp_path):
+    from pastrastack.astrometry import header_orientation_hint
+    center,w,points,t=field(parity=parity,n=2,noise=0)
+    hint=header_orientation_hint(w.to_header())
+    result=solve_astrometry(points,t,center,'2026-03-20',(256,320),orientation_hint=hint)
+    assert len(result.matches)==2 and result.parity==parity
+    assert result.scale_arcsec==pytest.approx(.4,rel=1e-5)
+    expected_north=_metrics(w,np.array([159.5,127.5]))[1]
+    assert abs((result.north_deg-expected_north+180)%360-180)<.001
+    assert np.isnan(result.reduced_chi2)
+    assert 0 < result.scale_std < .01 and 0 < result.north_std < 1
+    assert np.isfinite(result.covariance).all()
+    assert any('Two-star header-guided' in warning for warning in result.warnings)
+    source=tmp_path/'source.fits'; destination=tmp_path/'calibrated.fits'
+    pixels=np.zeros((256,320),dtype=np.float32)
+    fits.writeto(source,pixels)
+    save_solution(source,result,destination)
+    with fits.open(destination) as hdus:
+        assert hdus[0].header['ASTCHI2'] is None
+        assert hdus[0].header['ASTNMAT']==2
+        assert len(hdus['ASTROMETRY'].data)==2
+        np.testing.assert_array_equal(hdus[0].data,pixels)
+
+
+def test_two_star_match_refuses_unknown_orientation_and_ambiguous_pairs():
+    from pastrastack.astrometry import header_orientation_hint
+    from astropy.table import vstack
+    center,w,points,t=field(n=2,noise=0)
+    with pytest.raises(CalibrationError,match='needs approximate FITS orientation'):
+        solve_astrometry(points,t,center,'2026-03-20',(256,320))
+    hint=header_orientation_hint(w.to_header())
+    duplicate=catalogue(w.pixel_to_world(points[:,0]+40,points[:,1]+30))
+    duplicate['source_id']+=100
+    with pytest.raises(CalibrationError,match='Ambiguous two-star'):
+        solve_astrometry(points,vstack([t,duplicate]),center,'2026-03-20',(256,320),orientation_hint=hint)
+    # A bad scale prior must never fall back to an arbitrary blind pair.
+    with pytest.raises(CalibrationError,match='No two-star'):
+        solve_astrometry(points,t,center,'2026-03-20',(256,320),orientation_hint=hint,scale_hint=4.)
+    with pytest.raises(CalibrationError,match='distinct'):
+        solve_astrometry([points[0],points[0]],t,center,'2026-03-20',(256,320),orientation_hint=hint)
+
+
+def test_two_star_pair_in_larger_catalogue_and_source_hint_sampling():
+    from pastrastack.astrometry import header_orientation_hint
+    from astropy.table import vstack
+    center,w,points,t=field(n=2,noise=0)
+    extra=catalogue(w.pixel_to_world([5000.,8000.],[-5000.,-8000.]))
+    extra['source_id']+=100
+    header=fits.Header({'OUTSCALE':.5})
+    hint=header_orientation_hint(header,w.to_header())
+    original=header_orientation_hint(w.to_header())
+    np.testing.assert_allclose(hint,original*.5)
+    output=w.to_header(); output['OUTSCALE']=.5
+    np.testing.assert_allclose(header_orientation_hint(output,w.to_header()),original)
+    result=solve_astrometry(points*2,vstack([extra,t]),center,'2026-03-20',(512,640),orientation_hint=hint)
+    assert result.scale_arcsec==pytest.approx(.2,rel=1e-5)
+    np.testing.assert_array_equal(result.matches['source_id'],t['source_id'])
+    assert header_orientation_hint(fits.Header({'RA':202.,'DEC':47.})) is None

@@ -23,6 +23,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.arrays, self.artists = [], []
         self._selected_match = None
         self._header_wcs = None
+        self._orientation_hint = None
         self._cursor_xy = None
         from matplotlib.transforms import Affine2D
         self._view_transform = Affine2D()
@@ -110,7 +111,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.pick = tk.BooleanVar(value=True)
         self.removing_stars = False
         self.pick_button = help_tip(ttk.Checkbutton(actions, text='Select stars', variable=self.pick, command=self.select_mode),
-                                   'Click at least three isolated stars, spread across the image. Centres are fitted locally. After matching, select a green circle or a list row to highlight it and enable coordinate copying. Use Remove stars to remove candidates. Six or more stars are recommended. Pan/zoom modes temporarily suspend selection.')
+                                   'Click at least two isolated stars. Two-star matching requires FITS orientation and scale; three or more allow a blind pattern search. Centres are fitted locally. After matching, select a green circle or a list row to highlight it and enable coordinate copying. Use Remove stars to remove candidates. Six or more stars are recommended. Pan/zoom modes temporarily suspend selection.')
         self.pick_button.grid(row=0,column=0,sticky='ew',padx=(0,4),pady=3)
         self.find_button = ttk.Button(actions, text='Find Stars', command=self.find_stars)
         self.find_button.grid(row=1,column=0,sticky='ew',padx=(0,4),pady=3)
@@ -252,8 +253,9 @@ class AstrometryWorkspace(PlotControlsMixin):
                     pass
         source_header = merged.copy()
         merged.update(header)
-        from .astrometry import field_hint, search_hints
+        from .astrometry import field_hint, search_hints, header_orientation_hint
         from astropy.time import Time
+        self._orientation_hint = header_orientation_hint(header, source_header)
         self.field.set(field_hint(merged))
         date = merged.get('DATE-OBS', '')
         if not date and 'MJD-OBS' in merged:
@@ -275,7 +277,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.update_orientation(reset=True)
         self.reset_display()
         self.update_coordinates()
-        self.status.set('Select at least three isolated stars, preferably six or more, then Match Gaia.')
+        self.status.set('Select at least two isolated stars, preferably six or more, then Match Gaia.')
         self.apply_theme()
 
     def apply_theme(self):
@@ -510,7 +512,7 @@ class AstrometryWorkspace(PlotControlsMixin):
             predicted = self._view_transform.transform(np.column_stack([t['predicted_x'],t['predicted_y']]))
             self.overlays.extend(ax.plot(predicted[:,0],predicted[:,1],'+',color='#007bbc',ms=9))
         else:
-            self.status.set(f'{len(self.points)} stars selected · at least 3 required; 6 or more recommended.')
+            self.status.set(f'{len(self.points)} stars selected · at least 2 required; 6 or more recommended.')
         if self.solution is not None and self._selected_match is not None:
             selected = self.solution.matches[self.solution.matches['image_index'] == self._selected_match]
             if len(selected):
@@ -665,8 +667,10 @@ class AstrometryWorkspace(PlotControlsMixin):
         from astropy.time import Time
         from .astrometry import CalibrationError
         try:
-            if len(self.points)<3:
-                raise CalibrationError('Select at least three well-separated stars first.')
+            if len(self.points)<2:
+                raise CalibrationError('Select at least two well-separated stars first.')
+            if len(self.points)==2 and self._orientation_hint is None:
+                raise CalibrationError('Two-star matching needs approximate FITS orientation and scale. Select at least three stars when that information is unavailable.')
             if not self.date.get().strip():
                 raise CalibrationError('The header has no observation date. Enter the UTC date first.')
             date=Time(self.date.get().strip()).utc.isot
@@ -680,6 +684,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         sigma=np.array([p['sigma_px'] for p in self.points])
         fluxes=np.array([p.get('flux',np.nan) for p in self.points])
         shape=self.data.shape
+        orientation_hint=self._orientation_hint
         self.invalidate()
         self.status.set('Resolving field centre…')
         def action():
@@ -692,7 +697,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                 raise CalibrationError('Calibration cancelled.')
             self.events.put(('progress',f'Matching {len(points)} image stars against {len(catalog)} Gaia DR3 sources…'))
             result=solve_astrometry(points,catalog,center,date,shape,sigma_px=sigma,scale_hint=scale,
-                                    cancel=self.cancel_event,fluxes=fluxes)
+                                    cancel=self.cancel_event,fluxes=fluxes,orientation_hint=orientation_hint)
             return ('solution',result)
         self._run(action)
 
@@ -735,7 +740,8 @@ class AstrometryWorkspace(PlotControlsMixin):
                         center=r.wcs.pixel_to_world((self.data.shape[1]-1)/2,(self.data.shape[0]-1)/2)
                         self.report.set(f'Scale: {r.scale_arcsec:.6f} ± {r.scale_std:.6f} arcsec/pixel   |   '
                                         f'North: {r.north_deg:.4f}° ± {r.north_std:.4f}°   |   '
-                                        f'{len(r.matches)} matches · RMS {r.rms_arcsec:.4f} arcsec\n'
+                                        f'{len(r.matches)} matches · '+
+                                        ('two-star fit (no independent residual check)\n' if len(r.matches)==2 else f'RMS {r.rms_arcsec:.4f} arcsec\n')+
                                         f'Centre RA {center.ra.deg:.8f}°, Dec {center.dec.deg:.8f}° · '
                                         'green circles: matched stars; blue crosses: Gaia predictions')
                         self.status.set(' '.join(r.warnings))

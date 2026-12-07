@@ -57,7 +57,7 @@ def main():
         def query(*args,**kw):
             if state==3:
                 kw['cancel'].wait(5)
-            return catalogue
+            return catalogue[:2] if state==4 else catalogue
         def step():
             nonlocal state
             if a.busy or not a.workspace_panes.winfo_ismapped():
@@ -266,6 +266,21 @@ def main():
                 assert 'ICRS  RA' in a.coordinates.get() and 'unavailable' not in a.coordinates.get()
                 assert a.north_button.instate(['!disabled'])
                 a.north_button.invoke(); assert a.north_up.get()
+                from pastrastack.astrometry import centroid
+                a.points=[centroid(image,point) for point in xy[:2]]
+                a.draw_stars()
+                state=4; a.match()
+            elif state==4:
+                assert a.solution is not None,errors
+                assert len(a.solution.matches)==2
+                assert 'no independent residual check' in a.report.get()
+                assert np.isnan(a.solution.reduced_chi2)
+                assert a.save_button.instate(['!disabled'])
+                target=folder/'two_stars.fits'
+                with patch('pastrastack.gui_astrometry.filedialog.asksaveasfilename',return_value=str(target)):
+                    a.save()
+                assert fits.getheader(target)['ASTNMAT']==2
+                assert fits.getheader(target)['ASTCHI2'] is None
                 assert not errors,errors
                 completed.append(True);root.destroy();return
             root.after(100,step)

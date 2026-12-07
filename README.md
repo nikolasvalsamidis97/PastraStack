@@ -42,7 +42,7 @@ To calibrate a stack:
    `202.4696, 47.1952`, sexagesimal RA/Dec, or a target name such as `M51`.
 3. **Search options** holds optional radius, Gaia magnitude limit and pixel-scale
    hints. Defaults come from the FITS header where possible. An approximate sky
-   position is enough to start; the pattern search fits rotation, parity and scale.
+   position is enough to start with three or more stars; the pattern search fits rotation, parity and scale.
    If a scale hint excludes every verified pattern, the solver retries without it.
    Dates are required to propagate catalogue positions to the observation epoch.
 4. Click isolated stars with **Select stars**, or use **Find stars** and inspect
@@ -50,7 +50,12 @@ To calibrate a stack:
    them without adding new candidates; empty-space clicks do nothing. **Select
    stars**, **Pan** or **Zoom** exits removal mode. Removing a reference clears
    the old calibration, so run **Match Gaia** again afterwards. Select at least
-   three non-collinear stars, preferably six or more spread across the image.
+   two distinct stars, preferably six or more spread across the image.
+   With exactly two stars, matching uses the FITS orientation and scale (including
+   drizzle sampling) to find a unique Gaia pair. It requires separation within
+   20% and direction within 20 degrees of those hints. The approximate scale field
+   can override the header scale. Ambiguous pairs are rejected; without usable
+   orientation metadata, select at least three non-collinear stars instead.
    Galaxy cores, saturated stars and blends are poor reference candidates.
 5. Click **Match Gaia**. Catalogue requests and fitting run in the background;
    **Cancel matching** stops at the next cancellation check (network requests
@@ -62,6 +67,10 @@ To calibrate a stack:
    ambiguous patterns are rejected rather than labelled as identifications.
    Three-star fits remain available when exactly three stars are selected, with
    a weak-validation warning. More well-spread matched stars are preferable.
+   Two-star fits inherit parity from the header and have no independent residual
+   check: two correspondences fit exactly. Their formal errors propagate centroid
+   and catalogue uncertainties only, and assume the pairing and parity are right.
+   Reduced chi-square is undefined (`ASTCHI2` is blank in saved FITS files).
    Select a table row to highlight that star with a larger magenta ring and its
    Gaia ID on the image. Off-screen selections pan into view at the current zoom;
    **Back** restores the previous view. The bottom-left readout follows the cursor

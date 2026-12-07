@@ -77,6 +77,33 @@ def field_hint(header):
     return str(header.get('OBJECT', '')).strip()
 
 
+def header_orientation_hint(header, source_header=None):
+    """Approximate east/north arcsec per output pixel, never a calibration.
+
+    Source-header orientation survives alignment to a reference exposure; its
+    pixel scale must include the output/input sampling factor exactly once.
+    """
+    for candidate, factor in ((header, 1.), (source_header, header.get('OUTSCALE'))):
+        if candidate is None or factor is None:
+            continue
+        try:
+            factor = float(factor)
+            w = WCS(candidate, naxis=2).celestial
+            if not w.has_celestial or not np.isfinite(factor) or factor <= 0:
+                continue
+            p = w.wcs.crpix-1
+            sky = w.pixel_to_world(*p).icrs
+            tangent = _tangent(sky)
+            pixels = p + np.array([[0., 0.], [1., 0.], [0., 1.]])
+            plane = np.column_stack(tangent.world_to_pixel(w.pixel_to_world(*pixels.T).icrs))
+            matrix = (plane[1:]-plane[0]).T*factor
+            if np.isfinite(matrix).all() and abs(np.linalg.det(matrix)) > 1e-16:
+                return matrix
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return None
+
+
 def centroid(image, xy, radius=10):
     """Local elliptical Gaussian centre with a residual-based error and pixel floor."""
     x, y = map(float, xy)
@@ -152,8 +179,8 @@ Perspective acceleration, topocentric parallax and refraction are not modelled.
     if 'ruwe' in table.colnames:
         good &= np.isfinite(values('ruwe')) & (values('ruwe') < 1.4)
     table = table[good].copy()
-    if len(table) < 3:
-        raise CalibrationError('Fewer than three Gaia stars with usable astrometry in this field.')
+    if len(table) < 2:
+        raise CalibrationError('Fewer than two Gaia stars with usable astrometry in this field.')
     ra, dec = np.deg2rad(values('ra')), np.deg2rad(values('dec'))
     east = np.column_stack((-np.sin(ra),np.cos(ra),np.zeros(len(ra))))
     north = np.column_stack((-np.cos(ra)*np.sin(dec),-np.sin(ra)*np.sin(dec),np.cos(dec)))
@@ -208,8 +235,14 @@ def _matrix(beta, parity):
 
 
 def _geometry(points):
+    if len(points) < 2:
+        raise CalibrationError('Use at least two well-separated stars.')
+    if len(points) == 2:
+        if np.linalg.norm(points[1]-points[0]) < 1:
+            raise CalibrationError('The two reference stars must be distinct and at least one pixel apart.')
+        return
     s = np.linalg.svd(points-np.mean(points,axis=0),compute_uv=False)
-    if len(points)<3 or s[0]<=0 or s[1]/s[0]<.05:
+    if s[0]<=0 or s[1]/s[0]<.05:
         raise CalibrationError('Use at least three well-separated, non-collinear stars.')
 
 
@@ -273,7 +306,7 @@ def _pairs(predicted, catalogue, radius, tree=None):
 def _minimum_matches(count):
     # Unmatched clicks must not raise the required consensus. Three references
     # remain available explicitly; otherwise require an independent fourth star.
-    return 3 if count == 3 else 4
+    return count if count in (2, 3) else 4
 
 
 def _catalogue_density(plane):
@@ -291,7 +324,8 @@ def _small_consensus_verified(design, plane, pairs, tolerance_px, density):
     real three-star pattern. Use a stricter independent prediction check until
     six counterparts support the solution, with a screen for chance patterns.
     """
-    if len(pairs) == 3 or len(pairs) >= 6:
+    # Two-star matches are explicitly header-guided, with no residual check.
+    if len(pairs) in (2, 3) or len(pairs) >= 6:
         return True
     a, target = design[pairs[:, 0]], plane[pairs[:, 1]]
     radius = 0.
@@ -313,19 +347,58 @@ def _small_consensus_verified(design, plane, pairs, tolerance_px, density):
     return trials*comb(n-2, count-2)*chance**(count-2) < .01
 
 
+def _match_two_stars(points, plane, orientation_hint, scale_hint, cancel):
+    """A unique header-guided pair, not a blind two-point pattern solution.
+
+    Two points leave a reflection ambiguity and fit every catalogue pair exactly.
+    Keep the header parity and admit only separations within 20% and directions
+    within 20 degrees of its prediction. Never select one of several admissible
+    pairs by its (necessarily zero) fitted residual.
+    """
+    if orientation_hint is None:
+        raise CalibrationError('Two-star matching needs approximate FITS orientation and pixel scale. '
+                               'This image has no usable orientation; select at least three stars for a blind match.')
+    matrix = np.asarray(orientation_hint, float)
+    if matrix.shape != (2, 2) or not np.isfinite(matrix).all() or abs(np.linalg.det(matrix)) < 1e-16:
+        raise CalibrationError('Two-star orientation hint must be a nonsingular finite 2-by-2 matrix.')
+    if scale_hint is not None:
+        matrix = matrix*(scale_hint/np.sqrt(abs(np.linalg.det(matrix))))
+    expected = matrix @ (points[1]-points[0])
+    length = np.linalg.norm(expected)
+    tree = cKDTree(plane)
+    candidates = []
+    for i, point in enumerate(plane):
+        if cancel and cancel.is_set():
+            raise CalibrationError('Calibration cancelled.')
+        ids = np.asarray(tree.query_ball_point(point, 1.2*length), int)
+        vectors = plane[ids]-point
+        lengths = np.linalg.norm(vectors, axis=1)
+        usable = (lengths >= .8*length) & (vectors @ expected >= np.cos(np.deg2rad(20))*lengths*length)
+        candidates.extend((i, int(j)) for j in ids[usable])
+        if len(candidates) > 1:
+            raise CalibrationError('Ambiguous two-star Gaia match: more than one pair fits the header hints. '
+                                   'Narrow the search area or select more stars.')
+    if not candidates:
+        raise CalibrationError('No two-star Gaia pair agrees with the FITS orientation and approximate scale. '
+                               'Check the field centre and scale, or select more stars.')
+    return np.column_stack(([0, 1], candidates[0])), int(np.sign(np.linalg.det(matrix)))
+
+
 def match_stars(points, plane, scale_hint=None, tolerance_px=2., cancel=None,
-                *, fluxes=None, magnitudes=None):
+                *, fluxes=None, magnitudes=None, orientation_hint=None):
     """Multi-scale triangle hypotheses, independent verification and brightness check."""
     points, plane = np.asarray(points,float), np.asarray(plane,float)
     _geometry(points)
     if len(points)>30:
         raise CalibrationError('Select no more than 30 distinct stars for this solver.')
-    if len(plane)<3:
+    if len(plane)<min(3, len(points)):
         raise CalibrationError('Not enough catalogue stars.')
     if scale_hint is not None and (not np.isfinite(scale_hint) or scale_hint<=0):
         raise CalibrationError('Approximate scale must be positive, in arcsec per output pixel.')
     if cancel and cancel.is_set():
         raise CalibrationError('Calibration cancelled.')
+    if len(points) == 2:
+        return _match_two_stars(points, plane, orientation_hint, scale_hint, cancel)
     ci, cd = _catalogue_triangles(plane)
     pi, pd = _triangles(points)
     if not len(ci) or not len(pi):
@@ -406,8 +479,9 @@ def _fit(points, plane, sigma, cat_cov, origin, parity):
     residual = design@beta-plane
     chi2 = float(np.einsum('ni,nij,nj',residual,weight,residual))
     dof = 2*len(points)-4
-    covariance = np.linalg.inv(normal)*max(1.,chi2/dof)
-    return beta,covariance,residual,chi2/dof
+    reduced = chi2/dof if dof > 0 else np.nan
+    covariance = np.linalg.inv(normal)*(max(1.,reduced) if dof > 0 else 1.)
+    return beta,covariance,residual,reduced
 
 
 def _wcs(beta,origin,parity,center):
@@ -447,7 +521,7 @@ class AstrometricSolution:
     catalogue_info: dict
 
 
-def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, scale_hint=None, cancel=None, fluxes=None):
+def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, scale_hint=None, cancel=None, fluxes=None, orientation_hint=None):
     points = np.asarray(points,float)
     if points.ndim!=2 or points.shape[1]!=2 or not np.isfinite(points).all():
         raise CalibrationError('Star coordinates must be finite x/y pairs.')
@@ -464,7 +538,8 @@ def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, s
             raise CalibrationError('Provide one brightness measurement per selected star.')
     magnitudes = np.asarray(table['phot_g_mean_mag'],float) if 'phot_g_mean_mag' in table.colnames else None
     try:
-        pairs,parity = match_stars(points,plane,scale_hint,cancel=cancel,fluxes=fluxes,magnitudes=magnitudes)
+        pairs,parity = match_stars(points,plane,scale_hint,cancel=cancel,fluxes=fluxes,magnitudes=magnitudes,
+                                  orientation_hint=orientation_hint)
     except CalibrationError as exc:
         # Header scales are hints, not measurements; an inaccurate hint must not
         # exclude a verified geometric solution. Never retry cancellation/ambiguity.
@@ -513,6 +588,10 @@ def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, s
         matched[key].unit = u.deg
     matched['residual_arcsec'].unit = u.arcsec
     warnings = ['Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.']
+    if len(ii) == 2:
+        warnings.append('Two-star header-guided fit: parity comes from the FITS orientation. '
+                        'Zero residual is guaranteed, not independent validation; reduced chi-square is undefined. '
+                        'Uncertainties propagate input errors only and assume the identification and parity are correct.')
     scatter = _brightness_scatter(pairs,fluxes,magnitudes)
     if np.isfinite(scatter):
         if scatter > 1.:
@@ -550,7 +629,7 @@ def save_solution(source, solution, destination=None):
                               ('ASTRMS',solution.rms_arcsec,'RMS radial residual [arcsec]'),
                               ('ASTNMAT',len(solution.matches),'matched Gaia DR3 stars'),
                               ('ASTPAR',solution.parity,'similarity parity'),
-                              ('ASTCHI2',solution.reduced_chi2,'reduced chi-square'),
+                              ('ASTCHI2',solution.reduced_chi2 if np.isfinite(solution.reduced_chi2) else None,'reduced chi-square; undefined for two stars'),
                               ('ASTEPOCH',solution.epoch,'UTC observation epoch used'),
                               ('ASTCAT','Gaia DR3','reference catalogue')]:
         header[key]=(value,comment)

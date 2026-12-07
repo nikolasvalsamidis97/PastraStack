@@ -156,7 +156,7 @@ def test_http_query_error_includes_service_diagnostic(tmp_path, monkeypatch, net
         gaia.query_gaia(SkyCoord(202., 47., unit='deg'), cache_dir=tmp_path)
 
 
-@pytest.mark.parametrize('count', [2, 5001])
+@pytest.mark.parametrize('count', [1, 5001])
 def test_completed_query_with_wrong_coverage_does_not_retry_mirrors(tmp_path, monkeypatch, network, count):
     _, _, _, table = field()
     table = table[np.zeros(count, dtype=int)]
@@ -199,3 +199,17 @@ def test_covering_cache_reuses_only_complete_deep_enough_cones(tmp_path,monkeypa
     outside=center.directional_offset_by(0*u.deg,40*u.arcmin)
     gaia.query_gaia(outside,30,18,cache_dir=tmp_path)
     assert len(calls)==4
+
+
+def test_two_source_catalogue_can_be_queried_and_cached(tmp_path, monkeypatch, network):
+    _, _, _, table = field(n=2)
+    stream = BytesIO(); table.write(stream, format='votable')
+    calls=[]
+    def download(endpoint,payload):
+        calls.append(endpoint)
+        return stream.getvalue()
+    monkeypatch.setattr(gaia,'_download',download)
+    center=SkyCoord(202.,47.,unit='deg')
+    assert len(gaia.query_gaia(center,cache_dir=tmp_path))==2
+    assert len(gaia.query_gaia(center,cache_dir=tmp_path))==2
+    assert len(calls)==1

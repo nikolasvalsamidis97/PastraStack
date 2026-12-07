@@ -136,16 +136,28 @@ def run_job(job, progress=None):
         from astropy.io import fits
         from astropy.table import Table
         from .gaia import resolve_field, query_gaia
-        from .astrometry import solve_astrometry, save_solution
+        from .astrometry import solve_astrometry, save_solution, header_orientation_hint
         header = fits.getheader(job['source'])
         if header.get('NAXIS') != 2:
             raise ValueError('Astrometric calibration requires a two-dimensional stacked image.')
+        source_header = fits.Header()
+        for name in ('source_header.txt', 'observation_header.txt'):
+            companion = Path(job['source']).parent/name
+            if companion.is_file():
+                try:
+                    source_header.update(fits.Header.fromtextfile(companion))
+                except (OSError, ValueError):
+                    pass
+        orientation = job.get('orientation_hint')
+        if orientation is None:
+            orientation = header_orientation_hint(header, source_header)
         center = resolve_field(job['field'])
         catalogue = (Table.read(job['catalogue_path'], format='ascii.ecsv') if job.get('catalogue_path') else
                      query_gaia(center, job.get('radius_arcmin', 30), job.get('magnitude', 18)))
         result = solve_astrometry(job['points'], catalogue, center, job['date'],
                                   (header['NAXIS2'], header['NAXIS1']),
-                                  sigma_px=job.get('sigma_px'), scale_hint=job.get('scale_hint'))
+                                  sigma_px=job.get('sigma_px'), scale_hint=job.get('scale_hint'),
+                                  orientation_hint=orientation)
         saved = save_solution(job['source'], result, job['save_to']) if job.get('save_to') else None
         return {'kind': 'astrometry', 'scale_arcsec': result.scale_arcsec, 'scale_std': result.scale_std,
                 'north_deg': result.north_deg, 'north_std': result.north_std,

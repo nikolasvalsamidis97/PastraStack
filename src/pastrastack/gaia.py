@@ -132,8 +132,8 @@ def _parse_catalogue(raw, *, vizier_field=None):
         raise CalibrationError('Gaia service returned an unexpected catalogue schema.')
     if len(table) > 5000:
         raise CatalogueCoverageError('More than 5000 Gaia sources; reduce the search radius or magnitude limit.')
-    if len(table) < 3:
-        raise CatalogueCoverageError('Fewer than three usable Gaia DR3 sources in the search area. Check the field centre, radius and magnitude limit. Calibration requires at least three reference stars inside the image.')
+    if len(table) < 2:
+        raise CatalogueCoverageError('Fewer than two usable Gaia DR3 sources in the search area. Check the field centre, radius and magnitude limit. Calibration requires at least two reference stars inside the image; two-star matching also needs FITS orientation.')
     return table
 
 
@@ -150,7 +150,7 @@ def _covering_cache(cache, center, radius_arcmin, magnitude):
             # Versioned policy ensures identical DR3 quality/proper-motion cuts.
             if meta.get('cache_policy') != 1 or meta.get('magnitude_limit',0) < magnitude:
                 continue
-            if not all(c in table.colnames for c in COLUMNS.split(',')) or not 3<=len(table)<=5000:
+            if not all(c in table.colnames for c in COLUMNS.split(',')) or not 2<=len(table)<=5000:
                 continue
             old_center = SkyCoord(meta['center_ra'],meta['center_dec'],unit='deg')
             if old_center.separation(center).arcmin+radius_arcmin > float(meta['radius_arcmin'])+1e-8:
@@ -159,7 +159,7 @@ def _covering_cache(cache, center, radius_arcmin, magnitude):
             keep = ((sky.separation(center).arcmin <= radius_arcmin+1e-8) &
                     (np.asarray(table['phot_g_mean_mag'],float) <= magnitude))
             subset = table[keep].copy()
-            if len(subset) >= 3:
+            if len(subset) >= 2:
                 subset.sort('phot_g_mean_mag')
                 subset.meta.update(center_ra=float(center.ra.deg),center_dec=float(center.dec.deg),
                                    radius_arcmin=radius_arcmin,magnitude_limit=magnitude,
@@ -188,7 +188,7 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
     if path.exists():
         try:
             table=Table.read(path,format='ascii.ecsv')
-            if table.meta.get('query')==query and 3<=len(table)<=5000 and all(c in table.colnames for c in COLUMNS.split(',')):
+            if table.meta.get('query')==query and 2<=len(table)<=5000 and all(c in table.colnames for c in COLUMNS.split(',')):
                 if progress: progress('Using cached Gaia DR3 catalogue')
                 return table
         except (ValueError,OSError):

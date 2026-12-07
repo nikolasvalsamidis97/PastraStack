@@ -57,9 +57,10 @@ def star_width(data, xy, *, scale=1., radius=12.):
 def quality_summary(result, groups):
     table = result.diagnostics
     quality = np.asarray(table['quality'], float)
-    accepted = np.asarray(table['accepted'], bool) & np.isfinite(quality)
-    ranked = sorted(quality[accepted], reverse=True)
-    counts, edges = np.histogram(quality[accepted], bins=min(50, max(5, int(np.sqrt(len(ranked))))))
+    accepted = np.asarray(table['accepted'], bool)
+    scored = accepted & np.isfinite(quality)
+    ranked = sorted(quality[scored], reverse=True)
+    counts, edges = np.histogram(quality[scored], bins=min(50, max(5, int(np.sqrt(len(ranked))))))
     thresholds = []
     from .gui_worker import parse_groups
     for group in parse_groups(groups):
@@ -68,7 +69,7 @@ def quality_summary(result, groups):
         else:
             parts = group.split('-')
             lo, hi = (0., float(parts[0])) if len(parts) == 1 else map(float, parts)
-        start, stop = math.ceil(len(ranked)*lo/100), math.ceil(len(ranked)*hi/100)
+        start, stop = math.ceil(accepted.sum()*lo/100), min(len(ranked), math.ceil(accepted.sum()*hi/100))
         if stop > start:
             thresholds.append({'label': f'{lo:g}–{hi:g}%', 'count': stop-start,
                                'minimum': float(ranked[stop-1]), 'maximum': float(ranked[start])})
@@ -76,7 +77,8 @@ def quality_summary(result, groups):
     xy = result._metadata.get('reference_xy')
     positions = []
     for matrix, ok in zip(table['matrix'], accepted):
-        if xy is not None and ok and np.isfinite(matrix).all():
+        if (result._metadata['config']['model'] != 'none' and xy is not None
+                and ok and np.isfinite(matrix).all()):
             try:
                 positions.append((np.linalg.inv(matrix) @ np.r_[xy, 1.])[:2])
             except np.linalg.LinAlgError:
@@ -89,7 +91,8 @@ def quality_summary(result, groups):
             'position_mean': positions.mean(axis=0).tolist() if len(positions) else None,
             'frame': np.asarray(table['frame_index'])[::stride][finite].tolist(),
             'quality': quality[::stride][finite].tolist(), 'accepted': accepted[::stride][finite].tolist(),
-            'rejections': dict(reasons), 'sample_stride': stride, 'metric': result.quality_method}
+            'rejections': dict(reasons), 'unranked': int(np.count_nonzero(accepted & ~np.isfinite(quality))),
+            'sample_stride': stride, 'metric': result.quality_method}
 
 
 def comparison_summary(result, quality):
@@ -101,14 +104,16 @@ def comparison_summary(result, quality):
         return {'images': [], 'note': 'The 100% stack is not saved. Create that group to enable the comparison; opening results never calculates it automatically.'}
     raw = fits.getdata(path, memmap=False)
     aligned = result._group(0., 100., create=False)
-    xy = np.asarray(result._metadata['reference_xy'])
+    xy = result._metadata['reference_xy']
     origin = np.asarray(result._metadata['origin_xy'])
+    no_alignment = result._metadata['config']['model'] == 'none'
     images = [
         {'path': str(path), 'title': 'Unaligned mean', 'scale': 1.,
          'width': star_width(raw, quality['position_mean'])},
-        {'path': str(aligned.path), 'title': f'Aligned {result.method} · all accepted',
+        {'path': str(aligned.path), 'title': f'{"Unaligned" if no_alignment else "Aligned"} {result.method} · all accepted',
          'scale': result.output_scale,
-         'width': star_width(aligned.data, (xy-origin)/result.output_scale, scale=result.output_scale)},
+         'width': star_width(aligned.data, (np.asarray(xy)-origin)/result.output_scale if xy is not None else None,
+                             scale=result.output_scale)},
     ]
     note = ('Same accepted exposures and calibration / masks. Display uses counts per prepared-input pixel area. '
             'Widths: Gaussian FWHM in prepared-input pixels; descriptive PSF measurements, not atmospheric seeing.')
@@ -126,7 +131,8 @@ def draw_quality(figure, info):
         hist.axvline(threshold['minimum'], ls='--', label=f"{threshold['label']} ({threshold['count']})")
     if info['thresholds']:
         hist.legend(fontsize=8)
-    metric = {'strehl_estimate': 'Strehl estimate', 'filtered_peak_ratio': 'Experimental filtered peak ratio'}.get(
+    metric = {'strehl_estimate': 'Strehl estimate', 'filtered_peak_ratio': 'Experimental filtered peak ratio',
+              'unranked': 'Quality unavailable; original exposure order'}.get(
         info['metric'], 'Flux-normalized peak fraction')
     hist.set(xlabel='Quality score', ylabel='Accepted exposures', title='Quality distribution\n'+metric)
     points = np.asarray(info['positions'])
@@ -141,10 +147,12 @@ def draw_quality(figure, info):
     sequence.set(xlabel='Original exposure index', ylabel='Quality score', title='Quality over the sequence')
     sequence.legend(fontsize=8)
     rejected.axis('off')
-    lines = ['Rejected exposures (including nonfinite scores)']
+    lines = ['Rejected exposures']
     lines += [f'{count} × {reason}' for reason, count in sorted(info['rejections'].items(), key=lambda p: -p[1])[:5]] or ['None']
     if len(info['rejections']) > 5:
         lines.append('More reasons are recorded in data/ranking.fits.')
+    if info.get('unranked'):
+        lines.append(f"{info['unranked']} usable exposures retained without a quality score; placed after ranked exposures.")
     import textwrap
     rejected.text(0, 1, '\n'.join(textwrap.fill(line, 43) for line in lines), va='top', fontsize=8)
     for ax in (hist, scatter, sequence):

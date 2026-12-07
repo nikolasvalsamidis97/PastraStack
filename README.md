@@ -613,6 +613,24 @@ from speckles within one star. For a field with enough distinct stars, explicitl
 use `AlignmentConfig(model="rigid")` to fit rotation and translation instead.
 That model uses the multi-star centroid fit described below.
 
+**No alignment** is also available in the desktop Alignment menu, or with
+`config=AlignmentConfig(model="none")` in Python. It retains the recorded pixel
+positions and requires no anchor matches. Quality ranking is still attempted
+using an optional core reference from the preview. Exposures whose quality
+cannot be measured remain in the full stack, after scored exposures in original
+index order; their score is missing in `ranking.fits`, not a fabricated Strehl.
+If no quality reference is available, all usable exposures retain input-index
+order. Percentage groups can include unranked exposures and are labelled
+accordingly. `result.lucky_image` raises an explanatory error if the first 5%
+are not all scored; use `result.all_image` or an explicit percentage group.
+
+Use **Mean** with this option to keep the original pixel grid. Drizzle still
+uses the chosen output grid, without estimating shifts or rotations. Calibration,
+bad-pixel masking and optional outlier rejection remain controlled by their usual
+settings. Empty/corrupt exposures are still rejected. This mode is useful for
+already registered inputs or comparisons; it does not correct tracking drift or
+atmospheric image motion and is not speckle reconstruction.
+
 ```python
 from pastrastack import AlignmentConfig, CoreConfig
 

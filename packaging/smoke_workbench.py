@@ -123,6 +123,13 @@ def main():
                 app.browser.save_here.set(False)
                 app.browser.toggle_save_here()
                 assert Path(app.output.get()) == custom/'my_stack'
+                app.alignment.set('No alignment')
+                app.alignment_changed()
+                assert not app.pick_anchors.get()
+                assert 'No alignment' in app.anchor_hint.get()
+                assert app.stack_job()['options']['alignment'] == 'none'
+                app.alignment.set('Single star · translation')
+                app.alignment_changed()
                 tooltip = app.output_scale_label.help_tip
                 tooltip.show()
                 root.update_idletasks()

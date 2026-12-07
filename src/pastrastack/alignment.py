@@ -24,8 +24,8 @@ class AlignmentConfig:
     reference_anchors: tuple[tuple[float, float], ...] | None = None
 
     def __post_init__(self):
-        if self.model not in ("rigid", "translation", "core"):
-            raise ValueError("model must be 'rigid', 'translation', or 'core'")
+        if self.model not in ("rigid", "translation", "core", "none"):
+            raise ValueError("model must be 'rigid', 'translation', 'core', or 'none'")
         if not isinstance(self.min_matches, (int, np.integer)) or self.min_matches < 2:
             raise ValueError("min_matches must be an integer >= 2")
         for name in ("match_tolerance", "max_rms"):
@@ -131,6 +131,8 @@ def align(source, *, frame_indices=None, reference_index=None, config=None, hdu=
         constrained). model='translation' explicitly assumes zero rotation.
         model='core' uses coarse correlation followed by local sharp-template
         registration, with core-confidence checks; it also assumes zero rotation.
+        model='none' retains input pixel positions with identity transforms and
+        needs no stars. Raw integrity checks still reject empty exposures.
 
     Returns
     -------
@@ -146,6 +148,25 @@ def align(source, *, frame_indices=None, reference_index=None, config=None, hdu=
 
 def _align_frames(frames, indices, reference_index, config, rejections):
     """Align prepared frames with integrity decisions made on raw exposures."""
+    if config.model == 'none':
+        reasons = [reason or _frame_rejection_reason(frame)
+                   for frame, reason in zip(frames, rejections)]
+        usable = [i for i, reason in enumerate(reasons) if reason is None]
+        if not usable:
+            raise ValueError('No usable exposures to combine without alignment')
+        if reference_index is None:
+            ref = usable[0]
+        else:
+            if not isinstance(reference_index, (int, np.integer)) or reference_index not in indices:
+                raise ValueError('reference_index must be an original selected integer cube index')
+            ref = int(np.flatnonzero(indices == reference_index)[0])
+            if reasons[ref] is not None:
+                raise ValueError(f'Selected reference {reference_index} rejected: {reasons[ref]}')
+        diagnostics = [FrameAlignment(int(index), reason is None, 'none',
+                       np.eye(3) if reason is None else None, 0,
+                       reason=reason or 'Alignment skipped; original pixel positions retained')
+                       for index, reason in zip(indices, reasons)]
+        return AlignmentResult(frames, indices, int(indices[ref]), diagnostics, [], config)
     catalogs = [detect_stars(frame, config.detection) if rejection is None else
                 StarCatalog(np.empty((0, 2)), np.empty(0), np.nan, np.nan)
                 for frame, rejection in zip(frames, rejections)]

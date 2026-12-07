@@ -19,6 +19,8 @@ def _progress_reporter(verbose=True, method='mean'):
     labels = {
         'reference': 'Selecting reference exposure',
         'alignment': 'Aligning and measuring quality',
+        'quality_reference': 'Selecting optional quality reference (no alignment)',
+        'quality': 'Measuring quality (no alignment)',
         'resampling': 'Drizzling exposures' if method == 'drizzle' else 'Resampling exposures',
     }
 

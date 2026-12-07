@@ -209,10 +209,10 @@ class PastraStackApp(PlotControlsMixin):
             field.grid(row=row, column=1, sticky='ew', pady=3)
             self.drizzle_inputs.append(field)
         self.alignment = tk.StringVar(value='Single star · translation')
-        alignment_help = 'Single-star alignment corrects translation. Multiple-star alignment also estimates rotation; three or more reference stars are recommended.'
+        alignment_help = 'Single-star alignment corrects translation. Multiple-star alignment also estimates rotation. No alignment retains input positions and ranks quality when measurable; unranked exposures remain in the full stack. Use Mean for the original pixel grid.'
         help_tip(ttk.Label(settings, text='Alignment'), alignment_help).grid(row=5, column=0, columnspan=2, sticky='w', pady=(8, 0))
         alignment = help_tip(ttk.Combobox(settings, textvariable=self.alignment, state='readonly', width=29,
-                                values=['Single star · translation', 'Multiple stars · rotation + shift']), alignment_help)
+                                values=['Single star · translation', 'Multiple stars · rotation + shift', 'No alignment']), alignment_help)
         alignment.grid(row=6, column=0, columnspan=2, sticky='ew', pady=3)
         alignment.bind('<<ComboboxSelected>>', self.alignment_changed)
         self.bad_pixels = tk.BooleanVar(value=True)
@@ -515,6 +515,11 @@ class PastraStackApp(PlotControlsMixin):
         self.draw_anchors()
 
     def alignment_changed(self, _=None):
+        if self.alignment.get() == 'No alignment':
+            self.pick_anchors.set(False)
+            self.optics_filter.set(False)
+            self.draw_anchors()
+            return
         if self.preview_info:
             points = self.selections.get(self.preview_info['preview_selected'], {}).get('anchors', [])
             if points:
@@ -522,7 +527,7 @@ class PastraStackApp(PlotControlsMixin):
                 self.anchor_hint.set('Manual anchors set the alignment: 1 = translation, 2+ = rotation + shift. Clear anchors to choose automatic mode.')
 
     def select_anchor(self, event):
-        if (self.busy or self.view_mode != 'preview' or not self.pick_anchors.get()
+        if (self.busy or self.alignment.get() == 'No alignment' or self.view_mode != 'preview' or not self.pick_anchors.get()
                 or not self.preview_info or event.inaxes not in self.figure.axes
                 or event.button != 1 or self.toolbar.mode):
             return
@@ -563,6 +568,9 @@ class PastraStackApp(PlotControlsMixin):
                                      + ('Click to add/remove; 3+ recommended for rotation.' if same_frame else 'Circles appear on the reference exposure only.'))
             else:
                 self.anchor_hint.set('Automatic reference selection. Enable “Select anchors” and click a star to choose manually.')
+            if self.alignment.get() == 'No alignment':
+                points = []
+                self.anchor_hint.set('No alignment: input positions retained. Quality is measured when possible; all usable frames remain in the full stack.')
         for ax in self.figure.axes:
             for index, point in enumerate(points):
                 circle = Circle(point, radius=self.advanced['search_radius'], fill=False, edgecolor='#48e5a4', linewidth=1.3,
@@ -587,7 +595,7 @@ class PastraStackApp(PlotControlsMixin):
         self.refresh_observation_list()
         self.preview_selected.set(info['preview_selected'])
         choice = self.selections.get(info['preview_selected'], {})
-        if choice.get('anchors'):
+        if choice.get('anchors') and self.alignment.get() != 'No alignment':
             self.alignment.set('Multiple stars · rotation + shift' if len(choice['anchors']) >= 2 else 'Single star · translation')
         self.view_mode = 'preview'
         self.figure.clear()
@@ -729,11 +737,12 @@ class PastraStackApp(PlotControlsMixin):
         if calibration and not Path(calibration).is_dir():
             raise ValueError('Calibration folder does not exist.')
         advanced = self.advanced
-        if self.optics_filter.get() and self.alignment.get().startswith('Multiple'):
+        if self.optics_filter.get() and not self.alignment.get().startswith('Single'):
             raise ValueError('Experimental PSF filtering supports single-star alignment only.')
         options = {'output_dir': str(output), 'method': method, 'calibration': calibration,
                    'storage': self.storage.get().lower(),
-                   'alignment': 'rigid' if self.alignment.get().startswith('Multiple') else 'core',
+                   'alignment': ('none' if self.alignment.get() == 'No alignment' else
+                                 'rigid' if self.alignment.get().startswith('Multiple') else 'core'),
                    'reference_index': advanced['reference_index'], 'batch_size': 4,
                    'core': {'optics_filter': self.optics_filter.get(),
                             **{key: advanced[key] for key in ('reference_xy', 'aperture_radius', 'search_radius')}},
@@ -976,7 +985,8 @@ class PastraStackApp(PlotControlsMixin):
                                'Show / create groups uses these saved settings.\n\n'
                                'Saved images open directly. Missing percentages are calculated from the exposures.')
         self.show_settings_panel(True)
-        self.saved_settings.set(f"Saved: {result['method']} · outlier rejection " +
+        self.saved_settings.set(f"Saved: {result['method']} · " +
+                                ('no alignment · ' if result.get('alignment') == 'none' else '') + 'outlier rejection ' +
                                 ('off' if sigma is None else f'on ({sigma:g}σ)'))
         if result.get('groups'): self.groups.set(', '.join(result['groups']))
         self.tabs.select(self.image_tab)
@@ -1009,7 +1019,8 @@ class PastraStackApp(PlotControlsMixin):
                          f"Ranking: {result['quality']}  ·  {result['bad_pixels']} bad pixels masked")
         self.toolbar.update()
         self.reset_display()
-        self.anchor_hint.set(f"Reference exposure {result.get('reference_index', 0)+1} · circles mark alignment reference stars."
+        self.anchor_hint.set('No alignment was applied; no anchor stars were required.' if result.get('alignment') == 'none' else
+                             f"Reference exposure {result.get('reference_index', 0)+1} · circles mark alignment reference stars."
                              if self.result_anchors else 'This older result did not save reference-star coordinates; no circles can be shown.')
         self.draw_anchors()
         missing = result.get('missing_groups', [])

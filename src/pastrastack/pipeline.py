@@ -69,6 +69,9 @@ class StackResult:
     use shared ceil(N * percentage / 100) boundaries, so never overlap. A group
     containing no exposures raises ValueError. Alignment and ranking are reused.
     Compact groups resample originals; cached groups sum saved aligned pixels.
+    With alignment model='none', usable exposures without a quality score are
+    retained after scored frames, in original index order. Explicit percentage
+    groups may include these unranked frames; lucky_image requires a scored top 5%.
     """
 
     @classmethod
@@ -137,6 +140,12 @@ class StackResult:
 
     @property
     def lucky_image(self):
+        if self._metadata['config']['model'] == 'none':
+            count = math.ceil(len(self.ranked_indices)*.05)
+            quality = dict(zip(map(int, self.diagnostics['frame_index']),
+                               np.asarray(np.ma.filled(self.diagnostics['quality'], np.nan), float)))
+            if not all(np.isfinite(quality[int(i)]) for i in self.ranked_indices[:count]):
+                raise ValueError('Not enough quality-ranked exposures for a lucky image. Use all_image or an explicit group; unranked exposures are last in original order.')
         return self.group['0-5']
 
     @property
@@ -250,6 +259,10 @@ class StackResult:
             header.add_history('Percentages refer to accepted exposures, ordered best first.')
             lookup = {int(row['frame_index']): i for i, row in enumerate(self.diagnostics)}
             rows = [lookup[int(i)] for i in self.ranked_indices[start:stop]]
+            header['NUNRANK'] = int(np.count_nonzero(~np.isfinite(np.ma.filled(self.diagnostics['quality'][rows], np.nan))))
+            if self._metadata['config']['model'] == 'none':
+                header.add_history('No alignment: input pixel positions retained; identity transforms.')
+                header.add_history('Unmeasured-quality exposures follow ranked frames in original index order.')
             hdus = fits.HDUList([
                 fits.PrimaryHDU(mean, header),
                 fits.ImageHDU(coverage, name='COVERAGE'),
@@ -326,6 +339,11 @@ def _reference(frames, config, rejections=None):
             continue
         choices.append((measured.quality, i, measured))
     if not choices:
+        if config.model == 'none':
+            for i, frame in enumerate(frames):
+                if ((rejections[i] if rejections is not None else _frame_rejection_reason(frame)) is None
+                        and _frame_rejection_reason(frame) is None):
+                    return np.nan, i, None
         raise ValueError('No reliable reference in preview; exposures may be nearly blank or lack '
                          'a usable star. Supply a usable reference_index or tune CoreConfig')
     return max(choices, key=lambda item: item[0])
@@ -414,6 +432,9 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
     config : AlignmentConfig, optional
         Advanced alignment settings. Default local-core model measures translation
         only. Use model='rigid' for rotation with enough distinct reference stars.
+        model='none' retains input positions and attempts quality measurements
+        without requiring anchor matches. Unscored usable frames are kept last,
+        in original index order, and remain in the full stack.
     ideal_psf : 2-D ndarray, optional
         Calibrated, detector-sampled theoretical PSF for a Strehl estimate.
         Overrides automatic PSF generation.
@@ -563,7 +584,7 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
         if masters is not None:
             report('Loading calibration', 1, 1)
         report('preparation', 1, 1)
-        report('reference', 0, 1)
+        report('quality_reference' if config.model == 'none' else 'reference', 0, 1)
         if reference_index is None:
             preview_ids = indices[np.unique(np.linspace(0, len(indices)-1, min(32, len(indices))).astype(int))]
             preview = read(preview_ids)
@@ -581,12 +602,13 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
             if rejection is not None:
                 raise ValueError(f'Selected reference {reference_index} rejected: {rejection}')
             _, _, reference_core = _reference(reference_frame[None], working_config, [rejection])
-        report('reference', 1, 1)
+        report('quality_reference' if config.model == 'none' else 'reference', 1, 1)
         from .alignment import _selected_catalog
-        reference_catalog = _selected_catalog(detect_stars(reference_frame, working_config.detection), working_config)
-        reference_anchors = (reference_core.xy[None, :] if config.model == 'core'
-                             else reference_catalog.xy)
-        report('alignment', 0, len(indices))
+        reference_catalog = (_selected_catalog(detect_stars(reference_frame, working_config.detection), working_config)
+                             if config.model != 'none' else None)
+        reference_anchors = (np.empty((0, 2)) if config.model == 'none' else
+                             reference_core.xy[None, :] if config.model == 'core' else reference_catalog.xy)
+        report('quality' if config.model == 'none' else 'alignment', 0, len(indices))
         diagnostics = []
         for start in range(0, len(indices), batch_size):
             ids = indices[start:start+batch_size]
@@ -604,28 +626,41 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
                     d.frame_index = reference_index
                 if d.accepted and config.model != 'core':
                     try:
+                        if reference_core is None:
+                            raise ValueError('No reliable quality reference in preview')
                         predicted = (np.linalg.inv(d.matrix) @ np.r_[reference_core.xy, 1.])[:2]
                         # Index zero is the prepended reference; reuse statistics
                         # from this exact prepared exposure, including after skips.
-                        catalog = aligned.catalogs[i+1]
+                        catalog = aligned.catalogs[i+1] if aligned.catalogs else None
                         measured = locate_core(batch[i], predicted, working_config.core,
-                                               background=catalog.background, noise=catalog.noise)
+                                               background=catalog.background if catalog is not None else None,
+                                               noise=catalog.noise if catalog is not None else None)
                         d.core_snr, d.peak_ratio = measured.snr, measured.peak_ratio
                         d.quality, d.peak, d.flux = measured.quality, measured.peak, measured.flux
                         d.background = measured.background
                     except ValueError as exc:
-                        d.accepted = False
-                        d.reason = f'Quality measurement failed: {exc}'
+                        d.accepted = config.model == 'none'
+                        d.reason = (f'Alignment skipped; quality unavailable: {exc}' if d.accepted else
+                                    f'Quality measurement failed: {exc}')
                 diagnostics.append(d)
-            report('alignment', min(start+batch_size, len(indices)), len(indices))
-        accepted = [i for i, d in enumerate(diagnostics) if d.accepted and np.isfinite(d.quality)]
+            report('quality' if config.model == 'none' else 'alignment', min(start+batch_size, len(indices)), len(indices))
+        accepted = [i for i, d in enumerate(diagnostics)
+                    if d.accepted and (config.model == 'none' or np.isfinite(d.quality))]
         if not accepted:
             raise ValueError('No exposures passed alignment and quality checks')
         scores = np.array([d.quality for d in diagnostics])
         if ideal_fraction is not None:
             scores /= ideal_fraction
         # Ties always use original cube index, independent of input subset order.
-        ranked = sorted(accepted, key=lambda i: (-scores[i], diagnostics[i].frame_index))
+        ranked = sorted(accepted, key=lambda i: (not np.isfinite(scores[i]),
+                        -scores[i] if np.isfinite(scores[i]) else 0., diagnostics[i].frame_index))
+        unranked = sum(not np.isfinite(scores[i]) for i in accepted)
+        if unranked:
+            warnings.warn(f'No alignment: {unranked}/{len(accepted)} usable exposures have no reliable '
+                          'quality score. They remain in the full stack and follow scored exposures '
+                          'in original index order.', UserWarning, stacklevel=2)
+        if unranked == len(accepted):
+            quality_method = 'unranked'
         output_shape, origin = output_canvas(shape[1:], [diagnostics[i].matrix for i in accepted], output_scale)
         if math.prod(output_shape) > _MAX_OUTPUT_PIXELS:
             raise ValueError('Expanded canvas exceeds the internal pixel limit; inspect alignment shifts or output scale')
@@ -704,7 +739,7 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
             'source_shape': source_shape, 'raw_saturation': saturation,
             'source': str(Path(source).resolve()) if isinstance(source, (str, Path)) else '<array>',
             'hdu': hdu, 'n_input': len(indices), 'reference_index': reference_index,
-            'reference_xy': reference_core.xy.tolist(),
+            'reference_xy': reference_core.xy.tolist() if reference_core is not None else None,
             'reference_anchors': reference_anchors.tolist(),
             'ranked_indices': [diagnostics[i].frame_index for i in ranked],
             'quality_method': quality_method, 'ideal_peak_fraction': ideal_fraction,
@@ -724,7 +759,7 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
     result = StackResult.open(output, verbose=verbose)
     result._report = report
     report('saving', 0, 1)
-    result.lucky_image
+    result.group['5']
     result.all_image
     report('saving', 1, 1)
     report('complete', len(accepted), len(indices))

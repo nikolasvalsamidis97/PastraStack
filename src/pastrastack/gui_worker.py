@@ -14,7 +14,7 @@ SOURCE_PREFIX = 'PASTRA_GUI_SOURCE '
 
 class JobProgress:
     """Monotonic completion of equally weighted steps, not a time estimate."""
-    phases = {'preparation': 0, 'reference': 1, 'alignment': 2, 'resampling': 3, 'saving': 4}
+    phases = {'preparation': 0, 'reference': 1, 'quality_reference': 1, 'alignment': 2, 'quality': 2, 'resampling': 3, 'saving': 4}
     labels = ['Prepare and calibrate', 'Choose reference', 'Align and rank',
               'Resample exposures', 'Save standard stacks']
 
@@ -46,6 +46,10 @@ class JobProgress:
                 self.phase = self.phases[stage]
                 self.fraction = done/max(total, 1)
             label = self.labels[self.phase]
+            if stage == 'quality_reference':
+                label = 'Choose optional quality reference (no alignment)'
+            elif stage == 'quality':
+                label = 'Measure quality (no alignment)'
             if stage not in self.phases:
                 label += f' · {stage}'
             self.emit(f'Observation {self.job+1}/{self.jobs}: {label}',
@@ -60,7 +64,7 @@ def selected_options(options, selection):
     """Apply a preview's reference and anchors to just its own observation."""
     config = options['config']
     points = selection.get('anchors', [])
-    if points:
+    if points and config.model != 'none':
         core = replace(config.core, reference_xy=tuple(points[0]))
         if len(points) >= 2:
             config = replace(config, model='rigid', core=core, reference_anchors=tuple(map(tuple, points)), min_matches=len(points))
@@ -246,6 +250,15 @@ def run_job(job, progress=None):
         title = f'Top {hi:g}%' if lo == 0 else f'{lo:g}–{hi:g}%'
         if lo == 0 and hi == 5:
             title = 'Lucky image · top 5%'
+        if result._metadata['config']['model'] == 'none':
+            import numpy as np
+            measured = dict(zip(map(int, result.diagnostics['frame_index']),
+                                np.isfinite(np.ma.filled(result.diagnostics['quality'], np.nan))))
+            unranked = sum(not measured[int(i)] for i in selected.frame_indices)
+            if lo == 0 and hi == 100:
+                title = 'All usable exposures · no alignment'
+            elif unranked:
+                title = f'Selection {lo:g}–{hi:g}% · includes {unranked} unranked'
         images.append({'path': str(selected.path), 'title': title,
                        'frames': len(selected.frame_indices)})
         if progress and index+1 < len(groups):
@@ -253,7 +266,8 @@ def run_job(job, progress=None):
     metadata = result._metadata
     # Legacy outputs can show explicit coordinates, but do not invent an automatic anchor.
     reference_xy = metadata.get('reference_xy') or metadata.get('config', {}).get('core', {}).get('reference_xy')
-    anchors = metadata.get('reference_anchors') or ([reference_xy] if reference_xy else [])
+    anchors = ([] if metadata['config']['model'] == 'none' else
+               metadata.get('reference_anchors') or ([reference_xy] if reference_xy else []))
     from .diagnostics import quality_summary, comparison_summary
     quality = quality_summary(result, ','.join(groups))
     comparison = comparison_summary(result, quality)
@@ -263,6 +277,7 @@ def run_job(job, progress=None):
             'reference_xy': reference_xy, 'anchors': anchors, 'reference_index': result.reference_index,
             'accepted': len(result.ranked_indices), 'total': len(result.diagnostics),
             'quality': result.quality_method, 'method': result.method,
+            'alignment': metadata['config']['model'],
             'storage': result.storage,
             'groups': groups, 'missing_groups': missing_groups,
             'clip_sigma': result.processing.get('clip_sigma'),

@@ -327,6 +327,13 @@ class PastraStackApp(PlotControlsMixin):
         row = ttk.Frame(top)
         row.pack(fill='x')
         self.selected = tk.StringVar()
+        self.observation_selection = tk.StringVar()
+        ttk.Label(row, text='Observation').pack(side='left', padx=(0, 4))
+        self.observation_selector = help_tip(ttk.Combobox(
+            row, textvariable=self.observation_selection, state='disabled', width=25),
+            'Choose an input observation to preview, or a saved observation to display. Switching saved observations only loads existing images.')
+        self.observation_selector.pack(side='left')
+        self.observation_selector.bind('<<ComboboxSelected>>', self.choose_observation)
         help_tip(ttk.Label(row, text='Groups (%)'), 'Percentage selections, separated by commas. For example: 5, 30, 100 or 10-20. Top 5% is the lucky image.').pack(side='left', padx=(10, 2))
         self.groups = tk.StringVar(value='5, 30, 100')
         entry(row, textvariable=self.groups, width=16).pack(side='left', padx=4, ipady=4)
@@ -334,7 +341,7 @@ class PastraStackApp(PlotControlsMixin):
             'Load saved percentages or calculate missing ones using this result’s original method and rejection settings. Compact results resample originals for new groups. Open result only reads saved images.')
         self.show_button.pack(side='left')
         self.saved_settings = tk.StringVar()
-        ttk.Label(row, textvariable=self.saved_settings).pack(side='left', padx=12)
+        ttk.Label(top, textvariable=self.saved_settings).pack(anchor='w', pady=(4, 0))
         self.summary = tk.StringVar(value='Open a saved result to explore it without running stacking again.')
         preview_bar = ttk.Frame(parent)
         self.preview_bar = preview_bar
@@ -450,6 +457,10 @@ class PastraStackApp(PlotControlsMixin):
         self.calibration.set('')
         self.calibration_status.set('Looking for calibration files in this observation…')
         self.preview_jobs = {}
+        self.view_mode = 'preview'
+        self.preview_selected.set('')
+        self.observation_selector.configure(values=(), state='disabled')
+        self.observation_selection.set('')
         self.observation_choices = {}
         self.refresh_observation_list()
         self.preview_info = None
@@ -598,6 +609,7 @@ class PastraStackApp(PlotControlsMixin):
         if choice.get('anchors') and self.alignment.get() != 'No alignment':
             self.alignment.set('Multiple stars · rotation + shift' if len(choice['anchors']) >= 2 else 'Single star · translation')
         self.view_mode = 'preview'
+        self.refresh_observation_selector()
         self.figure.clear()
         self.overlay_artists = []
         ax = self.figure.add_subplot()
@@ -820,6 +832,25 @@ class PastraStackApp(PlotControlsMixin):
         self.watch_status.set(f'Processing {Path(source).name} · {len(self.watch_queue)} queued')
         self.start_job(job)
 
+    def refresh_observation_selector(self):
+        preview = self.view_mode == 'preview'
+        jobs = self.preview_jobs if preview else self.jobs
+        self.observation_selector.configure(values=list(jobs),
+            state='readonly' if jobs and not self.busy else 'disabled')
+        self.observation_selection.set(self.preview_selected.get() if preview else self.selected.get())
+
+    def choose_observation(self, event=None):
+        if self.busy:
+            return
+        name = self.observation_selection.get()
+        if self.view_mode == 'preview' and name in self.preview_jobs:
+            self.preview_selected.set(name)
+            self.load_preview(0)
+        elif self.view_mode == 'result' and name in self.jobs:
+            self.selected.set(name)
+            self.start_job({'action': 'open', 'path': self.jobs[name], 'groups': self.groups.get(),
+                            'keep_batch': True, 'create_groups': False})
+
     def show_groups(self):
         name = self.selected.get()
         if not self.busy and name in self.jobs:
@@ -836,6 +867,7 @@ class PastraStackApp(PlotControlsMixin):
         for button in [self.stack_all_button, *self.observation_buttons]:
             button.configure(state='disabled' if busy or self.watching else 'normal')
         self.show_button.configure(state='normal' if self.jobs and not busy else 'disabled')
+        self.refresh_observation_selector()
         for button in self.preview_buttons:
             button.configure(state='normal' if self.source is not None and not busy else 'disabled')
 
@@ -992,6 +1024,7 @@ class PastraStackApp(PlotControlsMixin):
         self.tabs.select(self.image_tab)
         self.render_diagnostics(result)
         self.view_mode = 'result'
+        self.refresh_observation_selector()
         self.result_anchors = result.get('anchors', [])
         self.figure.clear()
         self.overlay_artists = []

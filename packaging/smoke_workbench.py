@@ -66,7 +66,9 @@ def main():
                 assert app.selected_observations() is None
                 assert Path(app.output.get()).parent == folder
                 assert Path(app.output.get()).name == 'PastraStack_results'
-                assert not hasattr(app, 'observations') and not hasattr(app, 'preview_combo')
+                assert app.observation_selector.winfo_manager() == 'pack'
+                assert app.observation_selector.instate(['readonly'])
+                assert app.observation_selection.get() == app.preview_selected.get()
                 if not app.browser.tree.exists(str(folder/'science.fits')):
                     root.after(100, step)
                     return
@@ -220,6 +222,15 @@ def main():
                 state = 10
             elif state == 10:
                 assert len(app.observation_choices) == 2
+                assert tuple(app.observation_selector['values']) == tuple(app.preview_jobs)
+                app.observation_selection.set(list(app.preview_jobs)[1])
+                app.observation_selector.event_generate('<<ComboboxSelected>>')
+                assert app.busy
+                assert app.observation_selector.instate(['disabled'])
+                state = 101
+            elif state == 101:
+                assert app.preview_selected.get() == list(app.preview_jobs)[1]
+                assert app.preview_info['index'] == 0
                 assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'normal'
                 assert app.astrometry.data is not None  # New raw input keeps the saved stack available.
                 app.stack_all_button.invoke()
@@ -254,6 +265,13 @@ def main():
                 state = 12
             elif state == 12:
                 assert set(app.jobs) == set(app.selected_observations())
+                assert tuple(app.observation_selector['values']) == tuple(app.jobs)
+                # Choosing saved observations must not compute absent groups.
+                from unittest.mock import patch
+                with patch.object(app, 'start_job') as open_job:
+                    app.observation_selector.event_generate('<<ComboboxSelected>>')
+                assert open_job.call_args.args[0]['create_groups'] is False
+                assert open_job.call_args.args[0]['keep_batch'] is True
                 assert len(app.astrometry.images) == 6
                 app.astrometry.selected.set(list(app.astrometry.labels)[-1])
                 app.astrometry.show_selected()

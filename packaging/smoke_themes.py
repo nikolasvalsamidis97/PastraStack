@@ -46,6 +46,15 @@ def main():
             for _ in range(3):
                 app.dark_switch.invoke(); root.update()
                 assert app.theme.mode=='dark' and not app.theme.enabled
+                # Active-state changes must retain panel-coloured corner backing.
+                for workspace in (app.astrometry, app.binary):
+                    for action in ('Pan', 'Zoom'):
+                        button = workspace.navigation_buttons[action]
+                        button.invoke()
+                        assert button.cget('style') == 'Panel.Active.TButton'
+                        assert app.theme.style.lookup(button.cget('style'),'background') == DARK['surface']
+                        button.invoke()
+                        assert button.cget('style') == 'Panel.TButton'
                 assert app.browser.result_name_entry.cget('background')==DARK['field']
                 assert app.browser.result_name_entry.cget('insertbackground')==DARK['fg']
                 assert artist.get_cmap().name=='gray'

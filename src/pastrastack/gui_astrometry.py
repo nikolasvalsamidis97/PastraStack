@@ -11,6 +11,7 @@ import numpy as np
 from .gui_tooltips import help_tip
 from .gui_shell import Card
 from .gui_plot_controls import PlotControlsMixin
+from .gui_theme import set_button_active
 
 
 class AstrometryWorkspace(PlotControlsMixin):
@@ -399,7 +400,7 @@ class AstrometryWorkspace(PlotControlsMixin):
 
     def refresh_navigation(self):
         super().refresh_navigation()
-        self.remove_button.configure(style='Active.TButton' if self.removing_stars else 'TButton')
+        set_button_active(self.remove_button, self.removing_stars)
 
     def toggle_north_up(self):
         if self.busy or self.data is None:
@@ -433,7 +434,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         active = self.north_up.get()
         ax.set_xlabel('View x (pixels · east left)' if active else 'Stack x (pixels)')
         ax.set_ylabel('View y (pixels · north up)' if active else 'Stack y (pixels)')
-        self.north_button.configure(style='Active.TButton' if active else 'TButton')
+        set_button_active(self.north_button, active)
         self.update_copy_buttons()
         if changed or reset:
             ax.set_xlim(bounds[:2]); ax.set_ylim(bounds[2:])

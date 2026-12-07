@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import numpy as np
 from .gui_tooltips import help_tip
+from .gui_theme import set_button_active
 
 
 class PlotControlsMixin:
@@ -116,8 +117,8 @@ class PlotControlsMixin:
 
     def refresh_navigation(self):
         mode = str(self.toolbar.mode)
-        self.navigation_buttons['Pan'].configure(style='Active.TButton' if mode == 'pan/zoom' else 'TButton')
-        self.navigation_buttons['Zoom'].configure(style='Active.TButton' if mode == 'zoom rect' else 'TButton')
+        set_button_active(self.navigation_buttons['Pan'], mode == 'pan/zoom')
+        set_button_active(self.navigation_buttons['Zoom'], mode == 'zoom rect')
         self.navigation_hint.set('Select stars: click to add/remove' if self._navigation_pick.get() else
                                  'Pan active · drag with left button' if mode == 'pan/zoom' else
                                  'Zoom active · drag a rectangle' if mode == 'zoom rect' else

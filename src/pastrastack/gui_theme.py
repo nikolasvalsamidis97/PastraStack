@@ -16,6 +16,12 @@ RED = dict(bg='#100202', surface='#190404', field='#200606', fg='#d56b6b', muted
 PALETTES = {'light': LIGHT, 'dark': DARK, 'observation': RED}
 
 
+def set_button_active(button, active):
+    """Preserve the surface behind rounded corners when toggling a button."""
+    prefix = 'Panel.' if str(button.cget('style')).startswith('Panel.') else ''
+    button.configure(style=prefix + ('Active.TButton' if active else 'TButton'))
+
+
 class ObservationTheme:
     """Keep the observation API while applying a complete palette to every mode."""
     def __init__(self, root):

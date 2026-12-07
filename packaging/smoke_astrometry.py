@@ -77,7 +77,7 @@ def main():
                 a.navigation_buttons['Pan'].invoke()
                 a.remove_button.invoke()
                 assert a.removing_stars and not a.pick.get() and not a.toolbar.mode
-                assert a.remove_button.cget('style') == 'Active.TButton'
+                assert a.remove_button.cget('style') == 'Panel.Active.TButton'
                 # Empty space cannot accidentally add a new candidate.
                 a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=0.,ydata=0.))
                 assert len(a.points)==8
@@ -200,7 +200,7 @@ def main():
                 a.reset_display()
                 assert a.black.get()=='5' and a.stretch.get()=='Asinh'
                 a.navigation_buttons['Pan'].invoke(); assert a.toolbar.mode and not a.pick.get()
-                assert a.navigation_buttons['Pan'].cget('style') == 'Active.TButton'
+                assert a.navigation_buttons['Pan'].cget('style') == 'Panel.Active.TButton'
                 a.pick.set(True); a.select_mode(); assert not a.toolbar.mode
                 app.theme_switch.invoke();root.update()
                 app.theme_switch.invoke();root.update()
@@ -215,7 +215,7 @@ def main():
                 # cursor readout, row selection and Home in the rotated view.
                 a.north_button.invoke(); root.update()
                 assert a.north_up.get() and a.solution is solution
-                assert a.north_button.cget('style') == 'Active.TButton'
+                assert a.north_button.cget('style') == 'Panel.Active.TButton'
                 view = a._view_transform.transform([row['x'], row['y']])
                 ring = next(artist for artist in a.overlays if hasattr(artist, 'get_markersize') and artist.get_markersize()==23)
                 np.testing.assert_allclose([ring.get_xdata()[0],ring.get_ydata()[0]], view)
@@ -237,6 +237,7 @@ def main():
                 np.testing.assert_array_equal(fits.getdata(folder/'north.fits'), image)
                 a.north_button.invoke()
                 assert not a.north_up.get()
+                assert a.north_button.cget('style') == 'Panel.TButton'
                 np.testing.assert_allclose(a._view_transform.get_matrix(), np.eye(3))
                 # Removal must translate the displayed point back to stack pixels.
                 a.north_button.invoke()

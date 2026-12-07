@@ -71,6 +71,12 @@ To calibrate a stack:
    The **Home**, **Back**, **Forward**, **Pan**, **Zoom**, **Save figure** and **Display**
    controls are shared with Align and stack. Stretch, palette, brightness,
    contrast and black/white percentiles change visualization only.
+   **North up**, beside **Copy ICRS coordinates**, toggles north up and east left
+   at the image centre. It becomes available with a Gaia solution or celestial
+   FITS WCS; click again to restore camera orientation. The full image and star
+   overlays rotate together, including a reflection if needed for camera parity.
+   Cursor x/y, CSV coordinates and saved FITS pixels remain on the original stack
+   grid. Switching orientation resets pan/zoom history.
 6. **Save calibrated FITS** writes a new image with celestial WCS, pixel scale,
    north angle, formal 1-sigma uncertainties, an `ASTROMETRY` match table and
    `ASTROCOV` fit covariance. Original pixels and other HDUs are preserved;

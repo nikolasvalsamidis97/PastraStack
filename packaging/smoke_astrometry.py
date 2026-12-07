@@ -68,6 +68,7 @@ def main():
                 assert list(a.navigation_buttons) == list(app.navigation_buttons)
                 a.cursor_moved(SimpleNamespace(inaxes=a.figure.axes[0],xdata=50.,ydata=60.))
                 assert 'unavailable' in a.coordinates.get() and '50.00' in a.coordinates.get()
+                assert a.north_button.instate(['disabled'])
                 a.find_stars();state=1
             elif state==1:
                 assert len(a.points)==8
@@ -210,12 +211,43 @@ def main():
                 assert saved.is_file()
                 np.testing.assert_array_equal(fits.getdata(saved),image)
                 assert fits.getheader(saved)['ASTNMAT']==8
+                # North-up is display-only, including markers, inverse clicks,
+                # cursor readout, row selection and Home in the rotated view.
+                a.north_button.invoke(); root.update()
+                assert a.north_up.get() and a.solution is solution
+                assert a.north_button.cget('style') == 'Active.TButton'
+                view = a._view_transform.transform([row['x'], row['y']])
+                ring = next(artist for artist in a.overlays if hasattr(artist, 'get_markersize') and artist.get_markersize()==23)
+                np.testing.assert_allclose([ring.get_xdata()[0],ring.get_ydata()[0]], view)
+                np.testing.assert_allclose(a.artists[0].get_transform().transform([row['x'],row['y']]), ax.transData.transform(view))
+                a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=view[0],ydata=view[1]))
+                assert a._selected_match == int(row['image_index']) and a.solution is solution
+                a.cursor_moved(SimpleNamespace(inaxes=ax,xdata=view[0],ydata=view[1]))
+                np.testing.assert_allclose(a._cursor_xy, [row['x'],row['y']])
+                ax.set_xlim(0,20); ax.set_ylim(0,20)
+                a.highlight_match()
+                assert min(ax.get_xlim()) <= view[0] <= max(ax.get_xlim())
+                assert min(ax.get_ylim()) <= view[1] <= max(ax.get_ylim())
+                a.toolbar.home()
+                np.testing.assert_allclose([*ax.get_xlim(),*ax.get_ylim()], a._view_bounds)
+                np.testing.assert_array_equal(a.data,image)
+                # Saving while rotated still writes the original pixels/WCS.
+                with patch('pastrastack.gui_astrometry.filedialog.asksaveasfilename',return_value=str(folder/'north.fits')):
+                    a.save()
+                np.testing.assert_array_equal(fits.getdata(folder/'north.fits'), image)
+                a.north_button.invoke()
+                assert not a.north_up.get()
+                np.testing.assert_allclose(a._view_transform.get_matrix(), np.eye(3))
+                # Removal must translate the displayed point back to stack pixels.
+                a.north_button.invoke()
                 # Removing a reference invalidates its old calibration/table.
                 a.toolbar.home()
                 point = a.points[0]
                 a.remove_button.invoke()
-                a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=point['x'],ydata=point['y']))
+                view = a._view_transform.transform([point['x'],point['y']])
+                a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=view[0],ydata=view[1]))
                 assert len(a.points)==7 and a.solution is None
+                assert not a.north_up.get() and a.north_button.instate(['disabled'])
                 assert a.copy_coords_button.instate(['disabled']) and not a._cell_copy_buttons
                 assert not a.matches.get_children() and a.save_button.instate(['disabled'])
                 a.date.set('2026-03-21');assert a.solution is None
@@ -231,6 +263,8 @@ def main():
                 a.selected.set('Calibrated'); a.show_selected()
                 a.cursor_moved(SimpleNamespace(inaxes=a.figure.axes[0],xdata=45.3,ydata=40.2))
                 assert 'ICRS  RA' in a.coordinates.get() and 'unavailable' not in a.coordinates.get()
+                assert a.north_button.instate(['!disabled'])
+                a.north_button.invoke(); assert a.north_up.get()
                 assert not errors,errors
                 completed.append(True);root.destroy();return
             root.after(100,step)

@@ -23,6 +23,9 @@ class AstrometryWorkspace(PlotControlsMixin):
         self._selected_match = None
         self._header_wcs = None
         self._cursor_xy = None
+        from matplotlib.transforms import Affine2D
+        self._view_transform = Affine2D()
+        self._view_bounds = None
         self.images = {}
         self.current_path = None
         self.data = None
@@ -127,7 +130,13 @@ class AstrometryWorkspace(PlotControlsMixin):
         viewer_actions.columnconfigure(0,weight=1)
         self.copy_coords_button = help_tip(ttk.Button(viewer_actions,text='Copy ICRS coordinates',command=self.copy_coordinates,state='disabled'),
             'Select a matched star on the plot or in the list, then copy its ICRS position as HH MM SS.ssss ±DD MM SS.sss for Aladin’s search box. Positions refer to the observation epoch.')
-        self.copy_coords_button.grid(row=0,column=1,sticky='e',padx=(8,0))
+        self.copy_coords_button.grid(row=0,column=2,sticky='e',padx=(8,0))
+        self.north_up = tk.BooleanVar(value=False)
+        self.north_button = help_tip(ttk.Button(viewer_actions, text='North up',
+            command=self.toggle_north_up, state='disabled'),
+            'Toggle north up / east left at the image centre. Requires a Gaia solution or celestial FITS WCS. '
+            'Display only: saved pixels and reference coordinates stay unchanged. Click again for camera orientation.')
+        self.north_button.grid(row=0,column=1,sticky='e',padx=(8,0))
         self.coordinates = tk.StringVar(value='ICRS: load a calibrated image or match Gaia.')
         help_tip(ttk.Label(viewer_actions, textvariable=self.coordinates, anchor='w', padding=(0, 4),wraplength=430),
                  'Cursor position in ICRS: RA in hours:minutes:seconds and declination in degrees:minutes:seconds. '
@@ -262,6 +271,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         ax.set_xlabel('Stack x (pixels)')
         ax.set_ylabel('Stack y (pixels)')
         self.toolbar.update()
+        self.update_orientation(reset=True)
         self.reset_display()
         self.update_coordinates()
         self.status.set('Select at least three isolated stars, preferably six or more, then Match Gaia.')
@@ -352,6 +362,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.matches.delete(*self.matches.get_children())
         self.solution = None
         self._selected_match = None
+        self.update_orientation()
         self.update_coordinates()
         self.save_button.configure(state='disabled')
         self.update_copy_buttons()
@@ -390,6 +401,49 @@ class AstrometryWorkspace(PlotControlsMixin):
         super().refresh_navigation()
         self.remove_button.configure(style='Active.TButton' if self.removing_stars else 'TButton')
 
+    def toggle_north_up(self):
+        if self.busy or self.data is None:
+            return
+        self.north_up.set(not self.north_up.get())
+        self.update_orientation(reset=True)
+        self.draw_stars()
+
+    def update_orientation(self, *, reset=False):
+        """Change only the artist transform; all science/clicks use stack pixels."""
+        from matplotlib.transforms import Affine2D
+        wcs = self.solution.wcs if self.solution is not None else self._header_wcs
+        if wcs is None:
+            self.north_up.set(False)
+        transform = Affine2D()
+        if self.data is None or not self.figure.axes:
+            return
+        height, width = self.data.shape
+        bounds = (-.5, width-.5, -.5, height-.5)
+        if self.north_up.get():
+            from .gui_orientation import north_up_transform
+            try:
+                transform, bounds = north_up_transform(wcs, self.data.shape)
+            except (ValueError, TypeError, AttributeError) as exc:
+                self.north_up.set(False)
+                self.status.set(f'Cannot orient this image: {exc}')
+        changed = not np.allclose(transform.get_matrix(), self._view_transform.get_matrix())
+        self._view_transform, self._view_bounds = transform, bounds
+        ax = self.figure.axes[0]
+        self.artists[0].set_transform(transform + ax.transData)
+        active = self.north_up.get()
+        ax.set_xlabel('View x (pixels · east left)' if active else 'Stack x (pixels)')
+        ax.set_ylabel('View y (pixels · north up)' if active else 'Stack y (pixels)')
+        self.north_button.configure(style='Active.TButton' if active else 'TButton')
+        self.update_copy_buttons()
+        if changed or reset:
+            ax.set_xlim(bounds[:2]); ax.set_ylim(bounds[2:])
+            # Discard zoom history expressed in the previous orientation.
+            self.toolbar.update()
+            self.toolbar.push_current()
+            self._cursor_xy = None
+            self.update_coordinates()
+        self.canvas.draw_idle()
+
     def select_star(self, event):
         if (self.busy or self.data is None or self.toolbar.mode
                 or event.button != 1 or event.inaxes not in self.figure.axes
@@ -398,13 +452,14 @@ class AstrometryWorkspace(PlotControlsMixin):
         if not (self.pick.get() or self.removing_stars or self.solution is not None):
             return
         from .astrometry import centroid, CalibrationError
-        location = np.array([event.xdata,event.ydata])
+        view_location = np.array([event.xdata,event.ydata])
+        location = self._view_transform.inverted().transform(view_location)
         if self.points:
             # Hit-test the visible marker, independent of image zoom and drizzle
             # scale. Where markers overlap, remove only the closest one.
             transform = event.inaxes.transData
-            positions = transform.transform([[p['x'], p['y']] for p in self.points])
-            distances = np.linalg.norm(positions-transform.transform(location), axis=1)
+            positions = transform.transform(self._view_transform.transform([[p['x'], p['y']] for p in self.points]))
+            distances = np.linalg.norm(positions-transform.transform(view_location), axis=1)
             i = int(np.argmin(distances))
             if distances[i] <= 8*self.figure.dpi/72:
                 if self.solution is not None and not self.removing_stars:
@@ -444,25 +499,28 @@ class AstrometryWorkspace(PlotControlsMixin):
         matched=set() if self.solution is None else set(self.solution.matches['image_index'])
         for i,p in enumerate(self.points,1):
             color='#35a66b' if i in matched else '#d89100'
-            self.overlays.extend(ax.plot(p['x'],p['y'],'o',mfc='none',mec=color,ms=12))
-            label = ax.text(p['x']+6,p['y']+6,str(i),color=color,fontsize=10,clip_on=True)
+            x, y = self._view_transform.transform([p['x'],p['y']])
+            self.overlays.extend(ax.plot(x,y,'o',mfc='none',mec=color,ms=12))
+            label = ax.text(x+6,y+6,str(i),color=color,fontsize=10,clip_on=True)
             label.set_in_layout(False)
             self.overlays.append(label)
         if self.solution is not None:
             t=self.solution.matches
-            self.overlays.extend(ax.plot(t['predicted_x'],t['predicted_y'],'+',color='#007bbc',ms=9))
+            predicted = self._view_transform.transform(np.column_stack([t['predicted_x'],t['predicted_y']]))
+            self.overlays.extend(ax.plot(predicted[:,0],predicted[:,1],'+',color='#007bbc',ms=9))
         else:
             self.status.set(f'{len(self.points)} stars selected · at least 3 required; 6 or more recommended.')
         if self.solution is not None and self._selected_match is not None:
             selected = self.solution.matches[self.solution.matches['image_index'] == self._selected_match]
             if len(selected):
                 row = selected[0]
-                self.overlays.extend(ax.plot(row['x'], row['y'], 'o', mfc='none', mec='#cf25bd',
+                x, y = self._view_transform.transform([row['x'], row['y']])
+                self.overlays.extend(ax.plot(x, y, 'o', mfc='none', mec='#cf25bd',
                                              mew=2.5, ms=23, zorder=10, scalex=False, scaley=False))
-                left = row['x'] > np.mean(ax.get_xlim())
-                below = row['y'] > np.mean(ax.get_ylim())
+                left = x > np.mean(ax.get_xlim())
+                below = y > np.mean(ax.get_ylim())
                 label = ax.annotate(f"Star {int(row['image_index'])} · Gaia {int(row['source_id'])}",
-                    (row['x'], row['y']), xytext=(-12 if left else 12, -15 if below else 15),
+                    (x, y), xytext=(-12 if left else 12, -15 if below else 15),
                     ha='right' if left else 'left', va='top' if below else 'bottom',
                     textcoords='offset points', fontsize=10,
                     color='#cf25bd', zorder=11, annotation_clip=True,
@@ -488,6 +546,7 @@ class AstrometryWorkspace(PlotControlsMixin):
     def _reveal_position(self, x, y):
         """Keep the zoom level; pan only when the selected star is off-screen."""
         ax = self.figure.axes[0]
+        x, y = self._view_transform.transform([x, y])
         xlim, ylim = ax.get_xlim(), ax.get_ylim()
         if min(xlim) <= x <= max(xlim) and min(ylim) <= y <= max(ylim):
             return
@@ -497,15 +556,16 @@ class AstrometryWorkspace(PlotControlsMixin):
             bounds = (center-width/2, center+width/2)
             return bounds[::-1] if old[0] > old[1] else bounds
         self.toolbar.push_current()
-        ax.set_xlim(limits(xlim, x, self.data.shape[1]))
-        ax.set_ylim(limits(ylim, y, self.data.shape[0]))
+        bounds = self._view_bounds
+        ax.set_xlim(limits(xlim, x, bounds[1]-bounds[0]))
+        ax.set_ylim(limits(ylim, y, bounds[3]-bounds[2]))
         self.toolbar.push_current()
 
     def cursor_moved(self, event):
         if self.data is None or event.inaxes not in self.figure.axes or event.xdata is None or event.ydata is None:
             self.cursor_left()
             return
-        x, y = float(event.xdata), float(event.ydata)
+        x, y = self._view_transform.inverted().transform([event.xdata, event.ydata])
         h, w = self.data.shape
         self._cursor_xy = (x, y) if -.5 <= x < w-.5 and -.5 <= y < h-.5 else None
         self.update_coordinates()
@@ -544,6 +604,8 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.update_copy_buttons()
 
     def update_copy_buttons(self):
+        self.north_button.configure(state='normal' if not self.busy and self.data is not None
+                                    and (self.solution is not None or self._header_wcs is not None) else 'disabled')
         enabled = self.solution is not None and not self.busy and self._selected_match is not None
         self.copy_coords_button.configure(state='normal' if enabled else 'disabled')
         self.refresh_copy_buttons()
@@ -660,6 +722,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                         self.draw_stars()
                     else:
                         self.solution=value[1]
+                        self.update_orientation()
                         self._selected_match = None
                         self.update_coordinates()
                         r=self.solution

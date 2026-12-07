@@ -12,6 +12,12 @@ from .gui_shell import Card
 from .gui_plot_controls import PlotControlsMixin
 
 
+# Tk 8.6's macOS chooser can abort the process when a compound extension
+# ("fits.gz") cannot be converted to a native file type. Use the final gzip
+# extension instead; Astropy still validates the selected file as FITS.
+_FITS_FILETYPES = [('FITS', ('*.fits', '*.fit', '*.fts', '*.gz'))]
+
+
 class BinaryWorkspace(PlotControlsMixin):
     def __init__(self, parent, app):
         from matplotlib.figure import Figure
@@ -306,7 +312,7 @@ class BinaryWorkspace(PlotControlsMixin):
 
     def open_image(self):
         path = filedialog.askopenfilename(parent=self.app.root, title='Open stacked FITS',
-            initialdir=self.app.history.start('result'), filetypes=[('FITS', '*.fits *.fit *.fts *.fits.gz')])
+            initialdir=self.app.history.start('result'), filetypes=_FITS_FILETYPES)
         if path:
             self.app.history.remember('result', Path(path).parent)
             self.images[str(Path(path).resolve())] = Path(path).name
@@ -317,7 +323,7 @@ class BinaryWorkspace(PlotControlsMixin):
     def open_psf(self):
         if self.busy or self.data is None: return
         path = filedialog.askopenfilename(parent=self.app.root, title='Choose empirical PSF reference',
-            initialdir=self.app.history.start('psf'), filetypes=[('FITS', '*.fits *.fit *.fts *.fits.gz')])
+            initialdir=self.app.history.start('psf'), filetypes=_FITS_FILETYPES)
         if not path: return
         if str(Path(path).resolve()) == self.current_path:
             self.same_psf()

@@ -52,7 +52,7 @@ def main():
         app.workspaces.tab(app.binary_workspace, state='normal')
         app.workspaces.select(app.binary_workspace)
         assert list(b.navigation_buttons) == list(app.navigation_buttons) == list(app.astrometry.navigation_buttons)
-        b.navigation_buttons['Pan'].invoke()
+        b.navigate('pan')
         assert b.toolbar.mode and not b.pick.get()
         b.pick.set(True); b.select_mode()
         assert not b.toolbar.mode
@@ -62,10 +62,20 @@ def main():
             b.role_changed()
             b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax,
                                           xdata=point[0], ydata=point[1]))
+        assert b.active_marker == 'PSF reference'
+        np.testing.assert_allclose(b.points['PSF reference'], ref, atol=.02)
+        old = np.array(b.points['A'])
+        b.pick_existing_marker(SimpleNamespace(xdata=old[0], ydata=old[1]))
+        assert b.active_marker == 'A'
+        b.nudge_marker(SimpleNamespace(key='right'))
+        np.testing.assert_allclose(b.points['A'], old+[1,0])
+        b.nudge_marker(SimpleNamespace(key='left'))
+        np.testing.assert_allclose(b.points['A'], old)
+        b.active_marker = 'PSF reference'; b.draw_markers()
         assert len(b.plot_tabs.tabs()) == 4
         assert str(b.plot_pages['selection']) not in b.plot_tabs.tabs()
         assert all(len(figure.axes) == 1 for figure in b.plot_figures.values())
-        assert len(b.selection_ax.lines) == 3  # A, B and reference share one image.
+        assert len(b.selection_ax.lines) == 4, (len(b.selection_ax.lines), b.points, b.active_marker)  # A, B and reference share one image.
         b.selection_ax.set_xlim(40, 90); b.selection_ax.set_ylim(50, 100)
         b.role.set('A'); b.role_changed()
         np.testing.assert_allclose(b.selection_ax.get_xlim(), [40, 90])
@@ -79,6 +89,9 @@ def main():
         root.update()
         picker = b.reference_picker
         assert picker.panel.winfo_ismapped() and not picker.collapsed
+        assert all(c.winfo_ismapped() for c in picker._corners)
+        assert picker._corners[0].winfo_x() == 0
+        assert picker._corners[-1].winfo_x() + 16 == picker.panel.winfo_width()
         assert len(b.selection_ax.lines) == 2
         np.testing.assert_array_equal(b.selection_ax.images[0].get_array(), image)
         np.testing.assert_array_equal(picker.ax.images[0].get_array(), reference_image)
@@ -87,16 +100,30 @@ def main():
         b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax, xdata=42.3, ydata=51.2))
         assert 'PSF reference' not in b.points
         click = SimpleNamespace(button=1, inaxes=picker.ax, xdata=42.3, ydata=51.2)
-        picker.buttons['Pan'].invoke(); picker.pick(click)
+        picker.navigate('pan'); picker.pick(click)
         assert 'PSF reference' not in b.points
-        picker.buttons['Select star'].invoke(); picker.pick(click)
+        picker.select_mode(); picker.pick(click)
         np.testing.assert_allclose(b.points['PSF reference'], [42.3, 51.2], atol=.02)
-        assert len(picker.ax.lines) == 1 and len(b.selection_ax.lines) == 2
+        assert len(picker.ax.lines) == 2 and len(b.selection_ax.lines) == 2
+        reference_before = np.array(b.points['PSF reference'])
+        b.nudge_marker(SimpleNamespace(key='up'), external=True)
+        np.testing.assert_allclose(b.points['PSF reference'], reference_before+[0,1])
+        b.nudge_marker(SimpleNamespace(key='down'), external=True)
         reference_xy = b.points['PSF reference']
+        # An external reference role must not block selecting target markers.
+        b.role.set('PSF reference')
+        old_a = b.points['A']
+        b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax,
+                                     xdata=old_a[0], ydata=old_a[1]))
+        assert b.active_marker == 'A'
+        assert b.points['A'] == old_a
+        b.active_marker = 'PSF reference'
+        b.role.set('PSF reference')
+        b.draw_markers()
         picker.ax.set_xlim(30, 55); picker.ax.set_ylim(40, 65)
         picker.toggle_button.invoke(); root.update()
         assert picker.collapsed and not picker.body.winfo_ismapped()
-        assert picker.panel.winfo_height() == 48
+        assert picker.panel.winfo_height() >= picker.header.winfo_reqheight() + 36
         assert b.points['PSF reference'] == reference_xy
         picker.toggle_button.invoke(); root.update()
         assert picker.body.winfo_ismapped()
@@ -119,7 +146,7 @@ def main():
         root.update()
         assert not picker.panel.winfo_ismapped()
         b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax, xdata=ref[0], ydata=ref[1]))
-        assert len(b.selection_ax.lines) == 3 and b.psf_data is None
+        assert len(b.selection_ax.lines) == 4 and b.psf_data is None
         b.toolbar.home()
         np.testing.assert_allclose(b.selection_ax.get_xlim(), [-.5, image.shape[1]-.5])
         b.fit()
@@ -155,11 +182,11 @@ def main():
             b.draw_residual(b.preview)
             np.testing.assert_allclose(b.data_ax.get_xlim(), [10, 25])
             assert b.plot_tabs.select() == str(b.plot_pages['data'])
-            b.navigation_buttons['Home'].invoke()
+            b.toolbar.home()
             np.testing.assert_allclose(b.data_ax.get_xlim(), [-.5, b.preview['data'].shape[1]-.5])
             np.testing.assert_allclose(b.selection_ax.get_xlim(), target_view)
             with patch.object(b.plot_toolbars['data'], 'save_figure') as save_active:
-                b.navigation_buttons['Save figure'].invoke()
+                b.navigation_buttons['Save image'].invoke()
                 save_active.assert_called_once()
             b.pick.set(True); b.select_mode()
             assert b.figure is b.plot_figures['selection']

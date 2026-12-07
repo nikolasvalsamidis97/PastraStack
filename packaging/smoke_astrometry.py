@@ -64,7 +64,7 @@ def main():
                 root.after(100,step);return
             if state==0:
                 assert a.workspace_panes.sashpos(0)>=300
-                assert list(a.navigation_buttons) == ['Home','Back','Forward','Pan','Zoom','Save figure']
+                assert list(a.navigation_buttons) == ['Save image']
                 assert list(a.navigation_buttons) == list(app.navigation_buttons)
                 a.cursor_moved(SimpleNamespace(inaxes=a.figure.axes[0],xdata=50.,ydata=60.))
                 assert 'unavailable' in a.coordinates.get() and '50.00' in a.coordinates.get()
@@ -74,7 +74,7 @@ def main():
                 assert len(a.points)==8
                 original_points = list(a.points)
                 ax = a.figure.axes[0]
-                a.navigation_buttons['Pan'].invoke()
+                a.navigate('pan')
                 a.remove_button.invoke()
                 assert a.removing_stars and not a.pick.get() and not a.toolbar.mode
                 assert a.remove_button.cget('style') == 'Panel.Active.TButton'
@@ -88,7 +88,7 @@ def main():
                     click = ax.transData.inverted().transform(screen+[5*a.figure.dpi/72,0])
                     a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=click[0],ydata=click[1]))
                 assert len(a.points)==6 and a.removing_stars
-                a.navigation_buttons['Zoom'].invoke()
+                a.navigate('zoom')
                 assert not a.removing_stars and a.toolbar.mode
                 a.remove_button.invoke(); assert a.removing_stars and not a.toolbar.mode
                 a.pick.set(True); a.select_mode(); assert not a.removing_stars
@@ -199,8 +199,7 @@ def main():
                 np.testing.assert_array_equal(a.data,image)
                 a.reset_display()
                 assert a.black.get()=='5' and a.stretch.get()=='Asinh'
-                a.navigation_buttons['Pan'].invoke(); assert a.toolbar.mode and not a.pick.get()
-                assert a.navigation_buttons['Pan'].cget('style') == 'Panel.Active.TButton'
+                a.navigate('pan'); assert a.toolbar.mode and not a.pick.get()
                 a.pick.set(True); a.select_mode(); assert not a.toolbar.mode
                 app.theme_switch.invoke();root.update()
                 app.theme_switch.invoke();root.update()

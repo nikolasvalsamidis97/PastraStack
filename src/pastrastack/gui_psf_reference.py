@@ -6,7 +6,6 @@ from tkinter import ttk
 import numpy as np
 
 from .gui_shell import Card
-from .gui_theme import set_button_active
 from .gui_tooltips import help_tip
 
 
@@ -17,10 +16,16 @@ class ReferencePicker:
         self.parent, self.workspace = parent, workspace
         self.path = None
         self.collapsed = False
-        self.panel = Card(parent, padding=10)
+        self.panel = Card(parent, padding=18)
+        self.panel._appearance_inset = True
+        self._corner_pending = None
+        self._corners = [tk.Label(self.panel, borderwidth=0, highlightthickness=0)
+                         for _ in range(4)]
+        self.panel.bind('<Configure>', self.refresh_corners, add='+')
+        workspace.plot_canvases['selection'].mpl_connect('draw_event', self.refresh_corners)
         self.panel.columnconfigure(0, weight=1)
         self.panel.rowconfigure(1, weight=1)
-        header = ttk.Frame(self.panel)
+        header = self.header = ttk.Frame(self.panel)
         header.grid(row=0, column=0, sticky='ew')
         header.columnconfigure(0, weight=1)
         self.title = ttk.Label(header, text='Reference PSF', style='Section.TLabel')
@@ -42,14 +47,13 @@ class ReferencePicker:
         controls = ttk.Frame(self.body)
         controls.grid(row=2, column=0, sticky='ew', pady=(4, 0))
         self.toolbar = NavigationToolbar2Tk(self.canvas, controls, pack_toolbar=False)
-        self.buttons = {}
-        for col, (name, action) in enumerate([
-                ('Home', self.toolbar.home), ('Pan', lambda: self.navigate('pan')),
-                ('Zoom', lambda: self.navigate('zoom')), ('Select star', self.select_mode)]):
-            button = ttk.Button(controls, text=name, command=action, width=0, padding=(4, 5))
-            button.grid(row=0, column=col, sticky='ew', padx=1)
-            controls.columnconfigure(col, weight=1)
-            self.buttons[name] = button
+        button = ttk.Button(controls, text='Save image', command=self.toolbar.save_figure)
+        button.pack(side='left')
+        self.buttons = {'Save image': button}
+        from .gui_plot_gestures import install_plot_gestures
+        install_plot_gestures(self.canvas)
+        help_tip(self.canvas.get_tk_widget(), 'Click the star to find its centre. Click its marker, then use arrow keys to move it one pixel. Right-drag to pan; scroll to zoom.')
+        self.canvas.mpl_connect('key_press_event', lambda event: self.workspace.nudge_marker(event, external=True))
         self.canvas.mpl_connect('button_press_event', self.pick)
         self.parent.bind('<Configure>', self.position, add='+')
         self.workspace.app.theme.apply_widgets(self.panel)
@@ -60,9 +64,52 @@ class ReferencePicker:
             return
         width = min(420, max(240, int(self.parent.winfo_width() * .72)),
                     max(1, self.parent.winfo_width() - 24))
-        height = 48 if self.collapsed else min(430, max(180, self.parent.winfo_height() - 70))
+        height = (self.header.winfo_reqheight() + 36 if self.collapsed
+                  else min(430, max(180, self.parent.winfo_height() - 70)))
         self.panel.place(relx=1, x=-12, y=38, anchor='ne', width=width, height=height)
         self.panel.lift()
+        self.refresh_corners()
+
+    def refresh_corners(self, _=None):
+        if self._corner_pending is None:
+            self._corner_pending = self.panel.after_idle(self.paint_corners)
+
+    def paint_corners(self):
+        """Blend four tiny corner cutouts with the plot under this floating card.
+
+        Tk child windows are rectangular, even with a rounded ttk style. Read
+        only the four corner tiles from Matplotlib's existing render buffer;
+        never redraw or copy the full plot for this decoration.
+        """
+        self._corner_pending = None
+        if not self.panel.winfo_ismapped():
+            return
+        from PIL import Image, ImageDraw, ImageTk
+        canvas = self.workspace.plot_canvases['selection']
+        if not hasattr(canvas, 'renderer'):
+            return
+        widget = canvas.get_tk_widget()
+        pixels = np.asarray(canvas.buffer_rgba())
+        sx, sy = pixels.shape[1]/max(1, widget.winfo_width()), pixels.shape[0]/max(1, widget.winfo_height())
+        ox = self.panel.winfo_rootx() - widget.winfo_rootx()
+        oy = self.panel.winfo_rooty() - widget.winfo_rooty()
+        size = 16
+        mask = Image.new('L', (size*8, size*8), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, size*8-1, size*8-1), radius=size*4, fill=255)
+        mask = mask.resize((size*2, size*2), Image.Resampling.LANCZOS)
+        colors = self.workspace.app.theme.colors
+        for label, (right, bottom) in zip(self._corners, [(0,0), (1,0), (0,1), (1,1)]):
+            x = (self.panel.winfo_width()-size)*right
+            y = (self.panel.winfo_height()-size)*bottom
+            xx = np.clip(((ox+x+np.arange(size)+.5)*sx).astype(int), 0, pixels.shape[1]-1)
+            yy = np.clip(((oy+y+np.arange(size)+.5)*sy).astype(int), 0, pixels.shape[0]-1)
+            backdrop = Image.fromarray(pixels[np.ix_(yy, xx)]).convert('RGB')
+            tile = Image.composite(Image.new('RGB', (size,size), colors['surface']), backdrop,
+                                   mask.crop((right*size, bottom*size, (right+1)*size, (bottom+1)*size)))
+            label._corner_image = ImageTk.PhotoImage(tile, master=self.panel)
+            label.configure(image=label._corner_image)
+            label.place(x=x, y=y, width=size, height=size, bordermode='ignore')
+            label.lift()
 
     def show(self, path, data, *, expand=False):
         if self.path != path:
@@ -115,15 +162,15 @@ class ReferencePicker:
         self.refresh_buttons()
 
     def refresh_buttons(self):
-        mode = str(self.toolbar.mode)
-        for name, active in [('Pan', mode == 'pan/zoom'), ('Zoom', mode == 'zoom rect'),
-                             ('Select star', not mode)]:
-            set_button_active(self.buttons[name], active)
+        pass
 
     def pick(self, event):
         if (self.workspace.busy or self.toolbar.mode or self.collapsed or
                 self.path != self.workspace.psf_path or event.button != 1 or
                 event.inaxes is not self.ax or event.xdata is None or event.ydata is None):
+            return
+        self.canvas.get_tk_widget().focus_set()
+        if self.workspace.pick_existing_marker(event, external=True):
             return
         self.workspace.select_external_reference((event.xdata, event.ydata))
 
@@ -134,6 +181,8 @@ class ReferencePicker:
         xy = self.workspace.points.get('PSF reference')
         if xy is not None:
             self.ax.plot(*xy, '+', color='#cf25bd', ms=12, scalex=False, scaley=False)
+            if self.workspace.active_marker == 'PSF reference':
+                self.ax.plot(*xy, 'o', mfc='none', mec='#cf25bd', ms=15, scalex=False, scaley=False)
             try:
                 radius = float(self.workspace.radius.get())
                 if np.isfinite(radius) and radius > 0:
@@ -144,5 +193,6 @@ class ReferencePicker:
 
     def apply_theme(self):
         self.workspace.app.theme.figure(self.figure)
+        self.refresh_corners()
         if self.path is not None and not self.collapsed:
             self.canvas.draw_idle()

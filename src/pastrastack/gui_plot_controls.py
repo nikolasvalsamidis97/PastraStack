@@ -7,7 +7,6 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import numpy as np
 from .gui_tooltips import help_tip
-from .gui_theme import set_button_active
 
 
 class PlotControlsMixin:
@@ -19,29 +18,15 @@ class PlotControlsMixin:
         toolbar_frame = ttk.Frame(parent,padding=(0,7,0,2))
         self.image_toolbar_frame = toolbar_frame
         toolbar_frame.grid(row=navigation_row, column=0, sticky='ew')
-        # Keep Matplotlib navigation behaviour, with readable labelled controls.
+        # Hidden toolbar retains figure export and programmatic view history.
         self.toolbar = NavigationToolbar2Tk(self.canvas, toolbar_frame, pack_toolbar=False)
-        self.navigation_buttons = {}
-        for name, command in [('Home', lambda: self.toolbar.home()), ('Back', lambda: self.toolbar.back()),
-                              ('Forward', lambda: self.toolbar.forward()),
-                              ('Pan', lambda: self.navigate('pan')),
-                              ('Zoom', lambda: self.navigate('zoom')),
-                              ('Save figure', lambda: self.toolbar.save_figure())]:
-            button = ttk.Button(toolbar_frame, text=name, command=command,
-                                width=0 if compact else (10 if name == 'Save figure' else 7),
-                                padding=(5,6) if compact else (9,6))
-            if compact:
-                index=len(self.navigation_buttons)
-                toolbar_frame.columnconfigure(index%3,weight=1,uniform='navigation')
-                button.grid(row=index//3,column=index%3,sticky='ew',padx=2,pady=2)
-            else:
-                button.pack(side='left', padx=(0,4))
-            self.navigation_buttons[name] = button
-        self.navigation_hint = tk.StringVar(value='Pan: left-drag · Zoom: draw a box')
-        for name, button in self.navigation_buttons.items():
-            help_tip(button, {'Pan': 'Drag with the left mouse button to pan.', 'Zoom': 'Drag a rectangle to zoom.',
-                             'Home': 'Reset the image view.', 'Back': 'Previous view.', 'Forward': 'Next view.',
-                             'Save figure': 'Export the displayed figure.'}[name])
+        from .gui_plot_gestures import install_plot_gestures
+        install_plot_gestures(self.canvas)
+        button = help_tip(ttk.Button(toolbar_frame, text='Save image', command=self.save_plot),
+                          'Save the displayed plot. Right-drag to pan; scroll to zoom around the pointer.')
+        button.pack(side='left')
+        self.navigation_buttons = {'Save image': button}
+        self.navigation_hint = tk.StringVar(value='Right-drag to pan · Scroll to zoom')
         controls = help_tip(ttk.LabelFrame(parent, text='Display', padding=10), display_tip or 'Display settings change the visualization only; saved pixel values stay unchanged.')
         self.display_controls = controls
         controls.grid(row=display_row, column=0, sticky='ew', pady=(6, 0))
@@ -115,14 +100,11 @@ class PlotControlsMixin:
                 self.toolbar.zoom()
         self.refresh_navigation()
 
+    def save_plot(self):
+        self.toolbar.save_figure()
+
     def refresh_navigation(self):
-        mode = str(self.toolbar.mode)
-        set_button_active(self.navigation_buttons['Pan'], mode == 'pan/zoom')
-        set_button_active(self.navigation_buttons['Zoom'], mode == 'zoom rect')
-        self.navigation_hint.set('Select stars: click to add/remove' if self._navigation_pick.get() else
-                                 'Pan active · drag with left button' if mode == 'pan/zoom' else
-                                 'Zoom active · drag a rectangle' if mode == 'zoom rect' else
-                                 'Pan: left-drag · Zoom: draw a box')
+        self.navigation_hint.set('Right-drag to pan · Scroll to zoom')
 
     def slide_percentile(self, which, value):
         low, high = self.black_slider.get(), self.white_slider.get()

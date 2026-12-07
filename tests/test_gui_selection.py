@@ -34,6 +34,7 @@ def viewer():
     app.figure.add_subplot()
     app.canvas = SimpleNamespace(draw_idle=lambda: None)
     app.toolbar = SimpleNamespace(mode='')
+    app.theme = SimpleNamespace(figure=lambda _: None)
     app.pick_anchors = Value(True)
     app.show_reference = Value(True)
     app.alignment = Value('Multiple stars · rotation + shift')

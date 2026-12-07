@@ -34,6 +34,8 @@ class BinaryWorkspace(PlotControlsMixin):
         self.data = self.header = self.psf_data = self.psf_path = None
         self.reference_picker = None
         self.points = {}
+        self.active_marker = None
+        self._marker_artists = []
         self.result = None
         self.captured_calibration = None
         self.busy = False
@@ -195,13 +197,18 @@ class BinaryWorkspace(PlotControlsMixin):
         self.navigation_pane = tk.StringVar(value='selection')
         navigation_targets=ttk.Frame(plot_settings)
         navigation_targets.grid(row=3,column=0,sticky='ew',pady=8)
-        ttk.Label(navigation_targets,text='Navigate:').pack(side='left',padx=(0,6))
+        ttk.Label(navigation_targets,text='Save:').pack(side='left',padx=(0,6))
         for text, value in [('Preview', 'selection'), ('Results', 'results')]:
             help_tip(ttk.Radiobutton(navigation_targets, text=text, value=value,
                                     variable=self.navigation_pane, command=self.navigation_pane_changed),
-                     'Choose which pane the navigation and Save figure buttons control. Clicking a plot also selects its pane.').pack(side='left', padx=4)
+                     'Choose which pane Save image exports. Clicking a plot also selects its pane.').pack(side='left', padx=4)
+        from .gui_plot_gestures import install_plot_gestures
         for key, canvas in self.plot_canvases.items():
+            install_plot_gestures(canvas)
             canvas.mpl_connect('button_press_event', lambda event, key=key: self.plot_pressed(key, event))
+        self.plot_canvases['selection'].mpl_connect('key_press_event', self.nudge_marker)
+        help_tip(self.plot_canvases['selection'].get_tk_widget(),
+                 'Click a star to find its centre. Click an existing marker to select it, then use arrow keys to move it one output pixel. Right-drag to pan; scroll to zoom.')
         self._last_result_tab = self.plot_tabs.select()
         self.plot_tabs.bind('<<NotebookTabChanged>>', self.plot_changed)
         self.plot_tabs.bind('<ButtonRelease-1>', lambda event: self.plot_changed())
@@ -374,6 +381,7 @@ class BinaryWorkspace(PlotControlsMixin):
             point = centroid(self.psf_data, xy)
         except CalibrationError as exc:
             self.status.set(str(exc)); return
+        self.active_marker = 'PSF reference'
         self.points['PSF reference'] = (point['x'], point['y'])
         self.invalidate()
         self.draw()
@@ -404,7 +412,7 @@ class BinaryWorkspace(PlotControlsMixin):
             self.plot_toolbars[key].update()
 
     def clear(self):
-        self.points = {}; self.role.set('A'); self.invalidate()
+        self.points = {}; self.active_marker = None; self.role.set('A'); self.invalidate()
         if self.data is not None: self.draw()
         self.pick.set(True); self.select_mode()
 
@@ -414,17 +422,28 @@ class BinaryWorkspace(PlotControlsMixin):
         if (event.inaxes is not self.selection_ax or event.xdata is None or event.ydata is None
                 or self._selection_source != self.selection_source()): return
         xy = (event.xdata, event.ydata)
+        self.plot_canvases['selection'].get_tk_widget().focus_set()
+        if self.pick_existing_marker(event):
+            return
         if role == 'PSF reference' and self.psf_data is not None:
             self.reference_picker.show(self.psf_path, self.psf_data, expand=True)
             self.status.set('Choose the external reference star in the smaller PSF viewer.')
             return
-        if role == 'PSF reference':
-            from .astrometry import centroid, CalibrationError
-            try:
-                p = centroid(self.data if self.psf_data is None else self.psf_data, xy)
-                xy = (p['x'], p['y'])
-            except CalibrationError as exc:
-                self.status.set(str(exc)); return
+        from .astrometry import centroid, CalibrationError
+        try:
+            # Keep component refinement local so a nearby brighter companion
+            # cannot pull a click across the binary. The joint fit refines later.
+            radius = 10 if role == 'PSF reference' else 6
+            neighbours = [np.linalg.norm(np.asarray(xy)-point) for key, point in self.points.items()
+                          if key != role and key != 'PSF reference']
+            if role != 'PSF reference' and neighbours:
+                radius = max(3, min(radius, int(min(neighbours)/2)))
+            measured = centroid(self.data, xy, radius=radius)
+            xy = (measured['x'], measured['y'])
+        except CalibrationError as exc:
+            self.status.set(str(exc)+' Select nearer the core, or adjust an existing marker with arrow keys.')
+            return
+        self.active_marker = role
         self.points[role] = xy
         if role == 'C': self.measurement_type.set('Real triple'); self.update_modes()
         if role == 'A': self.role.set('B')
@@ -434,30 +453,61 @@ class BinaryWorkspace(PlotControlsMixin):
         self.invalidate(); self.draw()
         self.status.set('Selected: '+', '.join(self.points)+'. Choose a role to edit it; click Measure system when ready.')
 
-    def draw(self):
-        from matplotlib.patches import Circle
-        if self._selection_source is not None and hasattr(self, 'selection_ax'):
-            self._selection_views[self._selection_source] = (self.selection_ax.get_xlim(), self.selection_ax.get_ylim())
-        self._selection_source = self.selection_source()
-        external = self._selection_source[0] == 'psf'
-        for figure in self.plot_figures.values():
-            figure.clear()
-        self.arrays, self.artists, self._fit_artists = [], [], []
-        self.selection_ax = ax = self.plot_figures['selection'].add_subplot()
+    def pick_existing_marker(self, event, *, external=False):
+        ax = self.reference_picker.ax if external else self.selection_ax
+        allowed = {key: xy for key, xy in self.points.items()
+                   if (key == 'PSF reference') == external or
+                   (not external and key == 'PSF reference' and self.psf_data is None)}
+        if not external and self.psf_data is not None:
+            allowed.pop('PSF reference', None)
+        point = ax.transData.transform((event.xdata, event.ydata))
+        hits = [(np.linalg.norm(ax.transData.transform(xy)-point), key) for key, xy in allowed.items()
+                if np.linalg.norm(np.asarray(xy)-[event.xdata, event.ydata]) <= 2]
+        if not hits or min(hits)[0] > 9:
+            return False
+        self.active_marker = min(hits)[1]
+        self.role.set(self.active_marker)
+        self.draw_markers()
+        if self.psf_data is not None: self.reference_picker.mark()
+        self.status.set(f'{self.active_marker} selected. Arrow keys move it one output pixel.')
+        return True
+
+    def nudge_marker(self, event, *, external=False):
+        delta = {'left':(-1,0), 'right':(1,0), 'up':(0,1), 'down':(0,-1)}.get(event.key)
+        role = self.active_marker
+        if self.busy or delta is None or role not in self.points:
+            return
+        if external != (role == 'PSF reference' and self.psf_data is not None):
+            return
         data = self.psf_data if external else self.data
-        self.arrays.append(np.ma.masked_invalid(data))
-        self.artists.append(ax.imshow(self.arrays[0], origin='lower', interpolation='nearest'))
-        prompt = ('Choose reference in the smaller PSF viewer' if self.psf_data is not None
-                  and self.role.get() == 'PSF reference' else 'Click to select: '+self.role.get())
-        ax.set_title('Target image\n'+prompt, fontsize=11)
-        ax.set_xlabel('x (output pixels)', fontsize=9); ax.set_ylabel('y (output pixels)', fontsize=9)
-        ax.tick_params(labelsize=8)
+        x, y = np.asarray(self.points[role]) + delta
+        if not (0 <= x < data.shape[1] and 0 <= y < data.shape[0]):
+            return
+        self.points[role] = (float(x), float(y))
+        if self.result is not None or self.preview is not None:
+            self.invalidate()
+        self.draw_markers()
+        if external: self.reference_picker.mark()
+        self.status.set(f'{role}: x={x:.3f}, y={y:.3f} pixels. Arrow keys move one pixel.')
+
+    def draw_markers(self):
+        from matplotlib.patches import Circle
+        if not hasattr(self, 'selection_ax'):
+            return
+        ax = self.selection_ax
+        for artist in self._marker_artists:
+            if artist.axes is ax:
+                artist.remove()
+        before = set(ax.get_children())
+        external = False
         for role, xy in self.points.items():
             if role == 'PSF reference' and self.measurement_type.get() == 'Wide binary': continue
             if external and role != 'PSF reference': continue
             if not external and role == 'PSF reference' and self.psf_data is not None: continue
             color = '#cf25bd' if role == 'PSF reference' else '#00a6c8'
             ax.plot(*xy, '+', color=color, ms=12, scalex=False, scaley=False)
+            if role == self.active_marker:
+                ax.plot(*xy, 'o', mfc='none', mec=color, ms=15, scalex=False, scaley=False)
             offset = (6, -12) if role == 'B' else (6, 6)
             label = ax.annotate(role, xy, xytext=offset, textcoords='offset points', color=color, fontsize=9)
             label.set_in_layout(False)
@@ -474,11 +524,35 @@ class BinaryWorkspace(PlotControlsMixin):
                         if np.isfinite(radius) and radius > 0:
                             ax.add_patch(Circle(self.points[role], radius, fill=False, edgecolor='#00a6c8'))
                     except ValueError: pass
+        self._marker_artists = [artist for artist in ax.get_children() if artist not in before]
+        self.app.theme.figure(self.plot_figures['selection'])
+        self.plot_canvases['selection'].draw_idle()
+
+    def draw(self):
+        if self._selection_source is not None and hasattr(self, 'selection_ax'):
+            self._selection_views[self._selection_source] = (self.selection_ax.get_xlim(), self.selection_ax.get_ylim())
+        self._selection_source = self.selection_source()
+        external = self._selection_source[0] == 'psf'
+        for figure in self.plot_figures.values():
+            figure.clear()
+        self.arrays, self.artists, self._fit_artists = [], [], []
+        self.selection_ax = ax = self.plot_figures['selection'].add_subplot()
+        data = self.psf_data if external else self.data
+        self.arrays.append(np.ma.masked_invalid(data))
+        self.artists.append(ax.imshow(self.arrays[0], origin='lower', interpolation='nearest'))
+        prompt = ('Choose reference in the smaller PSF viewer' if self.psf_data is not None
+                  and self.role.get() == 'PSF reference' else 'Click to select: '+self.role.get())
+        ax.set_title('Target image\n'+prompt, fontsize=11)
+        ax.set_xlabel('x (output pixels)', fontsize=9); ax.set_ylabel('y (output pixels)', fontsize=9)
+        ax.tick_params(labelsize=8)
+        self._marker_artists = []
+        self.draw_markers()
         ax.set_xlim(-.5, data.shape[1]-.5); ax.set_ylim(-.5, data.shape[0]-.5)
         self.data_ax = self.plot_figures['data'].add_subplot()
         self.model_ax = self.plot_figures['model'].add_subplot()
         self.residual_ax = self.plot_figures['residual'].add_subplot()
         self.surface_ax = self.plot_figures['surface'].add_subplot(projection='3d')
+        self.surface_ax.mouse_init(rotate_btn=1, pan_btn=3, zoom_btn=[])
         self.clear_diagnostics()
         toolbar = self.plot_toolbars['selection']
         toolbar.update()

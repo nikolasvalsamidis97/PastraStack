@@ -48,7 +48,7 @@ To calibrate a stack:
 4. Click isolated stars with **Select stars**, or use **Find stars** and inspect
    the candidates. Enable **Remove stars**, then click unwanted circles to remove
    them without adding new candidates; empty-space clicks do nothing. **Select
-   stars**, **Pan** or **Zoom** exits removal mode. Removing a reference clears
+   stars** exits removal mode. Removing a reference clears
    the old calibration, so run **Match Gaia** again afterwards. Select at least
    two distinct stars, preferably six or more spread across the image.
    With exactly two stars, matching uses the FITS orientation and scale (including
@@ -72,13 +72,12 @@ To calibrate a stack:
    and catalogue uncertainties only, and assume the pairing and parity are right.
    Reduced chi-square is undefined (`ASTCHI2` is blank in saved FITS files).
    Select a table row to highlight that star with a larger magenta ring and its
-   Gaia ID on the image. Off-screen selections pan into view at the current zoom;
-   **Back** restores the previous view. The bottom-left readout follows the cursor
+   Gaia ID on the image. Off-screen selections pan into view at the current zoom. The bottom-left readout follows the cursor
    in ICRS RA (hours:minutes:seconds) and Dec (degrees:minutes:seconds), alongside
    zero-based output x/y. It uses the fitted observation-epoch solution or an
    existing celestial FITS WCS; uncalibrated images show no guessed sky coordinates.
-   The **Home**, **Back**, **Forward**, **Pan**, **Zoom**, **Save figure** and **Display**
-   controls are shared with Align and stack. Stretch, palette, brightness,
+   Right-drag to pan and scroll to zoom around the pointer. **Save image** and
+   **Display** controls are shared with Align and stack. Stretch, palette, brightness,
    contrast and black/white percentiles change visualization only.
    **North up**, beside **Copy ICRS coordinates**, toggles north up and east left
    at the image centre. It becomes available with a Gaia solution or celestial
@@ -139,25 +138,28 @@ feature; use the updated source/local development app until the next release.
 The **PSF fitting** tab becomes available after opening/producing a stack.
 Its plot area has two equally sized panes: a permanent selection preview on the
 left and **Fit data**, **PSF model**, **Residual**, and **3D residual** tabs on the
-right. **Navigate: Preview / Results** chooses which pane the navigation and
-**Save figure** buttons control; clicking a plot also selects its pane. Each
-plot keeps its own view history. Fit updates preserve the selected result tab
+right. **Save: Preview / Results** chooses which pane **Save image** exports;
+clicking a plot also selects its pane. Right-drag pans and scrolling zooms the
+plot under the pointer. Left-drag rotates the 3D residual. Fit updates preserve the selected result tab
 and 2D zoom; the 3D view retains its rotation. Choosing a selection role activates
 the left preview without changing the right-hand result tab.
-It uses the same labelled navigation buttons and **Display** controls as the
+It uses the same mouse navigation and **Display** controls as the
 other tabs: stretch, palette, brightness, contrast and black/white percentiles.
 The selection preview always shows the target image. **Choose PSF file…** opens
 a separate stacked reference image in a smaller viewer in the preview's upper-right
 corner. Click its star there; **Minimize / Restore** collapses or reopens the viewer
-without losing the reference or its zoom. The inset has independent **Home**, **Pan**,
-**Zoom**, and **Select star** controls and an automatic asinh display. Choosing the
+without losing the reference or its zoom. This rounded viewer supports the same
+mouse gestures, **Save image**, and an automatic asinh display. Choosing the
 **PSF reference** role restores the inset. **PSF from this image** returns to choosing
 the reference on the target. Markers belong only to their source image.
 The reference has its own display limits; fit data and model
 share limits for comparison. Residual maps and the 3D surface retain a signed
 colour scale centred on zero. Display choices persist during fit updates and
-do not change measurements. Enable **Select stars** to leave Pan/Zoom mode and
-resume selecting components.
+do not change measurements. With **Select stars** enabled, clicking near a stellar
+core refines its centre locally. Click an existing marker to highlight it, then use
+the arrow keys to move it exactly one output pixel per press (one reference-image
+pixel in the external PSF viewer). Manual nudges are not re-centred; changing a
+position clears the previous fit so measurements must be recalculated.
 
 1. Select the same saved stack/group calibrated in the astrometry tab, or use
    **Open stacked FITS** to reopen a previously calibrated image. Calibration
@@ -448,9 +450,9 @@ as `5, 30, 100` or `lucky, 10-20, 43`, then click **Show**. New selections use t
 saved alignment and ranking. Compact storage resamples original exposures for new
 groups; Cached storage reads saved aligned pixels. Choose Storage in the stacking
 settings (Compact is the default). Pan, zoom, scaling, brightness and contrast affect only the
-display. Labelled **Pan** and **Zoom** buttons highlight the active mode; enabling
-anchor selection turns navigation off. Black and white percentile sliders update
-the display and remain synchronized with the numeric entries. **Save figure** exports the displayed figure; stack FITS files
+display. Right-drag pans and scrolling zooms without changing anchor selections.
+The Groups field is below the observation selector. Black and white percentile
+sliders remain synchronized with the numeric entries. **Save image** exports the displayed figure; stack FITS files
 remain in the result folder. The percentage groups refer to accepted exposures.
 
 The left settings menu supports mouse-wheel/trackpad scrolling. Folder dialogs

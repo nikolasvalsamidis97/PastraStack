@@ -333,14 +333,15 @@ class PastraStackApp(PlotControlsMixin):
         self.observation_selector = help_tip(ttk.Combobox(
             row, textvariable=self.observation_selection, state='disabled', width=16),
             'Choose an input observation to preview, or a saved observation to display. Switching saved observations only loads existing images.')
-        self.observation_selector.grid(row=0, column=1, sticky='ew')
+        self.observation_selector.grid(row=0, column=1, columnspan=2, sticky='ew')
         self.observation_selector.bind('<<ComboboxSelected>>', self.choose_observation)
-        help_tip(ttk.Label(row, text='Groups (%)'), 'Percentage selections, separated by commas. For example: 5, 30, 100 or 10-20. Top 5% is the lucky image.').grid(row=0, column=2, padx=(10, 2))
+        help_tip(ttk.Label(row, text='Groups (%)'), 'Percentage selections, separated by commas. For example: 5, 30, 100 or 10-20. Top 5% is the lucky image.').grid(row=1, column=0, padx=(0, 4), pady=(8, 0))
         self.groups = tk.StringVar(value='5, 30, 100')
-        entry(row, textvariable=self.groups, width=12).grid(row=0, column=3, padx=4, ipady=4)
+        self.groups_entry = entry(row, textvariable=self.groups, width=12)
+        self.groups_entry.grid(row=1, column=1, sticky='ew', pady=(8, 0), padx=(0, 8))
         self.show_button = help_tip(ttk.Button(row, text='Show / create groups', command=self.show_groups, state='disabled'),
             'Load saved percentages or calculate missing ones using this result’s original method and rejection settings. Compact results resample originals for new groups. Open result only reads saved images.')
-        self.show_button.grid(row=0, column=4)
+        self.show_button.grid(row=1, column=2, pady=(8, 0))
         self.saved_settings = tk.StringVar()
         ttk.Label(top, textvariable=self.saved_settings).pack(anchor='w', pady=(4, 0))
         self.summary = tk.StringVar(value='Open a saved result to explore it without running stacking again.')
@@ -386,7 +387,10 @@ class PastraStackApp(PlotControlsMixin):
             tab = ttk.Frame(self.tabs)
             self.tabs.add(tab, text=label)
             canvas = FigureCanvasTkAgg(figure, master=tab)
-            NavigationToolbar2Tk(canvas, tab).pack(side='bottom', fill='x')
+            toolbar = NavigationToolbar2Tk(canvas, tab, pack_toolbar=False)
+            setattr(self, name+'_toolbar', toolbar)
+            from .gui_plot_gestures import install_plot_gestures
+            install_plot_gestures(canvas)
             canvas.get_tk_widget().pack(fill='both', expand=True)
             setattr(self, name+'_canvas', canvas)
             ax = figure.add_subplot()
@@ -411,8 +415,12 @@ class PastraStackApp(PlotControlsMixin):
 
     def change_view_tab(self, _=None):
         images = self.tabs.select() == str(self.image_tab)
-        for widget in (self.preview_bar, self.image_toolbar_frame, self.display_controls):
+        for widget in (self.preview_bar, self.display_controls):
             widget.grid() if images else widget.grid_remove()
+
+    def save_plot(self):
+        index = self.tabs.index(self.tabs.select())
+        (self.toolbar, self.quality_toolbar, self.comparison_toolbar)[index].save_figure()
 
     def _build_status(self, parent):
         footer = ttk.Frame(parent, padding=(12, 8, 12, 4))

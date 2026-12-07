@@ -111,12 +111,12 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.pick = tk.BooleanVar(value=True)
         self.removing_stars = False
         self.pick_button = help_tip(ttk.Checkbutton(actions, text='Select stars', variable=self.pick, command=self.select_mode),
-                                   'Click at least two isolated stars. Two-star matching requires FITS orientation and scale; three or more allow a blind pattern search. Centres are fitted locally. After matching, select a green circle or a list row to highlight it and enable coordinate copying. Use Remove stars to remove candidates. Six or more stars are recommended. Pan/zoom modes temporarily suspend selection.')
+                                   'Click at least two isolated stars. Two-star matching requires FITS orientation and scale; three or more allow a blind pattern search. Centres are fitted locally. After matching, select a green circle or a list row to highlight it and enable coordinate copying. Use Remove stars to remove candidates. Six or more stars are recommended. Right-drag to pan and scroll to zoom without changing star selections.')
         self.pick_button.grid(row=0,column=0,sticky='ew',padx=(0,4),pady=3)
         self.find_button = ttk.Button(actions, text='Find Stars', command=self.find_stars)
         self.find_button.grid(row=1,column=0,sticky='ew',padx=(0,4),pady=3)
         self.remove_button = help_tip(ttk.Button(actions, text='Remove stars', command=self.remove_mode),
-            'Toggle removal mode, then click marked stars to remove them. Empty-space clicks do nothing. Select stars, Pan or Zoom exits removal mode.')
+            'Toggle removal mode, then click marked stars to remove them. Empty-space clicks do nothing. Select stars exits removal mode. Right-drag pans; scrolling zooms.')
         self.remove_button.grid(row=1,column=1,sticky='ew',padx=(0,4),pady=3)
         self.clear_button = ttk.Button(actions, text='Clear stars', command=self.clear)
         self.clear_button.grid(row=1,column=2,sticky='ew',padx=(0,4),pady=3)

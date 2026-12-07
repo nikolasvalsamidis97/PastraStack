@@ -67,6 +67,8 @@ def main():
                 assert Path(app.output.get()).parent == folder
                 assert Path(app.output.get()).name == 'PastraStack_results'
                 assert app.observation_selector.winfo_manager() == 'grid'
+                assert int(app.groups_entry.grid_info()['row']) > int(app.observation_selector.grid_info()['row'])
+                assert list(app.navigation_buttons) == ['Save image']
                 assert app.observation_selector.instate(['readonly'])
                 assert app.observation_selection.get() == app.preview_selected.get()
                 if not app.browser.tree.exists(str(folder/'science.fits')):

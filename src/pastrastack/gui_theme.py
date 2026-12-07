@@ -131,26 +131,29 @@ class ObservationTheme:
         s.configure('PageTitle.TLabel',font=(self.family,24),foreground=p['fg'])
         s.configure('Eyebrow.TLabel',font=(self.family,9,'bold'),foreground=p['muted'])
         s.configure('Section.TLabel',font=(self.family,14))
-        card = self._image(p['surface'],p['surface'],kind='card')
         from PIL import ImageTk
-        card_pixels = ImageTk.getimage(card)
-        # Solid panels use the native fill plus four small corner masks.
-        # Never tile a bitmap over an entire window-sized panel.
-        corners = {}
-        for name, box in [('nw',(0,0,16,16)),('ne',(32,0,48,16)),
-                          ('sw',(0,32,16,48)),('se',(32,32,48,48))]:
-            corner = ImageTk.PhotoImage(card_pixels.crop(box),master=self.root)
-            self._images.append(corner)
-            s.element_create('Card.'+name,'image',corner)
-            corners[name]='Card.'+name
-        for side in ('left','right'):
-            s.element_create('Card.'+side,'from','clam','Frame.border')
-        s.layout('Card.TFrame',[('Frame.border',{'sticky':'nsew','children':[
-            ('Card.left',{'side':'left','sticky':'ns','children':[
-                (corners['nw'],{'side':'top'}),(corners['sw'],{'side':'bottom'})]}),
-            ('Card.right',{'side':'right','sticky':'ns','children':[
-                (corners['ne'],{'side':'top'}),(corners['se'],{'side':'bottom'})]})]})])
-        s.configure('Card.TFrame',background=p['surface'],borderwidth=0)
+        # Small corner masks avoid expensive full-panel bitmap rendering.
+        for prefix, backdrop in [('Card', p['bg']), ('Inset.Card', p['plot'])]:
+            previous = self._drawing_bg
+            self._drawing_bg = backdrop
+            card = self._image(p['surface'], p['surface'], kind='card')
+            self._drawing_bg = previous
+            pixels = ImageTk.getimage(card)
+            corners = {}
+            for name, box in [('nw',(0,0,16,16)),('ne',(32,0,48,16)),
+                              ('sw',(0,32,16,48)),('se',(32,32,48,48))]:
+                corner = ImageTk.PhotoImage(pixels.crop(box), master=self.root)
+                self._images.append(corner)
+                corners[name] = prefix+'.'+name
+                s.element_create(corners[name], 'image', corner)
+            for side in ('left','right'):
+                s.element_create(prefix+'.'+side, 'from', 'clam', 'Frame.border')
+            s.layout(prefix+'.TFrame', [('Frame.border', {'sticky':'nsew','children':[
+                (prefix+'.left', {'side':'left','sticky':'ns','children':[
+                    (corners['nw'],{'side':'top'}),(corners['sw'],{'side':'bottom'})]}),
+                (prefix+'.right', {'side':'right','sticky':'ns','children':[
+                    (corners['ne'],{'side':'top'}),(corners['se'],{'side':'bottom'})]})]})])
+            s.configure(prefix+'.TFrame', background=p['surface'], borderwidth=0)
 
         s.configure('TLabelframe',background=p['bg'],borderwidth=0,relief='flat')
         s.configure('TLabelframe.Label',background=p['bg'],foreground=p['muted'],font=(self.family,12,'bold'))
@@ -304,7 +307,7 @@ class ObservationTheme:
         if getattr(widget,'_appearance_field',False):
             widget.configure(style='Panel.Field.TFrame' if surface else 'Field.TFrame')
         if getattr(widget,'_appearance_card',False):
-            widget.configure(style='Card.TFrame')
+            widget.configure(style='Inset.Card.TFrame' if getattr(widget, '_appearance_inset', False) else 'Card.TFrame')
         if isinstance(widget,ttk.Scrollbar):
             widget.configure(style='Panel.TScrollbar' if surface else 'TScrollbar')
         if isinstance(widget,ttk.Scale):

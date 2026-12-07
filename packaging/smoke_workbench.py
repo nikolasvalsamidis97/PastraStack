@@ -66,7 +66,7 @@ def main():
                 assert app.selected_observations() is None
                 assert Path(app.output.get()).parent == folder
                 assert Path(app.output.get()).name == 'PastraStack_results'
-                assert app.observation_selector.winfo_manager() == 'pack'
+                assert app.observation_selector.winfo_manager() == 'grid'
                 assert app.observation_selector.instate(['readonly'])
                 assert app.observation_selection.get() == app.preview_selected.get()
                 if not app.browser.tree.exists(str(folder/'science.fits')):

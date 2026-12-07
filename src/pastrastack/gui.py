@@ -326,20 +326,21 @@ class PastraStackApp(PlotControlsMixin):
         top.grid(row=0, column=0, sticky='ew', pady=(0, 8))
         row = ttk.Frame(top)
         row.pack(fill='x')
+        row.columnconfigure(1, weight=1)
         self.selected = tk.StringVar()
         self.observation_selection = tk.StringVar()
-        ttk.Label(row, text='Observation').pack(side='left', padx=(0, 4))
+        ttk.Label(row, text='Observation').grid(row=0, column=0, padx=(0, 4))
         self.observation_selector = help_tip(ttk.Combobox(
-            row, textvariable=self.observation_selection, state='disabled', width=25),
+            row, textvariable=self.observation_selection, state='disabled', width=16),
             'Choose an input observation to preview, or a saved observation to display. Switching saved observations only loads existing images.')
-        self.observation_selector.pack(side='left')
+        self.observation_selector.grid(row=0, column=1, sticky='ew')
         self.observation_selector.bind('<<ComboboxSelected>>', self.choose_observation)
-        help_tip(ttk.Label(row, text='Groups (%)'), 'Percentage selections, separated by commas. For example: 5, 30, 100 or 10-20. Top 5% is the lucky image.').pack(side='left', padx=(10, 2))
+        help_tip(ttk.Label(row, text='Groups (%)'), 'Percentage selections, separated by commas. For example: 5, 30, 100 or 10-20. Top 5% is the lucky image.').grid(row=0, column=2, padx=(10, 2))
         self.groups = tk.StringVar(value='5, 30, 100')
-        entry(row, textvariable=self.groups, width=16).pack(side='left', padx=4, ipady=4)
+        entry(row, textvariable=self.groups, width=12).grid(row=0, column=3, padx=4, ipady=4)
         self.show_button = help_tip(ttk.Button(row, text='Show / create groups', command=self.show_groups, state='disabled'),
             'Load saved percentages or calculate missing ones using this result’s original method and rejection settings. Compact results resample originals for new groups. Open result only reads saved images.')
-        self.show_button.pack(side='left')
+        self.show_button.grid(row=0, column=4)
         self.saved_settings = tk.StringVar()
         ttk.Label(top, textvariable=self.saved_settings).pack(anchor='w', pady=(4, 0))
         self.summary = tk.StringVar(value='Open a saved result to explore it without running stacking again.')

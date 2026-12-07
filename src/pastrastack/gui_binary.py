@@ -26,6 +26,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.images = {}
         self.current_path = None
         self.data = self.header = self.psf_data = self.psf_path = None
+        self.reference_picker = None
         self.points = {}
         self.result = None
         self.captured_calibration = None
@@ -76,8 +77,8 @@ class BinaryWorkspace(PlotControlsMixin):
         self.selector.bind('<<ComboboxSelected>>', self.show_selected)
         open_button = ttk.Button(controls, text='Open stacked FITS', command=self.open_image)
         open_button.grid(row=2,column=0,sticky='ew',padx=(0,3))
-        reference_button = help_tip(ttk.Button(controls, text='Load PSF FITS', command=self.open_psf),
-            'Choose a stacked reference-star image with the same pixel sampling, filter and similar observing conditions. The selection preview shows this file when the PSF reference role is selected.')
+        reference_button = help_tip(ttk.Button(controls, text='Choose PSF file…', command=self.open_psf),
+            'Open a reference FITS image with the same pixel sampling, filter and similar observing conditions. Click its star in the collapsible viewer over the target preview.')
         reference_button.grid(row=2,column=1,sticky='ew',padx=(3,0))
         same_button = ttk.Button(controls, text='PSF from this image', command=self.same_psf)
         same_button.grid(row=3,column=0,columnspan=2,sticky='ew',pady=6)
@@ -114,7 +115,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.pick_button.grid(row=0,column=0,sticky='w')
         self.role_selector = help_tip(ttk.Combobox(fields, textvariable=self.role,
             values=('A', 'B', 'C', 'PSF reference'), state='readonly', width=14),
-            'Choose A, B, optional C, or PSF reference, then click in the same selection preview. A separate PSF file appears only for the PSF reference role. Labels retain click order; brightness ratio is second / first.')
+            'Choose A, B, optional C, or PSF reference, then click the star. References from another file are selected in the smaller reference viewer. Labels retain click order; brightness ratio is second / first.')
         self.role_selector.grid(row=0,column=1,sticky='ew',pady=4)
         self.role_selector.bind('<<ComboboxSelected>>', self.role_changed)
         self.radius = tk.StringVar(value='20')
@@ -171,6 +172,8 @@ class BinaryWorkspace(PlotControlsMixin):
             canvas.get_tk_widget().pack(fill='both', expand=True)
             self.plot_pages[key], self.plot_figures[key], self.plot_canvases[key] = page, figure, canvas
         self.figure, self.canvas = self.plot_figures['selection'], self.plot_canvases['selection']
+        from .gui_psf_reference import ReferencePicker
+        self.reference_picker = ReferencePicker(self.selection_pane, self)
         plot_settings=Card(left,padding=16)
         plot_settings.grid(row=1,column=0,sticky='ew',pady=(14,0))
         plot_settings.columnconfigure(0,weight=1)
@@ -312,7 +315,7 @@ class BinaryWorkspace(PlotControlsMixin):
             self.load(path)
 
     def open_psf(self):
-        if self.data is None: return
+        if self.busy or self.data is None: return
         path = filedialog.askopenfilename(parent=self.app.root, title='Choose empirical PSF reference',
             initialdir=self.app.history.start('psf'), filetypes=[('FITS', '*.fits *.fit *.fts *.fits.gz')])
         if not path: return
@@ -335,10 +338,11 @@ class BinaryWorkspace(PlotControlsMixin):
         self.role.set('PSF reference'); self.invalidate(); self.draw()
         self.app.history.remember('psf', Path(path).parent)
         self.pick.set(True); self.select_mode()
-        self.status.set('Click an isolated reference in the selection preview. Choose A, B or C to return to the target image.')
+        self.reference_picker.show(self.psf_path, self.psf_data, expand=True)
+        self.status.set('Click the reference star in the upper-right PSF viewer. Minimize it to uncover the target.')
 
     def same_psf(self):
-        if self.data is None: return
+        if self.busy or self.data is None: return
         self.psf_data = self.psf_path = None
         self.points.pop('PSF reference', None)
         self.role.set('PSF reference'); self.invalidate(); self.draw()
@@ -350,11 +354,24 @@ class BinaryWorkspace(PlotControlsMixin):
         self.pick.set(True); self.select_mode()
         if self.data is not None:
             self.draw()
+            if self.role.get() == 'PSF reference' and self.psf_data is not None:
+                self.reference_picker.show(self.psf_path, self.psf_data, expand=True)
 
     def selection_source(self):
-        external = (self.role.get() == 'PSF reference' and self.psf_data is not None
-                    and self.measurement_type.get() != 'Wide binary')
-        return ('psf', self.psf_path) if external else ('target', self.current_path)
+        return ('target', self.current_path)
+
+    def select_external_reference(self, xy):
+        if self.busy or self.psf_data is None or self.measurement_type.get() == 'Wide binary':
+            return
+        from .astrometry import centroid, CalibrationError
+        try:
+            point = centroid(self.psf_data, xy)
+        except CalibrationError as exc:
+            self.status.set(str(exc)); return
+        self.points['PSF reference'] = (point['x'], point['y'])
+        self.invalidate()
+        self.draw()
+        self.status.set('Reference PSF selected from '+Path(self.psf_path).name+'. Minimize the viewer to uncover the target.')
 
     def invalidate(self, *_):
         self.result = None
@@ -391,6 +408,10 @@ class BinaryWorkspace(PlotControlsMixin):
         if (event.inaxes is not self.selection_ax or event.xdata is None or event.ydata is None
                 or self._selection_source != self.selection_source()): return
         xy = (event.xdata, event.ydata)
+        if role == 'PSF reference' and self.psf_data is not None:
+            self.reference_picker.show(self.psf_path, self.psf_data, expand=True)
+            self.status.set('Choose the external reference star in the smaller PSF viewer.')
+            return
         if role == 'PSF reference':
             from .astrometry import centroid, CalibrationError
             try:
@@ -420,8 +441,9 @@ class BinaryWorkspace(PlotControlsMixin):
         data = self.psf_data if external else self.data
         self.arrays.append(np.ma.masked_invalid(data))
         self.artists.append(ax.imshow(self.arrays[0], origin='lower', interpolation='nearest'))
-        title = f'PSF reference file: {Path(self.psf_path).name}' if external else 'Target image'
-        ax.set_title(title+'\nClick to select: '+self.role.get(), fontsize=11)
+        prompt = ('Choose reference in the smaller PSF viewer' if self.psf_data is not None
+                  and self.role.get() == 'PSF reference' else 'Click to select: '+self.role.get())
+        ax.set_title('Target image\n'+prompt, fontsize=11)
         ax.set_xlabel('x (output pixels)', fontsize=9); ax.set_ylabel('y (output pixels)', fontsize=9)
         ax.tick_params(labelsize=8)
         for role, xy in self.points.items():
@@ -462,6 +484,10 @@ class BinaryWorkspace(PlotControlsMixin):
         self.apply_levels()
         if self.preview is not None: self.draw_residual(self.preview)
         else: self.apply_theme()
+        if self.psf_data is not None:
+            self.reference_picker.show(self.psf_path, self.psf_data)
+        else:
+            self.reference_picker.hide()
 
     def display_groups(self):
         groups = [(self.arrays[0], self.artists[:1])]
@@ -521,6 +547,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.plot_canvases['selection'].draw_idle()
         self.plot_canvases[self.result_plot_key()].draw_idle()
         if self.batch is not None: self.batch.apply_theme()
+        if self.reference_picker is not None: self.reference_picker.apply_theme()
 
     def set_busy(self, busy):
         self.busy = busy

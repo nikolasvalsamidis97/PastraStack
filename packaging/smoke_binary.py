@@ -69,22 +69,55 @@ def main():
         b.selection_ax.set_xlim(40, 90); b.selection_ax.set_ylim(50, 100)
         b.role.set('A'); b.role_changed()
         np.testing.assert_allclose(b.selection_ax.get_xlim(), [40, 90])
-        # A separate reference uses the same preview, without target markers.
+        # The external reference stays in a collapsible inset; target stays put.
         external = folder/'reference.fits'
         y2, x2 = np.indices((100, 110))
         reference_image = 80+4000*np.exp(-((x2-42.3)**2/5+(y2-51.2)**2/8))
         fits.writeto(external, reference_image, header)
         with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=str(external)):
             b.open_psf()
-        assert len(b.figure.axes) == 1 and len(b.selection_ax.lines) == 0, (errors, b.psf_path, b.role.get(), b._selection_source)
-        np.testing.assert_array_equal(b.selection_ax.images[0].get_array(), reference_image)
+        root.update()
+        picker = b.reference_picker
+        assert picker.panel.winfo_ismapped() and not picker.collapsed
+        assert len(b.selection_ax.lines) == 2
+        np.testing.assert_array_equal(b.selection_ax.images[0].get_array(), image)
+        np.testing.assert_array_equal(picker.ax.images[0].get_array(), reference_image)
+        np.testing.assert_allclose(b.selection_ax.get_xlim(), [40, 90])
+        # Clicking target while external reference is active cannot set wrong coordinates.
         b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax, xdata=42.3, ydata=51.2))
-        assert len(b.selection_ax.lines) == 1
+        assert 'PSF reference' not in b.points
+        click = SimpleNamespace(button=1, inaxes=picker.ax, xdata=42.3, ydata=51.2)
+        picker.buttons['Pan'].invoke(); picker.pick(click)
+        assert 'PSF reference' not in b.points
+        picker.buttons['Select star'].invoke(); picker.pick(click)
+        np.testing.assert_allclose(b.points['PSF reference'], [42.3, 51.2], atol=.02)
+        assert len(picker.ax.lines) == 1 and len(b.selection_ax.lines) == 2
+        reference_xy = b.points['PSF reference']
+        picker.ax.set_xlim(30, 55); picker.ax.set_ylim(40, 65)
+        picker.toggle_button.invoke(); root.update()
+        assert picker.collapsed and not picker.body.winfo_ismapped()
+        assert picker.panel.winfo_height() == 48
+        assert b.points['PSF reference'] == reference_xy
+        picker.toggle_button.invoke(); root.update()
+        assert picker.body.winfo_ismapped()
+        np.testing.assert_allclose(picker.ax.get_xlim(), [30, 55])
+        assert picker.panel.winfo_x()+picker.panel.winfo_width() <= b.selection_pane.winfo_width()
+        # Reloading and cancellation retain the current reference selection.
+        with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=''):
+            b.open_psf()
+        assert b.points['PSF reference'] == reference_xy
+        b.set_busy(True); picker.pick(SimpleNamespace(button=1, inaxes=picker.ax, xdata=5, ydata=5))
+        assert b.points['PSF reference'] == reference_xy
+        b.set_busy(False)
+        app.theme_switch.invoke(); root.update()
+        app.theme_switch.invoke(); root.update()
         b.role.set('A'); b.role_changed()
-        assert len(b.selection_ax.lines) == 2  # External reference is not drawn on target.
+        assert len(b.selection_ax.lines) == 2
         np.testing.assert_allclose(b.selection_ax.get_xlim(), [40, 90])
         np.testing.assert_array_equal(b.selection_ax.images[0].get_array(), image)
         b.same_psf()
+        root.update()
+        assert not picker.panel.winfo_ismapped()
         b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax, xdata=ref[0], ydata=ref[1]))
         assert len(b.selection_ax.lines) == 3 and b.psf_data is None
         b.toolbar.home()

@@ -146,11 +146,14 @@ and 2D zoom; the 3D view retains its rotation. Choosing a selection role activat
 the left preview without changing the right-hand result tab.
 It uses the same labelled navigation buttons and **Display** controls as the
 other tabs: stretch, palette, brightness, contrast and black/white percentiles.
-The single selection preview shows the target image for A/B/C and for a reference
-in that image. If a separate PSF file is loaded, choosing **PSF reference** shows
-that file in the same preview; choosing A/B/C returns to the target. Each file
-retains its own pan/zoom view, and markers belong only to their source image.
-Target and reference images use their own percentile limits; fit data and model
+The selection preview always shows the target image. **Choose PSF file…** opens
+a separate stacked reference image in a smaller viewer in the preview's upper-right
+corner. Click its star there; **Minimize / Restore** collapses or reopens the viewer
+without losing the reference or its zoom. The inset has independent **Home**, **Pan**,
+**Zoom**, and **Select star** controls and an automatic asinh display. Choosing the
+**PSF reference** role restores the inset. **PSF from this image** returns to choosing
+the reference on the target. Markers belong only to their source image.
+The reference has its own display limits; fit data and model
 share limits for comparison. Residual maps and the 3D surface retain a signed
 colour scale centred on zero. Display choices persist during fit updates and
 do not change measurements. Enable **Select stars** to leave Pan/Zoom mode and
@@ -165,7 +168,8 @@ resume selecting components.
    component's movement in x and y. Labels retain click order, not brightness.
 3. For close binaries/real triples, choose **PSF reference** in the role selector
    and click an isolated star in the same preview. Alternatively,
-   **Load PSF FITS** opens a separate stacked reference-star image. Use the same
+   **Choose PSF file…** opens a separate stacked reference-star image in the inset;
+   click the star there. Use the same
    output pixel scale, filter and similar observing conditions. Known mismatched
    scales/filters are rejected; missing metadata must be checked by the user.
    Include wings in the PSF radius and exclude neighbours, saturation and edges.

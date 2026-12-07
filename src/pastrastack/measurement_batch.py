@@ -22,7 +22,8 @@ TYPES = {'Close binary': 'close_binary', 'Real triple': 'real_triple',
 ALIASES = {'C2': 'close_binary', 'W2': 'wide_binary', 'I2': 'wide_binary',
            'R3': 'real_triple', 'R3AB': 'real_triple', 'R3AC': 'real_triple', 'R3BC': 'real_triple'}
 FAKE = {'fake_triple', 'C3', 'W3', 'I3'}
-DEFAULTS = dict(psf_radius=20., highpass_fwhm=10., search_radius=4., aperture_radius=10., sky_inner=15., sky_outer=25.)
+DEFAULTS = dict(psf_radius=20., highpass_fwhm=10., search_radius=4., aperture_radius=10., sky_inner=15., sky_outer=25.,
+                fit_psf_width=False)
 FIELDS = ['system_id', 'source_file', 'system_type', 'pixel_origin', 'x1', 'y1', 'x2', 'y2', 'x3', 'y3',
           'psf_source_file', 'psf_x', 'psf_y', *DEFAULTS, 'calibration_header', 'calibration_references', 'source_stamp']
 
@@ -70,7 +71,13 @@ def read_jobs(path):
                 for key in ('x1', 'y1', 'x2', 'y2', 'x3', 'y3', 'psf_x', 'psf_y'):
                     if job[key] != '': job[key] = float(job[key])-origin
                 job['pixel_origin'] = 0
-                for key, default in DEFAULTS.items(): job[key] = float(job[key]) if job[key] != '' else default
+                for key, default in DEFAULTS.items():
+                    if key == 'fit_psf_width':
+                        if job[key].lower() not in ('', 'true', 'false', '1', '0'):
+                            raise ValueError('fit_psf_width must be true/false or 1/0')
+                        job[key] = job[key].lower() in ('true', '1')
+                    else:
+                        job[key] = float(job[key]) if job[key] != '' else default
                 for key in ('source_file', 'psf_source_file'):
                     if job[key]:
                         file = Path(job[key]).expanduser()
@@ -149,7 +156,8 @@ def fit_system(image, kind, components, psf_xy=None, *, psf_image=None, options=
                             progress=progress, cancel=cancel)
     return fit_binary(image, components, psf_xy, psf_image=psf_image,
                       radius=settings['psf_radius'], highpass_fwhm=settings['highpass_fwhm'],
-                      search_radius=settings['search_radius'], progress=progress, cancel=cancel)
+                      search_radius=settings['search_radius'], fit_psf_width=settings['fit_psf_width'],
+                      progress=progress, cancel=cancel)
 
 
 @dataclass

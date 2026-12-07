@@ -97,6 +97,7 @@ def test_batch_csv_pixel_origin_relative_paths_and_snapshot(tmp_path):
     loaded = read_jobs(path)
     assert loaded[0]['x1'] == job['x1'] and loaded[0]['psf_x'] == job['psf_x']
     assert loaded[0]['source_file'] == job['source_file']
+    assert loaded[0]['fit_psf_width'] is False
     loaded[0]['source_stamp'] = file_stamp(job['source_file'])
     header = fits.getheader(job['source_file'])
     loaded[0]['calibration_header'] = header.tostring(sep='\n')
@@ -112,6 +113,24 @@ def test_batch_csv_pixel_origin_relative_paths_and_snapshot(tmp_path):
     with pytest.raises(FileExistsError): save_jobs(path, loaded)
     fits.setval(job['source_file'], 'CHANGED', value=True)
     assert 'changed' in run_measurements(reloaded).statuses[0]['message']
+
+
+def test_batch_preserves_shared_width_setting_and_rejects_invalid_values(tmp_path):
+    _, _, job = image_fixture(tmp_path, wide=False)
+    job['fit_psf_width'] = True
+    path = tmp_path/'width.csv'
+    save_jobs(path, [job])
+    loaded = read_jobs(path)
+    assert loaded[0]['fit_psf_width'] is True
+    result = run_measurements(loaded)
+    assert result.statuses[0]['status'] == 'ok'
+    assert result.measurements[0]['psf_width_fitted']
+    assert result.measurements[0]['psf_width_scale'] == pytest.approx(1., abs=.002)
+    job['fit_psf_width'] = 'perhaps'
+    path = tmp_path/'invalid-width.csv'
+    save_jobs(path, [job])
+    with pytest.raises(PSFFitError, match='fit_psf_width'):
+        read_jobs(path)
 
 
 def test_missing_calibration_and_fake_types_are_explicit(tmp_path):

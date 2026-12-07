@@ -108,6 +108,7 @@ class MeasurementBatchWindow:
         b.psf_path, b.psf_data = psf_path, psf
         b.measurement_type.set(next(k for k, v in TYPES.items() if v == kind))
         b.system_id.set(job['system_id'])
+        b.fit_width.set(job.get('fit_psf_width', False))
         for key, var in [('psf_radius', b.radius), ('highpass_fwhm', b.smoothing), ('search_radius', b.search),
                          ('aperture_radius', b.aperture), ('sky_inner', b.sky_inner), ('sky_outer', b.sky_outer)]:
             var.set(str(job[key]))

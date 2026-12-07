@@ -103,3 +103,54 @@ def test_external_template_and_zero_background():
     image[130:170, 140:180] = 80
     result = fit_binary(image, xy+.2, ref, psf_image=template, radius=16)
     np.testing.assert_allclose(result.positions, xy, atol=.003)
+
+
+def width_scene(width, triple=False):
+    yy, xx = np.indices((160, 170))
+    ref = np.array([125.23, 120.65])
+    xy = np.array([[54.35, 57.62], [59.72, 60.14], [50.43, 66.38]])[:3 if triple else 2]
+    flux = np.array([80000., 28000., 12000.])[:len(xy)]
+    def star(point, factor):
+        sx, sy = 1.65*factor, 2.1*factor
+        return np.exp(-.5*((xx-point[0])**2/sx**2+(yy-point[1])**2/sy**2))/(2*np.pi*sx*sy)
+    image = 80.+400000*star(ref, 1.)
+    for point, counts in zip(xy, flux): image += counts*star(point, width)
+    image += np.random.default_rng(42).normal(0, .2, image.shape)
+    return image, xy, flux, ref
+
+
+@pytest.mark.parametrize('width', [.8, 1., 1.3])
+@pytest.mark.parametrize('smoothing,triple', [(0., False), (10., False), (10., True)])
+def test_shared_width_recovers_positions_flux_and_reports_covariance(width, smoothing, triple):
+    image, xy, flux, ref = width_scene(width, triple)
+    events=[]
+    fitted=fit_binary(image,xy+[.3,-.25],ref,radius=18,highpass_fwhm=smoothing,
+                      fit_psf_width=True,progress=events.append)
+    assert fitted.psf_width_scale == pytest.approx(width,abs=.006)
+    assert 0 < fitted.psf_width_scale_std < .005
+    np.testing.assert_allclose(fitted.positions,xy,atol=.015)
+    np.testing.assert_allclose(fitted.amplitudes,flux,rtol=.007)
+    np.testing.assert_allclose(fitted.amplitudes/fitted.amplitudes[0],flux/flux[0],atol=.003)
+    assert fitted.covariance.shape == (3*len(xy),)*2
+    assert np.linalg.eigvalsh(fitted.covariance).min() > 0
+    assert events[-1]['psf_width_scale'] == fitted.psf_width_scale
+    if width != 1.:
+        fixed=fit_binary(image,xy+[.3,-.25],ref,radius=18,highpass_fwhm=smoothing)
+        assert fitted.rms < .1*fixed.rms
+    wcs=_wcs(np.array([.05,0,0,0]),np.array([100,100]),-1,SkyCoord(20*u.deg,30*u.deg))
+    row=pair_measurements(fitted,wcs)[0]
+    assert row['psf_width_fitted']
+    assert row['psf_width_scale_std'] == fitted.psf_width_scale_std
+    assert 'shared-width covariance included' in row['uncertainty_model']
+
+
+def test_width_bounds_validation_and_cancel():
+    image,xy,flux,ref=width_scene(1.8)
+    with pytest.raises(PSFFitError,match='width reached'):
+        fit_binary(image,xy,ref,radius=18,fit_psf_width=True)
+    with pytest.raises(PSFFitError,match='True or False'):
+        fit_binary(image,xy,ref,radius=18,fit_psf_width='false')
+    cancel=threading.Event()
+    def progress(_): cancel.set()
+    with pytest.raises(PSFFitError,match='cancelled'):
+        fit_binary(image,xy,ref,radius=18,fit_psf_width=True,progress=progress,cancel=cancel)

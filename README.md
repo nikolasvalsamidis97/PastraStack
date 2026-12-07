@@ -176,7 +176,13 @@ position clears the previous fit so measurements must be recalculated.
    scales/filters are rejected; missing metadata must be checked by the user.
    Include wings in the PSF radius and exclude neighbours, saturation and edges.
 4. Click **Measure system**. For close binaries/triples the app fits two/three shifted copies of that empirical
-   PSF with positive amplitudes. Data, model, 2D residual and a rotatable 3D
+   PSF with positive amplitudes. **Fit shared PSF width** is enabled in the app:
+   one multiplier adjusts the reference width for every component, bounded to
+   **0.7–1.5×**, with the template kept at unit total flux. The displayed multiplier
+   is relative to the reference, not a physical stellar diameter or a correction
+   for mismatched pixel scales. A fit at the width limit is rejected. Untick this
+   option and measure again to compare with the original fixed-width method.
+   Data, model, 2D residual and a rotatable 3D
    residual surface update in their respective tabs on improving model evaluations. Fast fits may finish
    before intermediate views can be drawn. Smoothing FWHM **10 px** follows the
    supplied method; **0** disables high-pass filtering and fits a constant
@@ -191,7 +197,8 @@ position clears the previous fit so measurements must be recalculated.
    - `binary_measurements.csv`: one row per pair (A–B, or A–B/A–C/B–C), fitted
      component coordinates, separation in pixels and arcseconds, position angle
      **east of north, 0–360 degrees**, brightness ratio **second / first**,
-     magnitude difference, formal uncertainties, residual RMS and fit settings.
+     magnitude difference, formal uncertainties, residual RMS and fit settings,
+     including `psf_width_fitted`, `psf_width_scale` and its formal standard deviation.
 
 Pixel fitting works without WCS, but exporting sky measurements requires Gaia
 calibration or an existing celestial FITS WCS. Keep a live Gaia solution on the
@@ -212,7 +219,8 @@ rejected, including the original C3/W3/I3 classifications in input lists. The
 supplied corrections depend on component identities and assumptions that have
 not been independently established; they are not reported as physical triples.
 
-Fit covariance includes correlations between component parameters. Available
+Fit covariance includes correlations between component parameters and the fitted
+shared width when enabled. Available
 Gaia scale/north standard deviations are added in quadrature to separation/angle
 errors; other WCS files may lack calibration errors. All errors are **formal**:
 template noise, PSF mismatch, correlated drizzle/high-pass noise and astrometric
@@ -222,6 +230,14 @@ Use the residuals and repeat with suitable independent PSF references.
 
 Python access: `from pastrastack import fit_binary`; the returned `BinaryFit`
 contains positions, amplitudes, covariance, fitted data/model and residual.
+Pass `fit_psf_width=True` to enable the common width adjustment in Python;
+the API and older batch CSVs default to the original fixed width for reproducibility.
+New batch jobs capture the app checkbox, stored as `fit_psf_width` (true/false).
+The result exposes `psf_width_scale` and `psf_width_scale_std`.
+See [the width comparison](validation/psf-width-report.json) and
+[reproduction script](validation/psf_width_trial.py): 72 independent synthetic
+scenes and a GJ3305 comparison. Real-data residual improvement alone does not
+establish more accurate astrometry or photometry.
 `pastrastack.binary_psf.pair_measurements` and `export_measurements` convert via
 a celestial WCS and write the two tables. See `tests/test_binary_psf.py` and
 `packaging/smoke_binary.py` for deterministic examples. Algorithm references:

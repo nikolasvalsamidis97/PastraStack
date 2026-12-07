@@ -129,6 +129,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.radius = tk.StringVar(value='20')
         self.smoothing = tk.StringVar(value='10')
         self.search = tk.StringVar(value='4')
+        self.fit_width = tk.BooleanVar(value=True)
         self.psf_widgets = [reference_button, same_button]
         for index,(label, variable, tip) in enumerate([
             ('PSF radius', self.radius, 'Radius of the empirical PSF stamp, in output pixels. Include the stellar wings but exclude nearby sources.'),
@@ -140,7 +141,12 @@ class BinaryWorkspace(PlotControlsMixin):
             if variable is not self.search: self.psf_widgets.append(widget)
             variable.trace_add('write', self.invalidate)
         clear_button = ttk.Button(fields, text='Clear selections', command=self.clear)
-        clear_button.grid(row=4,column=0,columnspan=2,sticky='ew',pady=(6,0))
+        width_button = help_tip(ttk.Checkbutton(fields, text='Fit shared PSF width', variable=self.fit_width),
+            'Fit one width multiplier shared by all components (0.7–1.5× the reference). Brightness and positions remain independent. Untick to compare with the original fixed-width fit. This cannot correct a wrong filter, pixel scale or strongly different PSF shape.')
+        width_button.grid(row=4,column=0,columnspan=2,sticky='w',pady=(6,0))
+        self.widgets.append(width_button); self.psf_widgets.append(width_button)
+        self.fit_width.trace_add('write', self.invalidate)
+        clear_button.grid(row=5,column=0,columnspan=2,sticky='ew',pady=(6,0))
         actions = ttk.Frame(controls); actions.grid(row=6,column=0,columnspan=2,sticky='ew')
         actions.columnconfigure((0,1),weight=1)
         self.fit_button = ttk.Button(actions, text='Measure system', style='Primary.TButton',command=self.fit, state='disabled')
@@ -609,7 +615,11 @@ class BinaryWorkspace(PlotControlsMixin):
         ax.tick_params(labelsize=7)
         if not had_surface:
             self.plot_toolbars['surface'].update(); self.plot_toolbars['surface'].push_current()
-        self.report.set(f"Evaluation {values['evaluation']} · RMS {values['rms']:.4g}")
+        width = values.get('psf_width_scale', 1.)
+        width_text = f" · PSF width {width:.4f}×"
+        if values.get('psf_width_scale_std', 0.) > 0:
+            width_text += f" ± {values['psf_width_scale_std']:.4f}"
+        self.report.set(f"Evaluation {values['evaluation']} · RMS {values['rms']:.4g}"+width_text)
         self.artists = self.artists[:1]+self._fit_artists
         # Live previews only recompute the small fit cutout's percentiles; the
         # large target/reference images retain cached limits and user settings.
@@ -639,6 +649,7 @@ class BinaryWorkspace(PlotControlsMixin):
 
     def options(self):
         return dict(psf_radius=float(self.radius.get()), highpass_fwhm=float(self.smoothing.get()),
+                    fit_psf_width=self.fit_width.get(),
                     search_radius=float(self.search.get()), aperture_radius=float(self.aperture.get()),
                     sky_inner=float(self.sky_inner.get()), sky_outer=float(self.sky_outer.get()))
 

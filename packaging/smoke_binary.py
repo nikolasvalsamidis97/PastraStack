@@ -57,6 +57,7 @@ def main():
         b.pick.set(True); b.select_mode()
         assert not b.toolbar.mode
         b.radius.set('16')
+        assert b.fit_width.get() and b.options()['fit_psf_width']
         for role, point in [('A', xy[0]+.3), ('B', xy[1]+.3), ('PSF reference', ref)]:
             b.role.set(role)
             b.role_changed()
@@ -196,6 +197,10 @@ def main():
             b.plot_pressed('selection', SimpleNamespace(button=3, inaxes=b.selection_ax, xdata=0, ydata=0))
             assert b.navigation_pane.get() == 'selection' and b.toolbar is b.plot_toolbars['selection']
             result = b.result
+            assert result.metadata['fit_psf_width']
+            assert abs(result.psf_width_scale-1.) < .005
+            assert 'PSF width' in b.report.get()
+            assert b.capture_job()['fit_psf_width']
             positions = result.positions.copy()
             residual = b.preview['residual'].copy()
             for stretch in ('Linear', 'Log', 'Asinh', 'Sqrt'):
@@ -226,11 +231,15 @@ def main():
             with patch('pastrastack.gui_binary.filedialog.asksaveasfilename', return_value=str(saved)):
                 b.export()
             assert (saved/'binary_measurements.csv').is_file(), errors
+            pairs = Table.read(saved/'binary_measurements.csv', format='ascii.csv')
+            assert pairs['psf_width_scale'][0] == result.psf_width_scale
             refs = Table.read(saved/'reference_stars.csv', format='ascii.csv')
             assert list(refs['role']) == ['astrometric_reference', 'empirical_psf']
             assert '6000000000000000001' in (saved/'reference_stars.csv').read_text()
             b.figure.savefig('/tmp/pastrastack-binary-workbench.png', dpi=140)
-            b.smoothing.set('0'); assert b.result is None
+            b.fit_width.set(False); assert b.result is None
+            assert not b.options()['fit_psf_width']
+            b.smoothing.set('0')
             assert b.export_button.instate(['disabled'])
             b.fit(); b.cancel()
             root.after(150, cancelled)

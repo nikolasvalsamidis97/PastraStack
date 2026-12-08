@@ -50,7 +50,8 @@ def test_owned_read_preparation_does_not_modify_source_cube():
 @pytest.mark.parametrize('gib,expected_mib', [(2,128),(8,256),(16,512),(128,512)])
 def test_tile_budget_is_bounded(monkeypatch,gib,expected_mib):
     from pastrastack import compact
-    monkeypatch.setattr(compact.os,'sysconf',lambda key:4096 if key=='SC_PAGE_SIZE' else gib*1024**3//4096)
+    monkeypatch.setattr(compact.os,'sysconf',lambda key:4096 if key=='SC_PAGE_SIZE' else gib*1024**3//4096,
+                        raising=False)  # Windows does not expose sysconf.
     assert compact._tile_cache_budget()==expected_mib*1024**2
 
 

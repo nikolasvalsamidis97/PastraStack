@@ -1,18 +1,39 @@
 """Mouse navigation shared by every embedded plot, independent of star selection."""
+import sys
 import numpy as np
 
 
 class PlotGestures:
     def __init__(self, canvas):
+        from .gui_navigation_raster import NavigationRaster
         self.canvas = canvas
+        self._raster = NavigationRaster()
         self.drag_axis = None
         self._widget = getattr(canvas, 'get_tk_widget', lambda: None)()
+        self._tk9 = self._widget is not None and int(str(self._widget.tk.call('package', 'present', 'Tk')).split('.')[0]) >= 9
+        self._touchpad_binding = (self._widget.bind('<TouchpadScroll>', self._touchpad, add='+')
+                                  if self._tk9 and not self._widget.bind('<TouchpadScroll>') else None)
         self._draw_timer = self._finish_timer = None
         self._pending_axes = set()
         self.connections = [canvas.mpl_connect(name, callback) for name, callback in (
             ('button_press_event', self.press), ('button_release_event', self.release),
             ('motion_notify_event', self.motion), ('scroll_event', self.scroll),
-            ('close_event', self.close))]
+            ('close_event', self.close), ('draw_event', self._drawn))]
+
+    def _drawn(self, event):
+        if event.canvas is self.canvas:
+            self._raster.prepare(self.canvas.figure)
+
+    def _touchpad(self, event):
+        # Tk 9 sends precise devices (trackpads/Magic Mouse) as a separate
+        # event, which older Matplotlib Tk backends do not forward.
+        from matplotlib.backend_bases import MouseEvent
+        _, dy = self._widget.tk.call('tk::PreciseScrollDeltas', event.delta)
+        x = self._widget.canvasx(event.x)
+        y = self.canvas.figure.bbox.height - self._widget.canvasy(event.y)
+        if dy:
+            MouseEvent('scroll_event', self.canvas, x, y, step=float(dy)/20)._process()
+        return 'break'
 
     def _request_draw(self, ax):
         """Coalesce pointer events and paint only the plot being navigated.
@@ -20,17 +41,19 @@ class PlotGestures:
         Repainting an opaque axes interior avoids rerendering neighbouring
         images and recomputing constrained layout for every mouse movement.
         A normal full draw refreshes ticks/layout when the gesture ends.
-        Scientific arrays, image resolution and normalization are unchanged.
+        A cached colour texture makes image navigation independent of repeated
+        stretch calculations. Scientific arrays/normalization are unchanged;
+        normal image interpolation and ticks return on the final full draw.
         """
         self._pending_axes.add(ax)
         if self._widget is None:
             self._draw_pending()
             return
         if self._draw_timer is None:
-            self._draw_timer = self._widget.after(16, self._draw_pending)
+            self._draw_timer = self._widget.after(1, self._draw_pending)
         if self._finish_timer is not None:
             self._widget.after_cancel(self._finish_timer)
-        self._finish_timer = self._widget.after(150, self._finish)
+        self._finish_timer = self._widget.after(250, self._finish)
 
     def _draw_pending(self):
         self._draw_timer = None
@@ -51,9 +74,10 @@ class PlotGestures:
             return
         for ax in axes:
             bounds = ax.bbox.frozen()
-            # The opaque axes patch clears the previous image. Draw all its
-            # artists at full resolution, then transfer just its interior.
-            ax.draw(renderer)
+            # Paint the cached image and live overlays, then transfer only this
+            # interior. Other plots use the ordinary Matplotlib artist draw.
+            if not self._raster.draw(ax, renderer):
+                ax.draw(renderer)
             if not np.allclose(bounds.bounds, ax.bbox.bounds, rtol=0, atol=1e-7):
                 self.canvas.draw_idle()
                 return
@@ -68,7 +92,15 @@ class PlotGestures:
         self.canvas.draw_idle()
 
     def close(self, _=None):
+        self._raster.clear()
         if self._widget is not None:
+            if self._touchpad_binding is not None:
+                from tkinter import TclError
+                try:
+                    self._widget.unbind('<TouchpadScroll>', self._touchpad_binding)
+                except TclError:
+                    pass  # The canvas may already be inside its Destroy event.
+                self._touchpad_binding = None
             for timer in (self._draw_timer, self._finish_timer):
                 if timer is not None:
                     self._widget.after_cancel(timer)
@@ -102,7 +134,14 @@ class PlotGestures:
         ax = event.inaxes
         if ax is None or not event.step:
             return
-        factor = 1.2 ** -np.clip(event.step, -10, 10)
+        step = event.step
+        if sys.platform == 'darwin' and self._widget is not None and not self._tk9:
+            # Aqua Tk 8 reports one unit per notch, whereas Matplotlib divides
+            # by Windows' 120. Correct real Tk wheel events, not synthetic steps.
+            native = getattr(event, 'guiEvent', None)
+            if native is not None and hasattr(native, 'delta'):
+                step = native.delta
+        factor = 1.2 ** -np.clip(step, -10, 10)
         if ax.name == '3d':
             for get, set_ in ((ax.get_xlim3d, ax.set_xlim3d), (ax.get_ylim3d, ax.set_ylim3d),
                               (ax.get_zlim3d, ax.set_zlim3d)):

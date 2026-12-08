@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 .venv/
 .venv-app/
+.venv-app-tk9/
 venv/
 build/
 dist/

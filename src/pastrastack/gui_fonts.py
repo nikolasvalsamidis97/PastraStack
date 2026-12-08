@@ -5,6 +5,18 @@ import ctypes
 import sys
 
 
+def ui_font(root, family, size, *style):
+    """Keep the existing Mac logical font sizes with Tk 9's 96-dpi fonts.
+
+    Aqua Tk 8 used 72 dpi for explicit font sizes. Tk 9's native font backend
+    uses 96 dpi (independent of `tk scaling`); its named defaults already
+    compensate, but our explicit workbench font tuples need the same conversion.
+    """
+    if sys.platform == 'darwin' and root.tk.call('package', 'vcompare', root.tk.call('package', 'present', 'Tk'), '9.0') >= 0:
+        size = max(1, round(size * .75))
+    return (family, size, *style)
+
+
 @lru_cache(maxsize=1)
 def register_fonts():
     paths = sorted((Path(__file__).parent/'assets/fonts').glob('*.ttf'))

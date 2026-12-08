@@ -1,11 +1,11 @@
 """Measure Tk navigation paint cost at identical window sizes.
 
 Run against before/after source via PYTHONPATH. Flush the pending coalesced
-repaint to measure actual rasterization/native transfer (excludes the new
-16-ms event batching interval). No user files or preferences are opened.
+repaint to measure actual rasterization/native transfer (excludes the event
+batching interval). No user files or preferences are opened.
 """
+import argparse
 import json
-import sys
 from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
@@ -18,6 +18,11 @@ from pastrastack.gui_plot_gestures import install_plot_gestures
 
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output',type=Path)
+    parser.add_argument('--image-size',type=int,default=1024)
+    args=parser.parse_args()
+    if not 16<=args.image_size<=4096:parser.error('Use an image size between 16 and 4096')
     root=tk.Tk();root.geometry('1400x820');report={}
     failures=[];root.report_callback_exception=lambda t,v,tb:failures.append(str(v))
     try:
@@ -25,7 +30,7 @@ def main():
             fig=Figure(figsize=(14,8),dpi=100,layout='constrained')
             canvas=FigureCanvasTkAgg(fig,master=root)
             canvas.get_tk_widget().pack(fill='both',expand=True)
-            raw=np.random.default_rng(42).normal(size=(1024,1024))
+            raw=np.random.default_rng(42).normal(size=(args.image_size,args.image_size))
             for i in range(panels):
                 ax=fig.add_subplot(1,panels,i+1)
                 ax.imshow(raw,origin='lower',norm=ImageNormalize(vmin=-3,vmax=3,stretch=AsinhStretch()))
@@ -56,7 +61,7 @@ def main():
             canvas.get_tk_widget().destroy()
         assert not failures,failures
     finally:root.destroy()
-    Path(sys.argv[1]).write_text(json.dumps(report,indent=2)+'\n')
+    args.output.write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps({k:round(np.median(v['seconds'])*1000,1) for k,v in report.items()},indent=2))
 
 

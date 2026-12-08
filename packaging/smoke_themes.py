@@ -101,7 +101,11 @@ def main():
             app.theme.apply_widgets(dialog)
             assert field.cget('background')==DARK['field']
             popup=box.tk.call('ttk::combobox::PopdownWindow',str(box))
-            assert box.tk.call(str(popup)+'.f.l','cget','-background')==DARK['field']
+            if box.tk.call('winfo','exists',str(popup)+'.f.l'):
+                assert box.tk.call(str(popup)+'.f.l','cget','-background')==DARK['field']
+            else:
+                # Tk 9/Aqua supplies a native popup menu.
+                assert box.tk.call('winfo','exists',str(popup)+'.menu')
             dialog.destroy()
             tip=app.theme_switch.help_tip;tip.show()
             assert tip.window.winfo_children()[0].cget('background')==DARK['field']

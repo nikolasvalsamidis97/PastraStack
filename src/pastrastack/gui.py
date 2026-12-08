@@ -33,6 +33,8 @@ def entry(parent, **options):
                     relief='flat',highlightthickness=1,highlightbackground=colors['border'],
                     highlightcolor=colors['accent'],font=(family,12))
     from .gui_shell import RoundedEntry
+    from .gui_fonts import ui_font
+    defaults['font'] = ui_font(parent._root(), family, 12)
     return RoundedEntry(parent, **(defaults | options))
 
 
@@ -261,6 +263,9 @@ class PastraStackApp(PlotControlsMixin):
 
     def bind_sidebar_wheel(self, scroller):
         tag = f'PastraSidebarWheel{id(scroller)}'
+        tk9 = int(str(self.root.tk.call('package', 'present', 'Tk')).split('.')[0]) >= 9
+        if tk9:
+            scroller.configure(yscrollincrement=1)
         def scroll(event):
             bounds = scroller.bbox('all')
             if not bounds or bounds[3] <= scroller.winfo_height():
@@ -271,13 +276,21 @@ class PastraStackApp(PlotControlsMixin):
                 delta = event.delta
                 if not delta:
                     return 'break'
-                divisor = 1 if sys.platform == 'darwin' else 120
+                divisor = 1 if sys.platform == 'darwin' and not tk9 else 120
                 units = -int(np.sign(delta))*max(1,min(12,int(abs(delta)/divisor)))
-            scroller.yview_scroll(units, 'units')
+            scroller.yview_scroll(units * (20 if tk9 else 1), 'units')
+            return 'break'
+        def touchpad(event):
+            bounds = scroller.bbox('all')
+            if bounds and bounds[3] > scroller.winfo_height():
+                _, dy = scroller.tk.call('tk::PreciseScrollDeltas', event.delta)
+                scroller.yview_moveto(scroller.yview()[0] - float(dy)/(bounds[3]-bounds[1]))
             return 'break'
         if not getattr(scroller, '_wheel_bindings_registered', False):
             for sequence in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
                 self.root.bind_class(tag, sequence, scroll)
+            if tk9:
+                self.root.bind_class(tag, '<TouchpadScroll>', touchpad)
             scroller._wheel_bindings_registered = True
         def attach(widget):
             if tag not in widget.bindtags():

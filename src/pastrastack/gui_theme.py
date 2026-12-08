@@ -120,17 +120,20 @@ class ObservationTheme:
         def image_element(name, image, *states, **options):
             width,height = image.element_size
             s.element_create(name,'image',image,*states,width=width,height=height,**options)
-        s.configure('.',font=(self.family,12),background=p['bg'],foreground=p['fg'],
+        from .gui_fonts import ui_font
+        def font(size, *style):
+            return ui_font(self.root, self.family, size, *style)
+        s.configure('.',font=font(12),background=p['bg'],foreground=p['fg'],
                     bordercolor=p['border'],lightcolor=p['border'],darkcolor=p['border'],
                     troughcolor=p['border'],selectbackground=p['selected'],selectforeground=p['fg'],
                     focuscolor=p['accent'],borderwidth=0)
         for name in ('TFrame','TLabel','TCheckbutton','TRadiobutton','TPanedwindow','TNotebook'):
             s.configure(name,background=p['bg'],foreground=p['fg'])
-        s.configure('Small.TLabel',font=(self.family,11),foreground=p['muted'])
-        s.configure('Header.TLabel',font=(self.family,22,'bold'))
-        s.configure('PageTitle.TLabel',font=(self.family,24),foreground=p['fg'])
-        s.configure('Eyebrow.TLabel',font=(self.family,9,'bold'),foreground=p['muted'])
-        s.configure('Section.TLabel',font=(self.family,14))
+        s.configure('Small.TLabel',font=font(11),foreground=p['muted'])
+        s.configure('Header.TLabel',font=font(22,'bold'))
+        s.configure('PageTitle.TLabel',font=font(24),foreground=p['fg'])
+        s.configure('Eyebrow.TLabel',font=font(9,'bold'),foreground=p['muted'])
+        s.configure('Section.TLabel',font=font(14))
         from PIL import ImageTk
         # Small corner masks avoid expensive full-panel bitmap rendering.
         for prefix, backdrop in [('Card', p['bg']), ('Inset.Card', p['plot'])]:
@@ -156,7 +159,7 @@ class ObservationTheme:
             s.configure(prefix+'.TFrame', background=p['surface'], borderwidth=0)
 
         s.configure('TLabelframe',background=p['bg'],borderwidth=0,relief='flat')
-        s.configure('TLabelframe.Label',background=p['bg'],foreground=p['muted'],font=(self.family,12,'bold'))
+        s.configure('TLabelframe.Label',background=p['bg'],foreground=p['muted'],font=font(12,'bold'))
         for name,fill,fg in [('TButton',p['button'],p['fg']),('Primary.TButton',p['primary'],p['on_accent']),
                              ('Active.TButton',p['selected'],p['fg'])]:
             element=name+'.rounded'
@@ -178,7 +181,7 @@ class ObservationTheme:
             focus=self._image(fill,p['accent'])
             image_element(element,normal,('disabled',normal),('active',hover),('focus',focus),border=8,sticky='nsew')
             s.layout(name,[(element,{'sticky':'nsew','children':[('Button.padding',{'sticky':'nsew','children':[('Button.label',{'sticky':'nsew'})]})]})])
-            s.configure(name,padding=(3,14),font=(self.family,10),anchor='center',background=p['bg'])
+            s.configure(name,padding=(3,14),font=font(10),anchor='center',background=p['bg'])
             s.map(name,foreground=[('disabled',p['disabled']),('!disabled',p['accent'] if name.startswith('Selected') else p['muted'])])
         for kind,name in [('check','TCheckbutton'),('radio','TRadiobutton')]:
             self._drawing_fg=p['on_accent']
@@ -233,7 +236,7 @@ class ObservationTheme:
         s.configure('Panel.Treeview',background=p['surface'],fieldbackground=p['surface'])
         image_element('Treeitem.row',self._image(p['field'],p['field']),('selected',self._image(p['selected'],p['selected'])),border=8,sticky='nsew')
         s.configure('Treeview.Heading',background=p['field'],foreground=p['muted'],padding=(8,4),
-                    font=(self.family,11),relief='flat',borderwidth=0)
+                    font=font(11),relief='flat',borderwidth=0)
         s.layout('Treeview.Heading',[('Treeheading.padding',{'sticky':'nsew','children':[
             ('Treeheading.image',{'side':'right','sticky':''}),('Treeheading.text',{'sticky':'we'})]})])
         s.map('Treeview.Heading',background=[('active',p['active'])])
@@ -241,7 +244,7 @@ class ObservationTheme:
         s.configure('TNotebook',padding=10,tabmargins=(0,4,0,8),borderwidth=0,
                     bordercolor=p['bg'],lightcolor=p['bg'],darkcolor=p['bg'])
         s.configure('TNotebook.Tab',padding=(12,7),background=p['bg'],foreground=p['fg'],
-                    borderwidth=0,font=(self.family,12))
+                    borderwidth=0,font=font(12))
         self._drawing_fg=p['accent']
         tab=self._image(p['surface'],p['border'],kind='tab')
         tab_on=self._image(p['selected'],p['accent'],kind='tab',selected=True)
@@ -336,8 +339,12 @@ class ObservationTheme:
             if redraw: redraw(widget)
         if isinstance(widget,ttk.Combobox):
             popdown=widget.tk.call('ttk::combobox::PopdownWindow',str(widget))
-            widget.tk.call(str(popdown)+'.f.l','configure','-background',p['field'],'-foreground',p['fg'],
-                          '-selectbackground',p['selected'],'-selectforeground',p['fg'])
+            listing = str(popdown)+'.f.l'
+            if widget.tk.call('winfo', 'exists', listing):
+                widget.tk.call(listing,'configure','-background',p['field'],'-foreground',p['fg'],
+                              '-selectbackground',p['selected'],'-selectforeground',p['fg'])
+            # Tk 9 on macOS uses a native menu instead of a listbox. macOS
+            # supplies its appearance; never address the absent .f.l widget.
         if isinstance(widget,ttk.Treeview): widget.tag_configure('active',foreground=p['accent'])
         for child in list(widget.winfo_children()):
             if child.winfo_exists(): self.apply_widgets(child,surface)

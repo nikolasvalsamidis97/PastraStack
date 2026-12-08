@@ -10,6 +10,19 @@ Build on Apple Silicon or Intel macOS with a matching native Python 3.13:
 python3 packaging/macos/build_macos.py
 ```
 
+For smoother Mac plot navigation, use a Python 3.13 linked to Tk 9 (for example
+Homebrew's `python-tk@3.13`), with a separate build environment:
+
+```sh
+/opt/homebrew/opt/python@3.13/bin/python3.13 packaging/macos/build_macos.py --environment .venv-app-tk9
+```
+
+On Intel, Homebrew normally uses `/usr/local/opt` instead of `/opt/homebrew/opt`.
+The build pins Matplotlib 3.10.9 for Tk 9 compatibility. Tk 8.6 remains supported,
+but its Mac canvas presentation can limit navigation speed even with cached
+image rendering. Existing environments are not silently switched to a different
+Python. Use the same environment's Python for the smoke tests below.
+
 The build uses the running Python architecture (`arm64` or `x86_64`). Build each
 architecture in its own checkout/environment; changing the bundle label cannot
 convert ARM libraries into Intel libraries. The script creates `.venv-app`, installs the pinned build dependencies and writes
@@ -56,8 +69,11 @@ The same executable handles GUI and worker roles, so no external Python command
 is needed. Normal Python usage continues to launch `pastrastack.gui_worker` with
 the current Python interpreter. Only TkAgg/Agg plotting backends are bundled.
 
-The Apple Silicon build targets macOS 14+. The separate Intel build targets
-macOS 15+ and is built and tested on the `macos-15-intel` GitHub runner using
+The build has a macOS 14 floor on Apple Silicon and a macOS 15 floor on Intel.
+The bundle's actual minimum is automatically raised to the highest minimum of
+its linked binaries: a runtime installed on a newer Mac may require that newer
+OS. Build on the oldest supported system when preparing public downloads.
+The separate Intel build is built and tested on the `macos-15-intel` GitHub runner using
 `.github/workflows/macos-intel.yml`. Both have local ad-hoc signatures and are
 not notarized. Intel download filenames use `macOS-Intel` to distinguish them
 from Apple Silicon `macOS-arm64` downloads. The Intel workflow runs the test

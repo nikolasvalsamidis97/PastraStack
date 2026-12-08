@@ -4,6 +4,8 @@ import os
 import platform
 import tomllib
 from PyInstaller.utils.hooks import copy_metadata, collect_data_files
+from macholib.MachO import MachO
+from macholib.mach_o import LC_BUILD_VERSION, LC_VERSION_MIN_MACOSX
 
 root = Path(SPECPATH).parents[1]
 version = tomllib.loads((root/'pyproject.toml').read_text())['project']['version']
@@ -26,6 +28,15 @@ a = Analysis(
     excludes=['pytest', 'IPython', 'notebook', 'tkinter.test'],
     noarchive=False,
 )
+# A newer Python/Tk may require a newer OS. Do not label such a local build as
+# compatible with older Macs. Release builds on older SDKs retain their floor.
+minimum = (15, 0, 0) if platform.machine() == 'x86_64' else (14, 0, 0)
+for _, binary_path, _ in a.binaries:
+    for header in MachO(binary_path).headers:
+        for command, payload, _ in header.commands:
+            if command.cmd in (LC_BUILD_VERSION, LC_VERSION_MIN_MACOSX):
+                version_hex = payload.minos if command.cmd == LC_BUILD_VERSION else payload.version
+                minimum = max(minimum, (version_hex >> 16, (version_hex >> 8) & 255, version_hex & 255))
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [], exclude_binaries=True,
@@ -42,7 +53,7 @@ app = BUNDLE(
         'CFBundleDisplayName': 'PastraStack',
         'CFBundleShortVersionString': version,
         'CFBundleVersion': version,
-        'LSMinimumSystemVersion': '15.0' if platform.machine() == 'x86_64' else '14.0',
+        'LSMinimumSystemVersion': '.'.join(map(str, minimum)),
         'NSHighResolutionCapable': True,
         'NSHumanReadableCopyright': 'PastraStack contributors. BSD 3-Clause License.',
         'NSDocumentsFolderUsageDescription': 'Open astronomical observations and save processed images.',

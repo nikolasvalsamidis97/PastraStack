@@ -83,7 +83,7 @@ def test_pending_pointer_updates_are_coalesced_and_cancelled_on_close():
     gestures._widget=widget
     for _ in range(10):
         gestures.scroll(SimpleNamespace(inaxes=ax,step=1,xdata=.5,ydata=.5))
-    assert sum(call.args[0]==16 for call in widget.after.call_args_list)==1
+    assert sum(call.args[0]==1 for call in widget.after.call_args_list)==1
     # All zoom increments affect limits even though only one repaint is pending.
     assert ax.get_xlim()[1]-ax.get_xlim()[0]==pytest.approx(1.2**-10)
     gestures.close()

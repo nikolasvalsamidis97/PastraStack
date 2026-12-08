@@ -569,10 +569,10 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
             if masters is not None:
                 data = masters.apply(raw, saturation=saturation)
             else:
-                data = raw.copy()
+                data = raw  # exposure_source returns an independent read buffer.
                 if saturation is not None:
                     data[raw >= saturation] = np.nan
-            return prepare(data, observation_header, processing)
+            return prepare(data, observation_header, processing, _copy=False)
         shape = (shape[0], *prepared_read([indices[0]]).shape[1:])
         if min(shape[1:]) < 8:
             raise ValueError('Prepared exposures must have dimensions >= 8 pixels')

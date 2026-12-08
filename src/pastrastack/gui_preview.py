@@ -61,7 +61,7 @@ def preview(job):
         saturation = config.saturation if config.saturation is not None else header.get('SATURATE')
         if saturation is not None:
             data[data >= saturation] = np.nan
-        data = prepare(data, header, config)[0]
+        data = prepare(data, header, config, _copy=False)[0]
     catalog = detect_stars(data)
     np.save(job['preview_path'], data)
     calibration_info = job.get('calibration_info')

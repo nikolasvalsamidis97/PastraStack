@@ -41,8 +41,10 @@ class ProcessingConfig:
             raise ValueError('crop must contain four integer bounds')
 
 
-def prepare(frames, header, config):
-    data = np.array(frames, dtype=float, copy=True)
+def prepare(frames, header, config, *, _copy=True):
+    # Internal readers already own their fresh arrays. Avoid copying those
+    # large batches again; other callers retain the input-isolation guarantee.
+    data = np.array(frames, dtype=float, copy=True) if _copy else np.asarray(frames, dtype=float)
     pattern = str(header.get('BAYERPAT', '')).strip().upper()
     if config.bayer == 'green' and not pattern:
         raise ValueError('Green conversion needs BAYERPAT in the FITS header')
@@ -88,6 +90,24 @@ def persistent_bad_pixels(read, indices, shape, config, report):
     return votes >= max(5, int(np.ceil(config.bad_pixel_persistence*len(ids))))
 
 
+def _sample_median(samples):
+    """Exact NaN median, using partition on fully covered pixel columns.
+
+    NumPy's masked-median path sorts even columns with no missing samples.
+    Interior science pixels can use the faster ordinary median; retain the
+    original NaN handling at detector defects and padded image boundaries.
+    """
+    complete = np.isfinite(samples).all(axis=0)
+    if complete.all():
+        return np.median(samples, axis=0)
+    if not complete.any():
+        return np.nanmedian(samples, axis=0)
+    result = np.empty(samples.shape[1:], dtype=samples.dtype)
+    result[complete] = np.median(samples[:, complete], axis=0, overwrite_input=True)
+    result[~complete] = np.nanmedian(samples[:, ~complete], axis=0, overwrite_input=True)
+    return result
+
+
 def clipped_combine(values, weights, start, stop, sigma, min_frames, report):
     """Clip normalized samples; sum their original numerator/overlap weights."""
     n,h,w = stop-start,*values.shape[1:]
@@ -102,8 +122,8 @@ def clipped_combine(values, weights, start, stop, sigma, min_frames, report):
         samples=np.divide(nums,ws,out=np.full_like(nums,np.nan),where=valid)
         with warnings.catch_warnings():
             warnings.simplefilter('ignore',RuntimeWarning)
-            centre=np.nanmedian(samples,axis=0)
-            scatter=1.4826*np.nanmedian(np.abs(samples-centre),axis=0)
+            centre=_sample_median(samples)
+            scatter=1.4826*_sample_median(np.abs(samples-centre))
         # Retain numerical roundoff when an otherwise noiseless distribution has MAD=0.
         floor=32*np.finfo(np.float32).eps*np.maximum(1,np.abs(centre))
         reject=valid & (np.abs(samples-centre)>np.maximum(sigma*scatter,floor))

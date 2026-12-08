@@ -325,7 +325,8 @@ class PastraStackApp(PlotControlsMixin):
     def _build_viewer(self, parent):
         from .gui_shell import Card
         from matplotlib.figure import Figure
-        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        from .gui_plot_toolbar import PlotToolbar
         parent.columnconfigure(0, weight=1)
         parent.rowconfigure(3, weight=1)
         top = ttk.Frame(parent)
@@ -393,7 +394,7 @@ class PastraStackApp(PlotControlsMixin):
             tab = ttk.Frame(self.tabs)
             self.tabs.add(tab, text=label)
             canvas = FigureCanvasTkAgg(figure, master=tab)
-            toolbar = NavigationToolbar2Tk(canvas, tab, pack_toolbar=False)
+            toolbar = PlotToolbar(canvas, tab, pack_toolbar=False)
             setattr(self, name+'_toolbar', toolbar)
             from .gui_plot_gestures import install_plot_gestures
             install_plot_gestures(canvas)

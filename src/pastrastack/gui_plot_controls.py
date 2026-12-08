@@ -11,7 +11,7 @@ from .gui_tooltips import help_tip
 
 class PlotControlsMixin:
     def build_plot_controls(self, parent, *, navigation_row, display_row, selection, display_tip=None, compact=False):
-        from matplotlib.backends.backend_tkagg import NavigationToolbar2Tk
+        from .gui_plot_toolbar import PlotToolbar
         from .gui import entry
         self._navigation_pick = selection
         self.levels_timer = None
@@ -19,7 +19,7 @@ class PlotControlsMixin:
         self.image_toolbar_frame = toolbar_frame
         toolbar_frame.grid(row=navigation_row, column=0, sticky='ew')
         # Hidden toolbar retains figure export and programmatic view history.
-        self.toolbar = NavigationToolbar2Tk(self.canvas, toolbar_frame, pack_toolbar=False)
+        self.toolbar = PlotToolbar(self.canvas, toolbar_frame, pack_toolbar=False)
         from .gui_plot_gestures import install_plot_gestures
         install_plot_gestures(self.canvas)
         button = help_tip(ttk.Button(toolbar_frame, text='Save image', command=self.save_plot),
@@ -165,8 +165,10 @@ class PlotControlsMixin:
                 if hasattr(self, 'theme') and self.theme.enabled:
                     # Restore the latest palette when leaving observation mode.
                     self.theme.artists.setdefault(artist, {})['cmap'] = artist.get_cmap()
-        if hasattr(self, 'theme'):
-            self.theme.figure(self.figure)
+                    artist.set_cmap(self.theme.cmap)
+        # Only image normalization/palette changed. The rest of the figure is
+        # already themed; walking/restyling every tick on each slider event is
+        # unnecessary and can allocate new text/tick artists during dragging.
         self.canvas.draw_idle()
 
     def reset_display(self):

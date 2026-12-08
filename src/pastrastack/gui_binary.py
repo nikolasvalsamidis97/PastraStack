@@ -21,7 +21,8 @@ _FITS_FILETYPES = [('FITS', ('*.fits', '*.fit', '*.fts', '*.gz'))]
 class BinaryWorkspace(PlotControlsMixin):
     def __init__(self, parent, app):
         from matplotlib.figure import Figure
-        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        from .gui_plot_toolbar import PlotToolbar
         from .gui import entry
         self.app = app
         self.root, self.theme = app.root, app.theme
@@ -199,7 +200,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.plot_toolbars = {'selection': self.toolbar}
         for key, canvas in self.plot_canvases.items():
             if key != 'selection':
-                self.plot_toolbars[key] = NavigationToolbar2Tk(canvas, self.image_toolbar_frame, pack_toolbar=False)
+                self.plot_toolbars[key] = PlotToolbar(canvas, self.image_toolbar_frame, pack_toolbar=False)
         self.navigation_pane = tk.StringVar(value='selection')
         navigation_targets=ttk.Frame(plot_settings)
         navigation_targets.grid(row=3,column=0,sticky='ew',pady=8)
@@ -626,10 +627,12 @@ class BinaryWorkspace(PlotControlsMixin):
         levels = np.percentile(np.ma.masked_invalid(values['data']).compressed(), self._display_percentiles)
         self._display_levels = self._display_levels[:1]+[(self._fit_artists, levels)]
         self.update_display()
+        self.apply_theme()  # Newly created residual artists need initial styling.
 
     def update_display(self, _=None):
         super().update_display(_)
-        self.apply_theme()
+        self.plot_canvases['selection'].draw_idle()
+        self.plot_canvases[self.result_plot_key()].draw_idle()
 
     def apply_theme(self):
         for figure in self.plot_figures.values():

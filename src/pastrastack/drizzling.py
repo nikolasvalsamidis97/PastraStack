@@ -30,7 +30,10 @@ def drizzle_frame(frame, matrix, output_shape, origin_xy, output_scale, pixfrac)
     The library operates in float32; subsequent pipeline sums use float64.
     """
     Drizzle, _ = drizzle_backend()
-    yy, xx = np.indices(frame.shape, dtype=np.float64)
+    # Broadcast coordinate vectors instead of allocating two full-sized grids.
+    # Keep the arithmetic order identical to the dense-grid implementation.
+    yy = np.arange(frame.shape[0], dtype=np.float64)[:, None]
+    xx = np.arange(frame.shape[1], dtype=np.float64)[None, :]
     pixmap = np.empty((*frame.shape, 2), dtype=np.float64)
     pixmap[..., 0] = (matrix[0, 0]*xx + matrix[0, 1]*yy + matrix[0, 2] - origin_xy[0]) / output_scale
     pixmap[..., 1] = (matrix[1, 0]*xx + matrix[1, 1]*yy + matrix[1, 2] - origin_xy[1]) / output_scale

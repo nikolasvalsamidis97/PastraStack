@@ -53,3 +53,50 @@ def test_real_event_dispatch_keeps_3d_zoom_single_and_right_drag_pans():
     new=np.array([ax.get_xlim(),ax.get_ylim(),ax.get_zlim()])
     assert not np.allclose(old,new)
     np.testing.assert_allclose(np.diff(old),np.diff(new))
+
+
+def test_navigation_repaints_only_active_panel_and_finishes_with_full_draw():
+    from unittest.mock import patch
+    fig=Figure(layout='constrained');canvas=FigureCanvasAgg(fig)
+    left,right=fig.subplots(1,2)
+    data=np.arange(100).reshape(10,10)
+    left.imshow(data);right.imshow(data)
+    gestures=install_plot_gestures(canvas);canvas.draw()
+    engine=fig.get_layout_engine()
+    with patch.object(right,'draw',wraps=right.draw) as sibling:
+        gestures.scroll(SimpleNamespace(inaxes=left,step=1,xdata=3,ydata=4))
+        assert sibling.call_count==0
+        gestures._finish()
+        assert sibling.call_count==1
+    assert fig.get_layout_engine() is engine
+    np.testing.assert_array_equal(left.images[0].get_array(),data)
+    finished=np.asarray(canvas.buffer_rgba()).copy()
+    canvas.draw()
+    np.testing.assert_array_equal(finished,np.asarray(canvas.buffer_rgba()))
+
+
+def test_pending_pointer_updates_are_coalesced_and_cancelled_on_close():
+    from unittest.mock import Mock
+    fig=Figure();canvas=FigureCanvasAgg(fig);ax=fig.add_subplot();canvas.draw()
+    gestures=install_plot_gestures(canvas)
+    widget=Mock(); widget.after.side_effect=range(1000)
+    gestures._widget=widget
+    for _ in range(10):
+        gestures.scroll(SimpleNamespace(inaxes=ax,step=1,xdata=.5,ydata=.5))
+    assert sum(call.args[0]==16 for call in widget.after.call_args_list)==1
+    # All zoom increments affect limits even though only one repaint is pending.
+    assert ax.get_xlim()[1]-ax.get_xlim()[0]==pytest.approx(1.2**-10)
+    gestures.close()
+    assert gestures._draw_timer is gestures._finish_timer is None
+    assert not gestures._pending_axes
+
+
+def test_hidden_toolbar_preserves_cursor_without_formatting_invisible_status():
+    from unittest.mock import Mock
+    from pastrastack.gui_plot_toolbar import PlotToolbar
+    toolbar=Mock()
+    event=SimpleNamespace(inaxes=None)
+    PlotToolbar.mouse_move(toolbar,event)
+    toolbar._update_cursor.assert_called_once_with(event)
+    toolbar._mouse_event_to_message.assert_not_called()
+    toolbar.set_message.assert_not_called()

@@ -12,7 +12,8 @@ from .gui_tooltips import help_tip
 class ReferencePicker:
     def __init__(self, parent, workspace):
         from matplotlib.figure import Figure
-        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        from .gui_plot_toolbar import PlotToolbar
         self.parent, self.workspace = parent, workspace
         self.path = None
         self.collapsed = False
@@ -46,7 +47,7 @@ class ReferencePicker:
         self.canvas.get_tk_widget().grid(row=1, column=0, sticky='nsew')
         controls = ttk.Frame(self.body)
         controls.grid(row=2, column=0, sticky='ew', pady=(4, 0))
-        self.toolbar = NavigationToolbar2Tk(self.canvas, controls, pack_toolbar=False)
+        self.toolbar = PlotToolbar(self.canvas, controls, pack_toolbar=False)
         button = ttk.Button(controls, text='Save image', command=self.toolbar.save_figure)
         button.pack(side='left')
         self.buttons = {'Save image': button}

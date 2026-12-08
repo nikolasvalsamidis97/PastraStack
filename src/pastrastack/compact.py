@@ -14,7 +14,21 @@ from .processing import ProcessingConfig, prepare, clipped_combine
 from .resampling import resample_frame
 from .drizzling import drizzle_frame
 
-_TILE_CACHE_BYTES = 128*1024**2
+def _tile_cache_budget():
+    """Scale the strip cache with physical RAM (1/32), within 128–512 MiB.
+
+    Larger strips avoid repeated full-exposure resampling in compact mode.
+    The budget covers both float32 arrays; median work tiles stay bounded
+    separately. Platforms without sysconf retain the previous 128 MiB limit.
+    """
+    try:
+        memory = os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES')
+    except (AttributeError, ValueError, OSError):
+        return 128*1024**2
+    return max(128*1024**2, min(512*1024**2, memory//32))
+
+
+_TILE_CACHE_BYTES = _tile_cache_budget()
 
 
 def digest(path):
@@ -106,9 +120,9 @@ def prepared_source(result):
             raw = read([int(index)])
             if masters is not None: data = masters.apply(raw, saturation=saturation)
             else:
-                data = raw.copy()
+                data = raw  # Fresh read buffer, never the caller's source array.
                 if saturation is not None: data[raw >= saturation] = np.nan
-            data = prepare(data, header, config)[0]
+            data = prepare(data, header, config, _copy=False)[0]
             if data.shape != bad.shape: raise ValueError('Saved preparation/mask dimensions are inconsistent.')
             data[bad] = np.nan
             return data

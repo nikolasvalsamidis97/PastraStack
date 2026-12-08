@@ -71,7 +71,11 @@ class FileBrowser(Card):
         self.tree.tag_configure('active', foreground='#2264b4')
         self.tree.bind('<Double-1>', self.activate)
         self.tree.bind('<Return>', self.activate)
-        self.tree.bind('<<TreeviewOpen>>', self.expand_folder)
+        # Tk 9 supplies the opened item in virtual-event data and no longer
+        # moves row focus when an arrow is clicked. Tk 8 sets focus instead.
+        # tkinter.Event does not expose %d on our supported Python versions.
+        opened = self.tree.register(lambda item: self.expand_folder(item=item or self.tree.focus()))
+        self.tree.bind('<<TreeviewOpen>>', opened+' %d')
         actions = ttk.Frame(self)
         actions.grid(row=4, column=0, sticky='ew')
         ttk.Button(actions, text='Use as input', command=self.use_input, padding=4).pack(fill='x', pady=2)

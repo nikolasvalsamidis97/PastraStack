@@ -84,6 +84,8 @@ class PlotGestures:
             self.canvas.blit(bounds)
 
     def _finish(self):
+        if self._finish_timer is not None:
+            self._widget.after_cancel(self._finish_timer)
         self._finish_timer = None
         if self._draw_timer is not None:
             self._widget.after_cancel(self._draw_timer)
@@ -113,9 +115,17 @@ class PlotGestures:
         widget = getattr(self.canvas, 'get_tk_widget', lambda: None)()
         if widget is not None:
             widget.focus_set()
-        if event.button == 3 and event.inaxes.name != '3d':
+        # Aqua Tk versions differ in native buttons 2/3, and Matplotlib swaps
+        # them on every Mac. Accept both secondary buttons (also middle-drag).
+        if event.button in (2, 3) and event.inaxes.name != '3d':
+            self._remember_home()
             self.drag_axis = event.inaxes
             self.drag_axis.start_pan(event.x, event.y, 1)
+
+    def _remember_home(self):
+        toolbar = getattr(self.canvas, 'toolbar', None)
+        if toolbar is not None and toolbar._nav_stack() is None:
+            toolbar.push_current()
 
     def motion(self, event):
         if self.drag_axis is not None and self.drag_axis in self.canvas.figure.axes:
@@ -134,6 +144,7 @@ class PlotGestures:
         ax = event.inaxes
         if ax is None or not event.step:
             return
+        self._remember_home()
         step = event.step
         if sys.platform == 'darwin' and self._widget is not None and not self._tk9:
             # Aqua Tk 8 reports one unit per notch, whereas Matplotlib divides

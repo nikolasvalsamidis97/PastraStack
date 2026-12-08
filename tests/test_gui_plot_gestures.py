@@ -9,7 +9,8 @@ from pastrastack.gui_plot_gestures import install_plot_gestures
 
 
 @pytest.mark.parametrize('scale,inverted', [('linear', False), ('log', False), ('linear', True)])
-def test_cursor_stays_fixed_and_drag_uses_right_button(scale, inverted):
+@pytest.mark.parametrize('secondary_button', [2, 3])
+def test_cursor_stays_fixed_and_drag_uses_right_button(scale, inverted, secondary_button):
     fig=Figure(); canvas=FigureCanvasAgg(fig); ax=fig.add_subplot()
     ax.set_xscale(scale); ax.set_xlim((100,1) if inverted else (1,100)); ax.set_ylim(0,100)
     canvas.draw(); gestures=install_plot_gestures(canvas)
@@ -22,7 +23,7 @@ def test_cursor_stays_fixed_and_drag_uses_right_button(scale, inverted):
     np.testing.assert_allclose(ax.get_xlim(),original)
     event=SimpleNamespace(inaxes=ax,button=1,x=before[0],y=before[1])
     gestures.press(event); assert gestures.drag_axis is None
-    event.button=3; gestures.press(event)
+    event.button=secondary_button; gestures.press(event)
     gestures.motion(SimpleNamespace(x=before[0]+30,y=before[1]+20))
     canvas.draw(); np.testing.assert_allclose(ax.transData.transform(point),before+[30,20])
     gestures.release(event); assert gestures.drag_axis is None

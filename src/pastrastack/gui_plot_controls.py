@@ -172,6 +172,7 @@ class PlotControlsMixin:
         self.canvas.draw_idle()
 
     def reset_display(self):
+        self.toolbar.reset_view()
         self.black.set('5')
         self.white.set('99.9')
         self.black_slider.set(5)

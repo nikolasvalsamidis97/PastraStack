@@ -559,7 +559,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.model_ax = self.plot_figures['model'].add_subplot()
         self.residual_ax = self.plot_figures['residual'].add_subplot()
         self.surface_ax = self.plot_figures['surface'].add_subplot(projection='3d')
-        self.surface_ax.mouse_init(rotate_btn=1, pan_btn=3, zoom_btn=[])
+        self.surface_ax.mouse_init(rotate_btn=1, pan_btn=[2, 3], zoom_btn=[])
         self.clear_diagnostics()
         toolbar = self.plot_toolbars['selection']
         toolbar.update()

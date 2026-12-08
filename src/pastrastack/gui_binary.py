@@ -170,10 +170,10 @@ class BinaryWorkspace(PlotControlsMixin):
         self.plot_area.rowconfigure(0, weight=1)
         self.plot_area.columnconfigure((0, 1), weight=1, uniform='plot_panes')
         self.selection_pane = Card(self.plot_area,padding=12)
-        self.selection_pane.grid(row=0, column=0, sticky='nsew',padx=(0,6))
+        self.selection_pane.grid(row=0, column=0, sticky='nsew',padx=(0,12))
         ttk.Label(self.selection_pane, text='Selection preview', padding=(6, 5)).pack(fill='x')
         self.results_pane = Card(self.plot_area,padding=12)
-        self.results_pane.grid(row=0,column=1,sticky='nsew',padx=(6,0))
+        self.results_pane.grid(row=0,column=1,sticky='nsew',padx=(12,0))
         self.plot_tabs = ttk.Notebook(self.results_pane)
         self.plot_tabs.pack(fill='both',expand=True)
         self.plot_pages, self.plot_figures, self.plot_canvases = {}, {}, {}
@@ -190,7 +190,7 @@ class BinaryWorkspace(PlotControlsMixin):
         from .gui_psf_reference import ReferencePicker
         self.reference_picker = ReferencePicker(self.selection_pane, self)
         plot_settings=Card(left,padding=16)
-        plot_settings.grid(row=1,column=0,sticky='ew',pady=(14,0))
+        plot_settings.grid(row=1,column=0,sticky='ew',pady=(24,0))
         plot_settings.columnconfigure(0,weight=1)
         ttk.Label(plot_settings,text='Plot settings',style='Section.TLabel').grid(row=0,column=0,sticky='w')
         self.build_plot_controls(plot_settings,navigation_row=1,display_row=2,selection=self.pick,compact=True,
@@ -219,11 +219,14 @@ class BinaryWorkspace(PlotControlsMixin):
         self._last_result_tab = self.plot_tabs.select()
         self.plot_tabs.bind('<<NotebookTabChanged>>', self.plot_changed)
         self.plot_tabs.bind('<ButtonRelease-1>', lambda event: self.plot_changed())
-        self.measurements = ttk.Treeview(parent, columns=('pair', 'sep', 'pa', 'ratio'), show='headings', height=3)
+        self.statistics_panel = Card(parent, padding=8)
+        self.statistics_panel.grid(row=1, column=0, sticky='ew', pady=(24,0))
+        self.statistics_panel.columnconfigure(0, weight=1)
+        self.measurements = ttk.Treeview(self.statistics_panel, columns=('pair', 'sep', 'pa', 'ratio'), show='headings', height=1)
         for key, title in [('pair', 'Pair'), ('sep', 'Separation (arcsec)'), ('pa', 'Position angle (deg E of N)'), ('ratio', 'Brightness ratio (second / first)')]:
             self.measurements.heading(key, text=title)
             self.measurements.column(key, width=200, anchor='center')
-        self.measurements.grid(row=1, column=0, sticky='ew', padx=10)
+        self.measurements.grid(row=0, column=0, sticky='ew')
         self.status = tk.StringVar(value='Produce or open a stack to start.')
         ttk.Label(parent, textvariable=self.status, padding=10, wraplength=1150).grid(row=2, column=0, sticky='w')
         self.app.root.after(150, self.poll)
@@ -711,12 +714,14 @@ class BinaryWorkspace(PlotControlsMixin):
     def show_measurements(self):
         from .binary_psf import pair_measurements, pixel_pair_measurements
         self.measurements.delete(*self.measurements.get_children())
+        self.measurements.configure(height=1)
         if self.result is None: return
         try:
             wcs, _, errors = self.calibration()
             rows = pair_measurements(self.result, wcs, **errors)
         except (OSError, ValueError):
             rows = pixel_pair_measurements(self.result)
+            self.measurements.configure(height=max(1,len(rows)))
             self.measurements.heading('sep', text='Separation (output pixels)')
             self.status.set('Measurement complete. Pixel separation and brightness ratio are shown below. '
                             'Calibrate this stack to obtain sky separation and position angle. '
@@ -728,6 +733,7 @@ class BinaryWorkspace(PlotControlsMixin):
                     f"{row['brightness_ratio']:.4f} ± {row['brightness_ratio_std']:.4f}"))
             return
         self.measurements.heading('sep', text='Separation (arcsec)')
+        self.measurements.configure(height=max(1,len(rows)))
         for row in rows:
             self.measurements.insert('', 'end', values=(row['component_1']+'–'+row['component_2'],
                 f"{row['separation_arcsec']:.5f} ± {row['separation_std_arcsec']:.5f}",

@@ -12,9 +12,10 @@ def ui_font(root, family, size, *style):
     uses 96 dpi (independent of `tk scaling`); its named defaults already
     compensate, but our explicit workbench font tuples need the same conversion.
     """
+    size *= getattr(root, 'ui_font_scale', 13/12)
     if sys.platform == 'darwin' and root.tk.call('package', 'vcompare', root.tk.call('package', 'present', 'Tk'), '9.0') >= 0:
         size = max(1, round(size * .75))
-    return (family, size, *style)
+    return (family, round(size), *style)
 
 
 @lru_cache(maxsize=1)

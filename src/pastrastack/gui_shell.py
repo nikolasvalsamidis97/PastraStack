@@ -39,7 +39,7 @@ class WorkbenchShell(ttk.Frame):
         self.columnconfigure(1, weight=1)
         self.rowconfigure(1, weight=1)
         self.rail = ttk.Frame(self, width=104, padding=(8, 18))
-        self.rail.grid(row=0, column=0, rowspan=2, sticky='ns', padx=(0, 14))
+        self.rail.grid(row=0, column=0, rowspan=2, sticky='ns', padx=(0, 24))
         self.rail.grid_propagate(False)
         self.rail.columnconfigure(0, weight=1)
         self.rail.rowconfigure(5, weight=1)

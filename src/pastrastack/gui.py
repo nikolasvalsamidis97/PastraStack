@@ -73,6 +73,8 @@ class PastraStackApp(PlotControlsMixin):
         root.configure(background='#eef2f6')
         root.protocol('WM_DELETE_WINDOW', self.close)
         from .gui_theme import ObservationTheme
+        from .gui_appearance import saved_appearance
+        root.ui_appearance = saved_appearance(self.history.locations)
         self.theme = ObservationTheme(root)
         from .gui_shell import WorkbenchShell, Card
         self.shell = WorkbenchShell(root)
@@ -86,6 +88,9 @@ class PastraStackApp(PlotControlsMixin):
             variable=self.observation_mode, command=self.change_theme, style='ObservationSwitch.TCheckbutton'),
             'Red-only interface and image display for observing. Turn off to return to the charcoal workspace. Saved pixels stay unchanged.')
         self.theme_switch.pack(side='right')
+        from .gui_appearance import AppearanceSettings
+        self.appearance_settings = AppearanceSettings(self)
+        ttk.Button(self.shell.header, text='Settings', command=self.appearance_settings.open).pack(side='right', padx=(0, 20))
         self.dark_switch = ttk.Checkbutton(self.shell.header,variable=self.dark_mode,command=self.change_theme)
         self.workspaces = self.shell.notebook
         self.align_workspace = ttk.Frame(self.workspaces)
@@ -418,7 +423,7 @@ class PastraStackApp(PlotControlsMixin):
             ax.text(.5, .5, 'No result loaded', ha='center', transform=ax.transAxes)
         self.canvas.mpl_connect('button_press_event', self.select_anchor)
         self.plot_settings = Card(self.sidebar_contents, padding=16)
-        self.plot_settings.grid(row=1, column=0, sticky='ew', pady=(14, 0))
+        self.plot_settings.grid(row=1, column=0, sticky='ew', pady=(24, 0))
         self.plot_settings.columnconfigure(0, weight=1)
         ttk.Label(self.plot_settings, text='Plot settings', style='Section.TLabel').grid(
             row=0, column=0, sticky='w')

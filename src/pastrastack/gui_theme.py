@@ -7,7 +7,7 @@ from weakref import WeakKeyDictionary
 LIGHT = dict(bg='#eaf0f6', surface='#ffffff', field='#ffffff', fg='#202c40', muted='#586980',
              button='#e4ecf7', border='#b1bfd2', active='#eaf0fc', selected='#dbe7ff', disabled='#8c98ab',
              accent='#4263eb', primary='#4263eb', on_accent='#ffffff', plot='#ffffff')
-DARK = dict(bg='#171b22', surface='#222832', field='#1b212a', fg='#e5ebf0', muted='#a5afbb',
+DARK = dict(bg='#171b22', surface='#222832', field='#181e27', fg='#e5ebf0', muted='#a5afbb',
             button='#2c3541', border='#394450', active='#354552', selected='#203f48', disabled='#687581',
             accent='#4bd2cb', primary='#246f76', on_accent='#f3ffff', plot='#222832')
 RED = dict(bg='#100202', surface='#190404', field='#200606', fg='#d56b6b', muted='#b05a5a',
@@ -27,6 +27,16 @@ class ObservationTheme:
     def __init__(self, root):
         self.root, self.enabled, self.mode = root, False, 'dark'
         self.style = ttk.Style(root)
+        self.palettes = {key: value.copy() for key, value in PALETTES.items()}
+        from .gui_appearance import appearance_values
+        self.appearance = appearance_values(getattr(root, 'ui_appearance', {}))
+        root.ui_font_scale = self.appearance['font_size'] / 12
+        self.palettes['dark'].update(bg=self.appearance['background'], surface=self.appearance['panels'],
+                                     plot=self.appearance['panels'], field=self.appearance['fields'])
+        self._palette_images = {}
+        self._repaint_images = None
+        self.font_sizes = WeakKeyDictionary()
+        self.tick_font_sizes = WeakKeyDictionary()
         self.widgets, self.artists = WeakKeyDictionary(), WeakKeyDictionary()
         self.text_colors = WeakKeyDictionary()
         self._images = []
@@ -36,21 +46,49 @@ class ObservationTheme:
         self.themes = {}
         from matplotlib.colors import LinearSegmentedColormap
         self.cmap = LinearSegmentedColormap.from_list('pastrastack_observation', ['#000000', '#d53b3b'])
-        for mode, colors in PALETTES.items():
+        for mode, colors in self.palettes.items():
+            image_start = len(self._images)
             name = f'pastrastack_{mode}_{id(self)}'
             self.style.theme_create(name, parent='clam')
             self.style.theme_use(name)
             self._build_palette(colors)
             self.copy_icons[mode] = self._image(colors['fg'],kind='copy')
             self.themes[mode] = name
+            self._palette_images[mode] = self._images[image_start:]
         self.normal_theme, self.red_theme = self.themes['light'], self.themes['observation']
         self.style.theme_use(self.themes['dark'])
-        root.appearance_colors = DARK
+        root.appearance_colors = self.palettes['dark']
         root.observation_colors = None
 
     @property
     def colors(self):
-        return PALETTES.get(getattr(self,'mode','light'),LIGHT)
+        return self.palettes.get(getattr(self,'mode','light'),LIGHT)
+
+    def _photo(self, pixels):
+        from PIL import ImageTk
+        if self._repaint_images is not None:
+            image = next(self._repaint_images)
+            image.paste(pixels)
+        else:
+            image = ImageTk.PhotoImage(pixels, master=self.root)
+            self._images.append(image)
+        return image
+
+    def customize(self, values):
+        from .gui_appearance import appearance_values
+        self.appearance = appearance_values(values)
+        self.root.ui_font_scale = self.appearance['font_size'] / 12
+        self.palettes['dark'].update(bg=self.appearance['background'], surface=self.appearance['panels'],
+                                     plot=self.appearance['panels'], field=self.appearance['fields'])
+        for mode, colors in self.palettes.items():
+            self.style.theme_use(self.themes[mode])
+            self._repaint_images = iter(self._palette_images[mode])
+            try:
+                self._build_palette(colors)
+                self._image(colors['fg'], kind='copy')
+            finally:
+                self._repaint_images = None
+        self.apply(self.mode)
 
     def _image(self, fill, border=None, *, kind='button', selected=False):
         # Code-drawn, antialiased controls. Nine-slice borders keep corners round
@@ -75,7 +113,13 @@ class ObservationTheme:
             draw.rounded_rectangle(tuple(int(x*scale) for x in coords), radius=radius*scale,
                                    fill=color,outline=outline,width=scale)
         if kind=='card':
-            box((0,0,width-1,height-1),14,fill,border)
+            from PIL import ImageFilter
+            shadow = Image.new('RGBA', im.size)
+            ImageDraw.Draw(shadow).rounded_rectangle((2*scale,2*scale,(width-2)*scale,(height-1)*scale),
+                                                     radius=14*scale, fill=(0,0,0,200))
+            shadow = shadow.filter(ImageFilter.GaussianBlur(2*scale))
+            im.paste(shadow, (0,0), shadow)
+            box((3,3,width-4,height-4),12,fill)
         elif kind in ('scroll_h','scroll_v'):
             box((1,1,width-1,height-1),5,fill)
         elif kind=='track':
@@ -109,17 +153,21 @@ class ObservationTheme:
                 draw.line((7*scale,(height-3)*scale,(width-7)*scale,(height-3)*scale),fill=border,width=2*scale)
         else:
             box((1,1,width-1,height-1),7,fill,border)
-        image=ImageTk.PhotoImage(im.resize((width,height),Image.Resampling.LANCZOS),master=self.root)
+        image=self._photo(im.resize((width,height),Image.Resampling.LANCZOS))
         image.element_size = nominal
-        self._images.append(image)
         return image
 
     def _build_palette(self,p):
         s=self.style
+        elements = set(s.element_names())
+        def create_element(name, *args, **kwargs):
+            if name not in elements:
+                s.element_create(name, *args, **kwargs)
+                elements.add(name)
         self._drawing_bg=p['bg']
         def image_element(name, image, *states, **options):
             width,height = image.element_size
-            s.element_create(name,'image',image,*states,width=width,height=height,**options)
+            create_element(name,'image',image,*states,width=width,height=height,**options)
         from .gui_fonts import ui_font
         def font(size, *style):
             return ui_font(self.root, self.family, size, *style)
@@ -145,17 +193,26 @@ class ObservationTheme:
             corners = {}
             for name, box in [('nw',(0,0,16,16)),('ne',(32,0,48,16)),
                               ('sw',(0,32,16,48)),('se',(32,32,48,48))]:
-                corner = ImageTk.PhotoImage(pixels.crop(box), master=self.root)
-                self._images.append(corner)
+                corner = self._photo(pixels.crop(box))
                 corners[name] = prefix+'.'+name
-                s.element_create(corners[name], 'image', corner)
-            for side in ('left','right'):
-                s.element_create(prefix+'.'+side, 'from', 'clam', 'Frame.border')
+                create_element(corners[name], 'image', corner)
+            # Only small corner tiles and thin edge strips are painted. Avoid
+            # full-panel shadow bitmaps or resize/hover redraw callbacks.
+            for side, box, size in [('left',(0,16,16,32),(16,256)),
+                                    ('right',(32,16,48,32),(16,256)),
+                                    ('top',(16,0,32,4),(256,4)),
+                                    ('bottom',(16,44,32,48),(256,4))]:
+                edge = self._photo(pixels.crop(box).resize(size))
+                create_element(prefix+'.'+side, 'image', edge,
+                               width=16 if side in ('left','right') else 32,
+                               height=32 if side in ('left','right') else 4)
             s.layout(prefix+'.TFrame', [('Frame.border', {'sticky':'nsew','children':[
                 (prefix+'.left', {'side':'left','sticky':'ns','children':[
                     (corners['nw'],{'side':'top'}),(corners['sw'],{'side':'bottom'})]}),
                 (prefix+'.right', {'side':'right','sticky':'ns','children':[
-                    (corners['ne'],{'side':'top'}),(corners['se'],{'side':'bottom'})]})]})])
+                    (corners['ne'],{'side':'top'}),(corners['se'],{'side':'bottom'})]}),
+                (prefix+'.top',{'side':'top','sticky':'ew'}),
+                (prefix+'.bottom',{'side':'bottom','sticky':'ew'})]})])
             s.configure(prefix+'.TFrame', background=p['surface'], borderwidth=0)
 
         s.configure('TLabelframe',background=p['bg'],borderwidth=0,relief='flat')
@@ -228,7 +285,7 @@ class ObservationTheme:
             ('Field.arrow',{'side':'right','sticky':''}),
             ('Combobox.padding',{'sticky':'nsew','children':[('Combobox.textarea',{'sticky':'nsew'})]})]})])
         s.configure('Treeview',background=p['bg'],fieldbackground=p['bg'],foreground=p['fg'],
-                    rowheight=32,borderwidth=0,relief='flat')
+                    rowheight=round(32*self.root.ui_font_scale),borderwidth=0,relief='flat')
         s.map('Treeview',background=[('selected',p['selected'])],foreground=[('selected',p['fg'])])
         image_element('List.surface',self._image(p['field'],p['field']),border=8,padding=0,sticky='nsew')
         s.layout('Treeview',[('List.surface',{'sticky':'nsew','children':[('Treeview.padding',{'sticky':'nsew','children':[('Treeview.treearea',{'sticky':'nsew'})]})]})])
@@ -283,7 +340,8 @@ class ObservationTheme:
         s.layout('Horizontal.TProgressbar',[('Horizontal.Progressbar.trough',{'sticky':'ew','children':[('Horizontal.Progressbar.pbar',{'side':'left','sticky':'ns'})]})])
         s.configure('Horizontal.TProgressbar',background=p['bg'],troughcolor=p['bg'],borderwidth=0,
                     lightcolor=p['bg'],darkcolor=p['bg'],thickness=6)
-        s.configure('TPanedwindow',sashwidth=14,background=p['bg'])
+        s.configure('TPanedwindow',sashwidth=24,background=p['bg'])
+        s.configure('Sash',sashthickness=24,sashpad=0,background=p['bg'],borderwidth=0)
         s.configure('Icon.TButton',padding=2,background=p['field'])
         s.configure('Selected.Icon.TButton',background=p['selected'])
         for style in ('TFrame','TLabel','Small.TLabel','Section.TLabel','TLabelframe',
@@ -326,6 +384,9 @@ class ObservationTheme:
             options=dict(background=p['field'],foreground=p['fg'],selectbackground=p['selected'],
                          selectforeground=p['fg'],highlightbackground=p['border'],highlightcolor=p['accent'])
             if isinstance(widget,(tk.Entry,tk.Text)): options['insertbackground']=p['fg']
+            if isinstance(widget,tk.Entry):
+                from .gui_fonts import ui_font
+                options['font'] = ui_font(self.root, self.family, 12)
             if isinstance(widget,tk.Entry): options.update(disabledbackground=p['field'],readonlybackground=p['field'],disabledforeground=p['disabled'])
         elif isinstance(widget,(tk.Label,tk.Button,tk.Checkbutton)):
             options=dict(background=background,foreground=p['fg'])
@@ -372,6 +433,21 @@ class ObservationTheme:
                 saved[prop] = getattr(artist, 'get_'+prop)()
             getattr(artist, 'set_'+prop)(value)
 
+        for ax in figure.axes:
+            for axis in (ax.xaxis, ax.yaxis, getattr(ax, 'zaxis', None)):
+                if axis is None:
+                    continue
+                for which, ticks in [('major', axis.get_major_ticks()), ('minor', axis.get_minor_ticks())]:
+                    if not ticks:
+                        continue
+                    bases = self.tick_font_sizes.setdefault(axis, {})
+                    base = bases.setdefault(which, ticks[0].label1.get_fontsize())
+                    axis.set_tick_params(which=which, labelsize=base*self.root.ui_font_scale)
+                    for tick in ticks:
+                        self.font_sizes[tick.label1] = self.font_sizes[tick.label2] = base
+        for text in figure.findobj(Text):
+            base = self.font_sizes.setdefault(text, text.get_fontsize())
+            text.set_fontsize(base * self.root.ui_font_scale)
         for artist in figure.findobj():
             if not self.enabled:
                 for prop, value in self.artists.pop(artist, {}).items():

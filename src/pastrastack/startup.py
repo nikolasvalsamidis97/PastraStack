@@ -3,6 +3,7 @@ from pathlib import Path
 import queue
 import threading
 import time
+import sys
 import tkinter as tk
 from tkinter import messagebox
 
@@ -39,9 +40,25 @@ def open_window(initial_result=None, *, _on_ready=None):
     root.withdraw()
     splash = tk.Toplevel(root)
     splash.title('Starting PastraStack')
+    splash.overrideredirect(True)
     splash.resizable(False, False)
     background = '#10151c'
     splash.configure(background=background, padx=30, pady=20)
+    if sys.platform == 'darwin':
+        # A borderless splash loses the native window's rounded corners.
+        # Keep a lightweight rounded backdrop on a transparent Mac window.
+        splash.wm_attributes('-transparent', True)
+        splash.configure(background='systemTransparent')
+        backdrop = tk.Canvas(splash, background='systemTransparent', highlightthickness=0)
+        backdrop.place(x=0, y=0, relwidth=1, relheight=1)
+        def rounded_backdrop(event):
+            if event.widget is not splash:
+                return
+            w, h, r = event.width, event.height, 18
+            backdrop.delete('all')
+            backdrop.create_polygon(r,0,w-r,0,w,0,w,r,w,h-r,w,h,w-r,h,r,h,0,h,0,h-r,0,r,0,0,
+                                    smooth=True, splinesteps=20, fill=background, outline='')
+        splash.bind('<Configure>', rounded_backdrop)
     icon = None
     try:
         icon = tk.PhotoImage(master=root, file=str(Path(__file__).with_name('assets')/'icon.png'))

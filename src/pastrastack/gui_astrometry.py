@@ -59,7 +59,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.controls_scroller.bind('<Map>', self.remap_controls)
         left.bind('<Configure>',lambda _:self.controls_scroller.configure(scrollregion=self.controls_scroller.bbox('all')))
         self.controls_scroller.bind('<Configure>',lambda event:self.controls_scroller.itemconfigure(window,width=event.width))
-        self.viewer = Card(self.workspace_panes,padding=16)
+        self.viewer = Card(self.workspace_panes,padding=12)
         self.workspace_panes.add(self.viewer,weight=1)
         self.viewer.columnconfigure(0,weight=1); self.viewer.rowconfigure(0,weight=1)
         self._panes_initialized = False
@@ -146,7 +146,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                  'x/y are zero-based output pixels.').grid(row=0, column=0, sticky='ew')
         plot_settings = Card(left,padding=16)
         plot_settings._appearance_surface = True
-        plot_settings.grid(row=1,column=0,sticky='ew',pady=(14,0))
+        plot_settings.grid(row=1,column=0,sticky='ew',pady=(24,0))
         plot_settings.columnconfigure(0,weight=1)
         ttk.Label(plot_settings,text='Plot settings',style='Section.TLabel').grid(row=0,column=0,sticky='w')
         self.build_plot_controls(plot_settings, navigation_row=1, display_row=2, selection=self.pick,compact=True)
@@ -156,7 +156,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.canvas.mpl_connect('figure_leave_event', self.cursor_left)
         self.report = tk.StringVar()
         summary = ttk.Frame(parent, padding=(12,4))
-        summary.grid(row=1,column=0,sticky='ew')
+        summary.grid(row=1,column=0,sticky='ew',pady=(24,0))
         summary.columnconfigure(0,weight=1)
         report_label = help_tip(ttk.Label(summary, textvariable=self.report, wraplength=800),
                  'Scale and north direction refer to the centre of this output image. North is measured from +y toward +x with origin at the lower left. Errors are conditional formal 1-sigma values; catalogue matching, distortion and atmospheric systematics are not independently validated.')
@@ -170,7 +170,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.csv_button.grid(row=0,column=2,sticky='e')
         self.widgets.append(self.csv_button)
         self._cell_copy_buttons = {}
-        self.matches = ttk.Treeview(parent, columns=('star','identifier','id','ra','dec','residual'), show='headings', height=4, selectmode='browse')
+        self.matches = ttk.Treeview(parent, columns=('star','identifier','id','ra','dec','residual'), show='headings', height=3, selectmode='browse')
         for column, title, width in [('star','Star',50),('identifier','Identifier',180),('id','Gaia DR3 source',270),('ra','Epoch RA (deg)',190),('dec','Epoch Dec (deg)',190),('residual','Residual (arcsec)',140)]:
             self.matches.heading(column,text=title)
             self.matches.column(column,width=width,anchor='center')

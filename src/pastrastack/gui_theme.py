@@ -118,13 +118,13 @@ class ObservationTheme:
             from PIL import ImageFilter
             shadow = Image.new('RGBA', im.size)
             # Symmetric bounds (including the last raster pixel) give every
-            # edge the same six-pixel fade, with no offset drop shadow.
-            ImageDraw.Draw(shadow).rounded_rectangle((5*scale,5*scale,(width-5)*scale-1,(height-5)*scale-1),
-                                                     radius=11*scale, fill=(0,0,0,200))
-            shadow = shadow.filter(ImageFilter.GaussianBlur(2.3*scale))
+            # edge the same seven-pixel fade, with no offset drop shadow.
+            ImageDraw.Draw(shadow).rounded_rectangle((6*scale,6*scale,(width-6)*scale-1,(height-6)*scale-1),
+                                                     radius=10*scale, fill=(0,0,0,200))
+            shadow = shadow.filter(ImageFilter.GaussianBlur(2.7*scale))
             im = Image.alpha_composite(im.convert('RGBA'), shadow)
-            ImageDraw.Draw(im).rounded_rectangle((6*scale,6*scale,(width-6)*scale-1,(height-6)*scale-1),
-                                                 radius=10*scale, fill=fill)
+            ImageDraw.Draw(im).rounded_rectangle((7*scale,7*scale,(width-7)*scale-1,(height-7)*scale-1),
+                                                 radius=9*scale, fill=fill)
         elif kind in ('scroll_track_h','scroll_track_v'):
             from PIL import ImageFilter
             shadow = Image.new('RGBA', im.size)
@@ -215,12 +215,12 @@ class ObservationTheme:
             # full-panel shadow bitmaps or resize/hover redraw callbacks.
             for side, box, size in [('left',(0,16,16,32),(16,256)),
                                     ('right',(32,16,48,32),(16,256)),
-                                    ('top',(16,0,32,7),(256,7)),
-                                    ('bottom',(16,41,32,48),(256,7))]:
+                                    ('top',(16,0,32,8),(256,8)),
+                                    ('bottom',(16,40,32,48),(256,8))]:
                 edge = self._photo(pixels.crop(box).resize(size))
                 create_element(prefix+'.'+side, 'image', edge,
                                width=16 if side in ('left','right') else 32,
-                               height=32 if side in ('left','right') else 7)
+                               height=32 if side in ('left','right') else 8)
             s.layout(prefix+'.TFrame', [('Frame.border', {'sticky':'nsew','children':[
                 (prefix+'.left', {'side':'left','sticky':'ns','children':[
                     (corners['nw'],{'side':'top'}),(corners['sw'],{'side':'bottom'})]}),
@@ -307,6 +307,10 @@ class ObservationTheme:
         s.configure('Treeview',padding=0)
         s.configure('Panel.Treeview',background=p['surface'],fieldbackground=p['surface'])
         image_element('Treeitem.row',self._image(p['field'],p['field']),('selected',self._image(p['selected'],p['selected'])),border=8,sticky='nsew')
+        # Selection is indicated by the filled row, without clam's bright
+        # rectangular keyboard-focus outline over the rounded highlight.
+        s.layout('Treeview.Row', [('Treeitem.padding', {'sticky':'nsew','children':[
+            ('Treeitem.row', {'sticky':'nsew'})]})])
         s.configure('Treeview.Heading',background=p['field'],foreground=p['muted'],padding=(8,4),
                     font=font(11),relief='flat',borderwidth=0)
         s.layout('Treeview.Heading',[('Treeheading.padding',{'sticky':'nsew','children':[

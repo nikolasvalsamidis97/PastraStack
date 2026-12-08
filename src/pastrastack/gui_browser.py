@@ -34,6 +34,8 @@ class FileBrowser(Card):
         self.directory = Path(app.history.start('browser'))
         self.back = []
         self.generation = 0
+        self.loaded_folders = set()
+        self.pending_folders = set()
         self.active_path = ''
         self.columnconfigure(0, weight=1)
         self.rowconfigure(3, weight=1)
@@ -69,6 +71,7 @@ class FileBrowser(Card):
         self.tree.tag_configure('active', foreground='#2264b4')
         self.tree.bind('<Double-1>', self.activate)
         self.tree.bind('<Return>', self.activate)
+        self.tree.bind('<<TreeviewOpen>>', self.expand_folder)
         actions = ttk.Frame(self)
         actions.grid(row=4, column=0, sticky='ew')
         ttk.Button(actions, text='Use as input', command=self.use_input, padding=4).pack(fill='x', pady=2)
@@ -119,6 +122,8 @@ class FileBrowser(Card):
         self.generation += 1
         generation = self.generation
         self.message.set('Reading folder…')
+        self.loaded_folders.clear()
+        self.pending_folders.clear()
         self.tree.delete(*self.tree.get_children())
         def read():
             try:
@@ -129,15 +134,29 @@ class FileBrowser(Card):
         threading.Thread(target=read, daemon=True).start()
 
     def display(self, payload):
-        generation, rows, error = payload
+        generation, rows, error, *branch = payload
         if generation != self.generation:
             return
+        parent = branch[0] if branch else ''
+        if parent:
+            self.pending_folders.discard(parent)
+            if not self.tree.exists(parent):
+                return
+            if error:
+                self.app.status.set('Cannot read input folder: '+error)
+                return
+            self.tree.delete(*self.tree.get_children(parent))
+            self.loaded_folders.add(parent)
         for path, kind in rows:
-            self.tree.insert('', 'end', iid=path, text=Path(path).name, values=(kind,))
-        self.message.set(error or f'{len(rows)} folders / FITS files · double-click to open')
-        if not error:
+            self.tree.insert(parent, 'end', iid=path, text=Path(path).name, values=(kind,))
+            if kind != 'FITS':
+                # Lazy placeholder supplies the disclosure arrow without
+                # reading every subdirectory on the main UI thread.
+                self.tree.insert(path, 'end', text='Loading…', tags=('placeholder',))
+        self.message.set(error or 'Double-click folders to expand or collapse; double-click FITS files to use as input.')
+        if not error and not parent:
             self.app.history.remember('browser', self.directory)
-        else:
+        elif error:
             self.app.status.set('Cannot read input folder: '+error)
         self.highlight(self.active_path)
 
@@ -146,14 +165,44 @@ class FileBrowser(Card):
             self.navigate(self.back.pop(), remember=False)
 
     def chosen(self):
-        return [Path(p) for p in self.tree.selection()]
+        return [Path(p) for p in self.tree.selection() if 'placeholder' not in self.tree.item(p, 'tags')]
 
-    def activate(self, _=None):
+    def expand_folder(self, _=None, *, item=None):
+        item = item or self.tree.focus()
+        if (not item or not self.tree.exists(item) or item in self.loaded_folders
+                or item in self.pending_folders or not self.tree.item(item, 'values')
+                or self.tree.item(item, 'values')[0] == 'FITS'):
+            return
+        self.pending_folders.add(item)
+        generation = self.generation
+        def read():
+            try:
+                rows, error = list_directory(item), None
+            except OSError as exc:
+                rows, error = [], str(exc)
+            self.app.events.put(('browser', (generation, rows, error, item)))
+        threading.Thread(target=read, daemon=True).start()
+
+    def activate(self, event=None):
+        if event is not None and getattr(event, 'num', None) == 1:
+            item = self.tree.identify_row(event.y)
+            if not item or 'placeholder' in self.tree.item(item, 'tags'):
+                return 'break'
+            # The first click on an arrow already toggled it via Tk's binding.
+            if 'indicator' in self.tree.identify_element(event.x, event.y):
+                return 'break'
+            self.tree.selection_set(item)
+            self.tree.focus(item)
         paths = self.chosen()
         if len(paths) == 1 and paths[0].is_dir():
-            self.navigate(paths[0])
+            item = str(paths[0])
+            opening = not self.tree.item(item, 'open')
+            self.tree.item(item, open=opening)
+            if opening:
+                self.expand_folder(item=item)
         else:
             self.use_input()
+        return 'break'
 
     def use_input(self):
         if self.app.busy or self.app.watching:
@@ -229,8 +278,12 @@ class FileBrowser(Card):
     def highlight(self, path):
         path = str(Path(path).expanduser().resolve()) if path else ''
         self.active_path = path
-        for item in self.tree.get_children():
-            self.tree.item(item, tags=('active',) if item == path else ())
+        def visit(parent=''):
+            for item in self.tree.get_children(parent):
+                if 'placeholder' not in self.tree.item(item, 'tags'):
+                    self.tree.item(item, tags=('active',) if item == path else ())
+                    visit(item)
+        visit()
         if self.tree.exists(path):
             self.tree.see(path)
 

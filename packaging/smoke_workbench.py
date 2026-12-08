@@ -69,6 +69,11 @@ def main():
                 assert app.observation_selector.winfo_manager() == 'grid'
                 assert int(app.groups_entry.grid_info()['row']) > int(app.observation_selector.grid_info()['row'])
                 assert list(app.navigation_buttons) == ['Save image']
+                assert app.plot_settings.master is app.sidebar_contents
+                assert app.display_controls.master is app.plot_settings
+                assert app.image_toolbar_frame.master is app.plot_settings
+                assert app.new_settings_panel.winfo_manager() == 'grid'
+                assert app.plot_settings.winfo_manager() == 'grid'
                 assert app.observation_selector.instate(['readonly'])
                 assert app.observation_selection.get() == app.preview_selected.get()
                 if not app.browser.tree.exists(str(folder/'science.fits')):
@@ -196,10 +201,15 @@ def main():
                 state = 1
             elif state == 1:
                 assert app.jobs and len(app.quality_figure.axes) == 4
-                assert app.settings_scroller.itemcget(app.settings_content, 'window') == str(app.saved_settings_panel)
+                assert app.settings_scroller.itemcget(app.settings_content, 'window') == str(app.sidebar_contents)
+                assert app.saved_settings_panel.winfo_manager() == 'grid'
+                assert not app.new_settings_panel.winfo_manager()
+                assert app.plot_settings.winfo_manager() == 'grid'
                 assert 'Outlier rejection: Off' in app.saved_details.get()
                 app.show_settings_panel(False)
-                assert app.settings_scroller.itemcget(app.settings_content, 'window') == str(app.new_settings_panel)
+                assert app.new_settings_panel.winfo_manager() == 'grid'
+                assert not app.saved_settings_panel.winfo_manager()
+                assert app.plot_settings.winfo_manager() == 'grid'
                 app.show_settings_panel(True)
                 assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'normal'
                 app.workspaces.select(app.astrometry_workspace)

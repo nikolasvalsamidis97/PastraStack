@@ -100,7 +100,7 @@ class PastraStackApp(PlotControlsMixin):
         from .gui_browser import FileBrowser
         self.browser = FileBrowser(body, self)
         body.add(self.browser, weight=0)
-        sidebar = Card(body, width=330, padding=16)
+        sidebar = ttk.Frame(body, width=380)
         body.add(sidebar, weight=0)
         sidebar.pack_propagate(False)
         viewer = Card(body,padding=16)
@@ -116,7 +116,7 @@ class PastraStackApp(PlotControlsMixin):
         from .gui_binary import BinaryWorkspace
         self.binary = BinaryWorkspace(self.binary_workspace, self)
         self.change_theme(save=False)
-        root.after(200, lambda: (body.sashpos(0, 240), body.sashpos(1, 580)))
+        root.after(200, lambda: (body.sashpos(0, 240), body.sashpos(1, 630)))
         root.after(100, self.poll)
         if initial_result and Path(initial_result).is_dir():
             root.after(300, lambda: self.start_job({'action': 'open', 'path': str(initial_result),
@@ -147,6 +147,7 @@ class PastraStackApp(PlotControlsMixin):
             self.binary.apply_theme()
 
     def _build_setup(self, parent):
+        from .gui_shell import Card
         actions = ttk.Frame(parent)
         actions.pack(side='bottom', fill='x', pady=(8, 0))
         self.start_button = ttk.Button(actions, text='Align & stack', style='Primary.TButton', command=self.start_stack)
@@ -159,13 +160,17 @@ class PastraStackApp(PlotControlsMixin):
         scrollbar.pack(side='right', fill='y')
         scroller.pack(side='left', fill='both', expand=True)
         scroller.configure(yscrollcommand=scrollbar.set)
-        parent = ttk.Frame(scroller)
-        content = scroller.create_window((0, 0), window=parent, anchor='nw')
-        parent.bind('<Configure>', lambda _: scroller.configure(scrollregion=scroller.bbox('all')))
+        self.sidebar_contents = ttk.Frame(scroller)
+        self.sidebar_contents.columnconfigure(0, weight=1)
+        content = scroller.create_window((0, 0), window=self.sidebar_contents, anchor='nw')
+        self.sidebar_contents.bind('<Configure>', lambda _: scroller.configure(scrollregion=scroller.bbox('all')))
         scroller.bind('<Configure>', lambda event: scroller.itemconfigure(content, width=event.width))
         self.settings_scroller, self.settings_content = scroller, content
-        self.new_settings_panel = parent
-        self.saved_settings_panel = ttk.Frame(scroller, padding=12)
+        parent = self.new_settings_panel = Card(self.sidebar_contents, padding=16)
+        parent.grid(row=0, column=0, sticky='ew')
+        self.saved_settings_panel = Card(self.sidebar_contents, padding=16)
+        self.saved_settings_panel.grid(row=0, column=0, sticky='ew')
+        self.saved_settings_panel.grid_remove()
         self.saved_details = tk.StringVar()
         ttk.Label(self.saved_settings_panel, text='Opened result', style='Section.TLabel').pack(anchor='w')
         ttk.Label(self.saved_settings_panel, textvariable=self.saved_details, wraplength=265,
@@ -249,8 +254,8 @@ class PastraStackApp(PlotControlsMixin):
         self.bind_sidebar_wheel(scroller)
 
     def show_settings_panel(self, saved):
-        panel = self.saved_settings_panel if saved else self.new_settings_panel
-        self.settings_scroller.itemconfigure(self.settings_content, window=panel)
+        self.new_settings_panel.grid_remove() if saved else self.new_settings_panel.grid()
+        self.saved_settings_panel.grid() if saved else self.saved_settings_panel.grid_remove()
         self.settings_scroller.yview_moveto(0)
         self.settings_scroller.configure(scrollregion=self.settings_scroller.bbox('all'))
 
@@ -318,6 +323,7 @@ class PastraStackApp(PlotControlsMixin):
         return names
 
     def _build_viewer(self, parent):
+        from .gui_shell import Card
         from matplotlib.figure import Figure
         from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
         parent.columnconfigure(0, weight=1)
@@ -397,7 +403,14 @@ class PastraStackApp(PlotControlsMixin):
             ax.axis('off')
             ax.text(.5, .5, 'No result loaded', ha='center', transform=ax.transAxes)
         self.canvas.mpl_connect('button_press_event', self.select_anchor)
-        self.build_plot_controls(parent, navigation_row=4, display_row=5, selection=self.pick_anchors)
+        self.plot_settings = Card(self.sidebar_contents, padding=16)
+        self.plot_settings.grid(row=1, column=0, sticky='ew', pady=(14, 0))
+        self.plot_settings.columnconfigure(0, weight=1)
+        ttk.Label(self.plot_settings, text='Plot settings', style='Section.TLabel').grid(
+            row=0, column=0, sticky='w')
+        self.build_plot_controls(self.plot_settings, navigation_row=1, display_row=2,
+                                 selection=self.pick_anchors, compact=True)
+        self.bind_sidebar_wheel(self.sidebar_scroller)
         self.comparison_help = 'Compare the unaligned mean with the aligned stack of the same accepted exposures. Widths are descriptive Gaussian fits, not atmospheric seeing.'
         help_tip(self.tabs, self.tab_help)
         self.tabs.bind('<<NotebookTabChanged>>', self.change_view_tab)

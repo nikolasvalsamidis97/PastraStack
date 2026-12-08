@@ -101,10 +101,12 @@ class ObservationTheme:
         nominal = ((36,22) if kind=='switch' else (20,20) if kind in
                    ('check','radio','slider','copy','arrow') else (24,6) if kind=='progress'
                    else (48,48) if kind=='card' else (12,24) if kind=='scroll_v'
-                   else (24,12) if kind=='scroll_h' else (24,24))
+                   else (24,12) if kind=='scroll_h' else (12,24) if kind=='scroll_track_v'
+                   else (24,12) if kind=='scroll_track_h' else (3,32) if kind=='sash' else (24,24))
         width,height = {'card':(48,48), 'button':(128,48), 'tab':(128,32),
                         'track':(256,24), 'vertical_track':(24,256),
                         'scroll_v':(12,128), 'scroll_h':(128,12),
+                        'scroll_track_v':(12,128), 'scroll_track_h':(128,12),
                         'progress':(256,6)}.get(kind,nominal)
         scale=3
         im=Image.new('RGB' if kind=='card' else 'RGBA',(width*scale,height*scale),self._drawing_bg if kind=='card' else (0,0,0,0))
@@ -115,13 +117,26 @@ class ObservationTheme:
         if kind=='card':
             from PIL import ImageFilter
             shadow = Image.new('RGBA', im.size)
-            ImageDraw.Draw(shadow).rounded_rectangle((2*scale,2*scale,(width-2)*scale,(height-1)*scale),
-                                                     radius=14*scale, fill=(0,0,0,200))
-            shadow = shadow.filter(ImageFilter.GaussianBlur(2*scale))
-            im.paste(shadow, (0,0), shadow)
-            box((3,3,width-4,height-4),12,fill)
+            # Symmetric bounds (including the last raster pixel) give every
+            # edge the same six-pixel fade, with no offset drop shadow.
+            ImageDraw.Draw(shadow).rounded_rectangle((5*scale,5*scale,(width-5)*scale-1,(height-5)*scale-1),
+                                                     radius=11*scale, fill=(0,0,0,200))
+            shadow = shadow.filter(ImageFilter.GaussianBlur(2.3*scale))
+            im = Image.alpha_composite(im.convert('RGBA'), shadow)
+            ImageDraw.Draw(im).rounded_rectangle((6*scale,6*scale,(width-6)*scale-1,(height-6)*scale-1),
+                                                 radius=10*scale, fill=fill)
+        elif kind in ('scroll_track_h','scroll_track_v'):
+            from PIL import ImageFilter
+            shadow = Image.new('RGBA', im.size)
+            ImageDraw.Draw(shadow).rounded_rectangle((2*scale,2*scale,width*scale-2*scale-1,height*scale-2*scale-1),
+                                                     radius=4*scale, fill=(0,0,0,200))
+            im = shadow.filter(ImageFilter.GaussianBlur(1.5*scale))
         elif kind in ('scroll_h','scroll_v'):
-            box((1,1,width-1,height-1),5,fill)
+            # Narrow thumb floats within the matching shaded track.
+            coords = (3,2,width-3,height-2) if kind=='scroll_v' else (2,3,width-2,height-3)
+            box(coords,3,fill)
+        elif kind=='sash':
+            box((0,0,width-1,height-1),1.5,fill)
         elif kind=='track':
             box((0,11,width,13),1,fill)
         elif kind=='vertical_track':
@@ -200,12 +215,12 @@ class ObservationTheme:
             # full-panel shadow bitmaps or resize/hover redraw callbacks.
             for side, box, size in [('left',(0,16,16,32),(16,256)),
                                     ('right',(32,16,48,32),(16,256)),
-                                    ('top',(16,0,32,4),(256,4)),
-                                    ('bottom',(16,44,32,48),(256,4))]:
+                                    ('top',(16,0,32,7),(256,7)),
+                                    ('bottom',(16,41,32,48),(256,7))]:
                 edge = self._photo(pixels.crop(box).resize(size))
                 create_element(prefix+'.'+side, 'image', edge,
                                width=16 if side in ('left','right') else 32,
-                               height=32 if side in ('left','right') else 4)
+                               height=32 if side in ('left','right') else 7)
             s.layout(prefix+'.TFrame', [('Frame.border', {'sticky':'nsew','children':[
                 (prefix+'.left', {'side':'left','sticky':'ns','children':[
                     (corners['nw'],{'side':'top'}),(corners['sw'],{'side':'bottom'})]}),
@@ -319,7 +334,7 @@ class ObservationTheme:
             name=axis+'.TScrollbar'
             s.configure(name,background=p['bg'],troughcolor=p['bg'],borderwidth=0,arrowsize=10,
                         lightcolor=p['border'],darkcolor=p['border'],gripcount=0)
-            image_element(axis+'.Scrollbar.trough',self._image(p['bg'],kind='scroll_h' if axis=='Horizontal' else 'scroll_v'),border=5,padding=0,sticky='nsew')
+            image_element(axis+'.Scrollbar.trough',self._image(p['bg'],kind='scroll_track_h' if axis=='Horizontal' else 'scroll_track_v'),border=5,padding=0,sticky='nsew')
             image_element(axis+'.Scrollbar.thumb',self._image(p['border'],kind='scroll_h' if axis=='Horizontal' else 'scroll_v'),('active',self._image(p['muted'],kind='scroll_h' if axis=='Horizontal' else 'scroll_v')),border=5,sticky='nsew')
             s.layout(name,[(axis+'.Scrollbar.trough',{'sticky':'nswe','children':[
                 (axis+'.Scrollbar.thumb',{'sticky':'nswe','expand':1})]})])
@@ -342,6 +357,12 @@ class ObservationTheme:
                     lightcolor=p['bg'],darkcolor=p['bg'],thickness=6)
         s.configure('TPanedwindow',sashwidth=24,background=p['bg'])
         s.configure('Sash',sashthickness=24,sashpad=0,background=p['bg'],borderwidth=0)
+        image_element('Modern.sash.grip', self._image(p['border'], kind='sash'))
+        # Keep the full 24-pixel drag target but paint only a centred vertical
+        # grip. The clam default expands its grip into a horizontal block.
+        for orientation, element in [('Horizontal','Sash.hsash'), ('Vertical','Sash.vsash')]:
+            s.layout(orientation+'.Sash', [(element, {'sticky':'nsew', 'children':[
+                ('Modern.sash.grip', {'sticky':''})]})])
         s.configure('Icon.TButton',padding=2,background=p['field'])
         s.configure('Selected.Icon.TButton',background=p['selected'])
         for style in ('TFrame','TLabel','Small.TLabel','Section.TLabel','TLabelframe',

@@ -709,15 +709,25 @@ class BinaryWorkspace(PlotControlsMixin):
         self.app.root.after(150, self.poll)
 
     def show_measurements(self):
-        from .binary_psf import pair_measurements
+        from .binary_psf import pair_measurements, pixel_pair_measurements
         self.measurements.delete(*self.measurements.get_children())
         if self.result is None: return
         try:
             wcs, _, errors = self.calibration()
             rows = pair_measurements(self.result, wcs, **errors)
         except (OSError, ValueError):
-            self.status.set('Fit complete; calibrate this same stack against Gaia to display/export sky separation and angle. '+self.result.warnings[0])
+            rows = pixel_pair_measurements(self.result)
+            self.measurements.heading('sep', text='Separation (output pixels)')
+            self.status.set('Measurement complete. Pixel separation and brightness ratio are shown below. '
+                            'Calibrate this stack to obtain sky separation and position angle. '
+                            +' '.join(self.result.warnings))
+            for row in rows:
+                self.measurements.insert('', 'end', values=(row['component_1']+'–'+row['component_2'],
+                    f"{row['separation_pixel']:.4f} ± {row['separation_std_pixel']:.4f}",
+                    'Requires sky calibration',
+                    f"{row['brightness_ratio']:.4f} ± {row['brightness_ratio_std']:.4f}"))
             return
+        self.measurements.heading('sep', text='Separation (arcsec)')
         for row in rows:
             self.measurements.insert('', 'end', values=(row['component_1']+'–'+row['component_2'],
                 f"{row['separation_arcsec']:.5f} ± {row['separation_std_arcsec']:.5f}",

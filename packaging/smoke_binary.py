@@ -158,6 +158,15 @@ def main():
             assert b.result is not None, errors
             np.testing.assert_allclose(b.result.positions, xy, atol=.01)
             assert len(b.measurements.get_children()) == 1
+            # Missing WCS must not hide measurements that are in pixel/flux units.
+            with patch.object(b, 'calibration', return_value=(None, None, {})):
+                b.show_measurements()
+            row = b.measurements.item(b.measurements.get_children()[0], 'values')
+            assert row[0] == 'A–B' and 'calibration' in row[2]
+            assert 'pixels' in b.measurements.heading('sep', 'text')
+            assert float(row[3].split()[0]) > 0
+            b.show_measurements()
+            assert b.measurements.heading('sep', 'text') == 'Separation (arcsec)'
             assert b.preview is not None and b.surface_ax.collections
             # Preview stays visible beside equally sized, tabbed results.
             for key, page in b.plot_pages.items():

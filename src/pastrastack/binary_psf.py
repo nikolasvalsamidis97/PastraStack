@@ -242,6 +242,28 @@ def fit_binary(image, components, psf_xy, *, psf_image=None, radius=20,
     return result
 
 
+def pixel_pair_measurements(result):
+    """Separation and flux ratio available without a celestial calibration."""
+    rows = []
+    n = len(result.positions)
+    for i, j in combinations(range(n), 2):
+        delta = result.positions[j] - result.positions[i]
+        separation = float(np.linalg.norm(delta))
+        first, second = result.amplitudes[[i, j]]
+        if separation <= 0 or first <= 0 or second <= 0:
+            raise PSFFitError('Measurements require distinct positions and positive fluxes.')
+        ratio = second / first
+        jac = np.zeros((2, 3*n))
+        jac[0, 3*i+1:3*i+3] = -delta / separation
+        jac[0, 3*j+1:3*j+3] = delta / separation
+        jac[1, 3*i], jac[1, 3*j] = -second / first**2, 1 / first
+        errors = np.sqrt(np.maximum(np.diag(jac @ result.covariance @ jac.T), 0))
+        rows.append(dict(component_1=chr(65+i), component_2=chr(65+j),
+                         separation_pixel=separation, separation_std_pixel=errors[0],
+                         brightness_ratio=ratio, brightness_ratio_std=errors[1]))
+    return Table(rows=rows)
+
+
 def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_scale=None):
     """All component pairs; PA east of north, flux ratio second/first.
 

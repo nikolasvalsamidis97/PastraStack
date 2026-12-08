@@ -27,6 +27,20 @@ def scene(triple=False, noise=.2):
     return image, xy, amps, ref
 
 
+def test_uncalibrated_pixel_separation_and_ratio_include_covariance():
+    from types import SimpleNamespace
+    from pastrastack.binary_psf import pixel_pair_measurements
+    covariance = np.diag([4., 1., 1., 9., 1., 1.])
+    covariance[0, 3] = covariance[3, 0] = 2.
+    result = SimpleNamespace(positions=np.array([[10., 20.], [13., 24.]]),
+                             amplitudes=np.array([10., 20.]), covariance=covariance)
+    row = pixel_pair_measurements(result)[0]
+    assert row['separation_pixel'] == pytest.approx(5)
+    assert row['separation_std_pixel'] == pytest.approx(np.sqrt(2))
+    assert row['brightness_ratio'] == pytest.approx(2)
+    assert row['brightness_ratio_std'] == pytest.approx(np.sqrt(.17))
+
+
 @pytest.mark.parametrize('triple', [False, True])
 @pytest.mark.parametrize('smoothing', [0., 10.])
 def test_recovers_positions_flux_and_live_residual(triple, smoothing):

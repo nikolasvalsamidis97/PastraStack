@@ -933,7 +933,16 @@ silently reuse an existing batch output folder.
 - `clip_sigma=None`: plain weighted mean by default. Set `clip_sigma=5` to reject
   science outliers independently in each requested group. The implementation
   compares normalized aligned samples against the pixelwise median with MAD
-  scatter, using one rejection pass and a float32 roundoff floor. It needs at
+  scatter, using one rejection pass and a float32 roundoff floor. New runs also
+  use a conservative quantization safeguard for integer arrays and integer FITS
+  images (including `BSCALE`): the threshold cannot be smaller than `clip_sigma`
+  encoded intensity steps. This prevents tied, low-background samples from
+  having ordinary fluctuations rejected when MAD collapses to zero. The step
+  accounts for flat-field amplification and Drizzle output pixel area and is
+  recorded as `CLIPQ` in group FITS headers. It is not a calibrated detector-noise
+  model. Floating-point inputs with unknown quantization retain the MAD rule.
+  Existing results retain their saved rejection recipe; start a new result to
+  apply the safeguard to an older run. It needs at
   least `clip_min_frames=8` valid samples per pixel and retains at least three.
   Surviving numerator and overlap weights are summed without changing the inputs. This can reject real variable sources or changing PSF cores; inspect the
   result before quantitative photometry. Clipped groups are not additive.

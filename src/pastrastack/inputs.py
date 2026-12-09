@@ -9,16 +9,29 @@ from astropy.io import fits
 from .calibration import _matching_headers, exposure_seconds
 
 
+def _encoded_step(header):
+    """Smallest encoded intensity step, in physical FITS units.
+
+    Floating-point storage does not establish a detector quantization step.
+    Read this before Astropy applies BSCALE and changes the in-memory header.
+    """
+    if header.get('BITPIX', -64) <= 0:
+        return 0.0
+    step = abs(float(header.get('BSCALE', 1.0)))
+    return step if np.isfinite(step) else 0.0
+
+
 @contextmanager
 def exposure_source(source, hdu=0):
     if isinstance(source, (list, tuple)) and source and isinstance(source[0], (str,Path)):
         files=[Path(p).expanduser().resolve() for p in source]
         if len(set(files)) != len(files):
             raise ValueError('Duplicate exposure files would count data twice')
-        header=None; shape=None
+        header=None; shape=None; quantization_step=0.0
         for path in files:
             with fits.open(path,memmap=False) as hdus:
                 current=hdus[hdu].header.copy(); current_shape=hdus[hdu].shape
+                quantization_step=max(quantization_step, _encoded_step(current))
                 if current_shape is None or len(current_shape)!=2:
                     raise ValueError('A file list must contain individual 2-D FITS exposures')
                 if header is None:
@@ -41,6 +54,7 @@ def exposure_source(source, hdu=0):
                 with fits.open(files[int(i)],memmap=False) as hdus:
                     arrays.append(np.array(hdus[hdu].data,dtype=float))
             return np.stack(arrays)
+        read.quantization_step=quantization_step
         yield (len(files),*shape),read,header
     elif isinstance(source,(str,Path)):
         from ._progress import _source_changed
@@ -50,15 +64,20 @@ def exposure_source(source, hdu=0):
             if image.shape is None or len(image.shape) not in (2,3):
                 raise ValueError('Expected a 2-D exposure or 3-D FITS exposure cube')
             shape=image.shape
-            if len(shape)==2:
-                yield (1,*shape),lambda ids: np.stack([np.asarray(image.section[:,:],dtype=float) for i in ids]),image.header.copy()
-            else:
-                yield shape,lambda ids: np.stack([np.asarray(image.section[int(i),:,:],dtype=float) for i in ids]),image.header.copy()
+            header=image.header.copy()
+            def read(ids):
+                return np.stack([np.asarray(image.section[:,:] if len(shape)==2 else
+                                            image.section[int(i),:,:],dtype=float) for i in ids])
+            read.quantization_step=_encoded_step(header)
+            yield (1,*shape) if len(shape)==2 else shape,read,header
     else:
         array=np.asarray(source)
         if array.ndim!=3:
             raise ValueError('Expected a cube shaped (exposures,height,width)')
-        yield array.shape,lambda ids: np.asarray(array[ids],dtype=float),fits.Header()
+        def read(ids):
+            return np.asarray(array[ids],dtype=float)
+        read.quantization_step=1.0 if array.dtype.kind in 'iu' else 0.0
+        yield array.shape,read,fits.Header()
 
 
 def discover_science(folder, *, output=None, hdu=0):

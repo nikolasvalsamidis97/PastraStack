@@ -202,7 +202,8 @@ def combine(result, start, stop):
         if sigma is not None and stop-start >= minimum:
             tiles = _Tiles(result, read)
             return clipped_combine(_TileArray(tiles, 0), _TileArray(tiles, 1), start, stop,
-                                   sigma, minimum, result._report)
+                                   sigma, minimum, result._report,
+                                   quantization_step=result.processing.get('quantization_step', 0.0))
         total, weight = np.zeros(shape), np.zeros(shape)
         coverage = np.zeros(shape, np.int32)
         # Preserve the cached combiner's grouping and float64 summation order.

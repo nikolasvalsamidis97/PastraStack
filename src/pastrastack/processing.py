@@ -108,8 +108,32 @@ def _sample_median(samples):
     return result
 
 
-def clipped_combine(values, weights, start, stop, sigma, min_frames, report):
-    """Clip normalized samples; sum their original numerator/overlap weights."""
+def _calibrated_quantization_step(step, masters):
+    """Conservative upper bound on one input count after calibration.
+
+    Bias/dark subtraction leaves the input increment unchanged. Use the largest
+    valid flat-field amplification. Bayer averaging and the nonnegative mean/
+    drizzle overlap kernels cannot increase this bound. This is a safeguard,
+    not an estimate of detector read noise or a propagated variance model.
+    """
+    if step and masters is not None and masters.flat is not None:
+        good = ~masters.invalid & np.isfinite(masters.flat) & (masters.flat > 0)
+        if good.any():
+            step /= float(np.min(masters.flat[good]))
+    return float(step)
+
+
+def clipped_combine(values, weights, start, stop, sigma, min_frames, report,
+                    *, quantization_step=0.0):
+    """Clip normalized samples; sum their original numerator/overlap weights.
+
+    A tied/quantized distribution can have zero MAD despite ordinary noise.
+    When the input encoding is known, never clip within sigma input intensity
+    steps of the median. Preserve the MAD rule for broader distributions and
+    floating-point inputs of unknown quantization.
+    """
+    if not np.isfinite(quantization_step) or quantization_step < 0:
+        raise ValueError('quantization_step must be finite and nonnegative')
     n,h,w = stop-start,*values.shape[1:]
     rows=max(1,min(h,64*1024**2//max(n*w*8*6,1)))
     total=np.zeros((h,w)); weight=total.copy(); coverage=np.zeros((h,w),np.int32)
@@ -125,7 +149,8 @@ def clipped_combine(values, weights, start, stop, sigma, min_frames, report):
             centre=_sample_median(samples)
             scatter=1.4826*_sample_median(np.abs(samples-centre))
         # Retain numerical roundoff when an otherwise noiseless distribution has MAD=0.
-        floor=32*np.finfo(np.float32).eps*np.maximum(1,np.abs(centre))
+        floor=np.maximum(sigma*quantization_step,
+                         32*np.finfo(np.float32).eps*np.maximum(1,np.abs(centre)))
         reject=valid & (np.abs(samples-centre)>np.maximum(sigma*scatter,floor))
         reject &= valid.sum(axis=0)>=min_frames
         reject &= (valid & ~reject).sum(axis=0)>=3

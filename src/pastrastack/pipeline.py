@@ -24,7 +24,8 @@ from .io import validate_indices, _frame_rejection_reason
 from .resampling import AlignedStack, resample_frame, output_canvas, resolve_method
 from .drizzling import drizzle_backend, drizzle_frame
 from ._progress import _progress_reporter, _progress_scope
-from .processing import ProcessingConfig, prepare, persistent_bad_pixels, clipped_combine
+from .processing import (ProcessingConfig, prepare, persistent_bad_pixels, clipped_combine,
+                         _calibrated_quantization_step)
 from .inputs import exposure_source, stack_folder
 
 
@@ -196,7 +197,8 @@ class StackResult:
             elif clipping is not None and stop-start >= self.processing.get('clip_min_frames', 8):
                 total, weight, coverage, rejected = clipped_combine(
                     self._values, self._weights, start, stop, clipping,
-                    self.processing.get('clip_min_frames', 8), self._report)
+                    self.processing.get('clip_min_frames', 8), self._report,
+                    quantization_step=self.processing.get('quantization_step', 0.0))
             else:
                 for offset in range(start, stop, 32):
                     end = min(stop, offset+32)
@@ -242,6 +244,9 @@ class StackResult:
             header['SIGCLIP'] = clipping is not None and stop-start >= self.processing.get('clip_min_frames',8)
             if clipping is not None:
                 header['CLIPSIG'] = clipping
+                header['CLIPQ'] = (self.processing.get('quantization_step', 0.0),
+                                   'Conservative intensity step in output units')
+                header.add_history('Rejection: '+self.processing.get('rejection_algorithm', 'legacy'))
             header['NBADPIX'] = self.processing.get('masked_pixels',0)
             header['FLATCOR'] = 'flat' in calibration
             if calibration:
@@ -599,6 +604,10 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
         if masters is not None:
             masters.metadata['raw_saturation'] = saturation
         raw_read = read
+        quantization_step = _calibrated_quantization_step(
+            getattr(raw_read, 'quantization_step', 0.0), masters)
+        # Drizzle returns flux per output pixel (iscale=output_scale**2).
+        quantization_step *= output_scale**2
         def prepared_read(ids):
             raw = raw_read(ids)
             for index, frame in zip(ids, raw):
@@ -796,7 +805,8 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
             'processing': {**asdict(processing), 'masked_pixels':int(bad_mask.sum()),
                            'bayer_pattern':source_header.get('BAYERPAT'), 'prepared_shape':shape[1:],
                            'bad_pixel_algorithm':'persistent-isolated-median5-v1',
-                           'rejection_algorithm':'one-pass-median-mad-roundoff-floor-v1'},
+                           'quantization_step':quantization_step,
+                           'rejection_algorithm':'one-pass-median-mad-quantization-floor-v2'},
             'calibration': masters.metadata if masters is not None else None,
         }
         (data_dir / 'processing.json').write_text(json.dumps(

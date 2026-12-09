@@ -10,6 +10,7 @@ from . import scale_calibration as scales
 class ClusterCalibration:
     def __init__(self, owner, parent):
         self.owner, self.target = owner, None
+        self.cluster_path = None
         self.applied = {}
         panel = Card(parent, padding=16)
         panel.grid(row=2, column=0, sticky='ew', pady=(24, 0))
@@ -42,6 +43,7 @@ class ClusterCalibration:
         o.selector.configure(values=list(o.labels))
         o.selected.set(next(k for k, v in o.labels.items() if v == path))
         o.show_selected()
+        return o.current_path == path
 
     def open_cluster(self):
         o = self.owner
@@ -51,10 +53,10 @@ class ClusterCalibration:
             initialdir=Path(o.current_path).parent if o.current_path else None,
             filetypes=[('FITS images', '*.fits *.fit *.fts')])
         if path:
-            if self.target is None:
-                self.target = o.current_path
-            self.select(path)
-            self.summary.set('Select cluster stars, then Match Gaia; apply or save the resulting scale.')
+            target = self.target if o.current_path == self.cluster_path else o.current_path
+            if self.select(path):
+                self.target, self.cluster_path = target, o.current_path
+                self.summary.set('Select cluster stars, then Match Gaia; apply or save the resulting scale.')
 
     def return_target(self):
         if self.target and not self.owner.busy:
@@ -102,8 +104,8 @@ class ClusterCalibration:
             profile = self.profile()
             if self.target is None or self.target == self.owner.current_path:
                 raise ValueError('Select the target first, then use Open cluster to calibrate a separate image.')
-            self.select(self.target)
-            self.apply(profile)
+            if self.select(self.target):
+                self.apply(profile)
         except (OSError, ValueError) as exc:
             messagebox.showerror('Cluster calibration', str(exc), parent=self.owner.root)
 

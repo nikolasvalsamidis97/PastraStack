@@ -82,6 +82,11 @@ def main():
         _, refs, errors_saved = b.calibration()
         assert errors_saved == errors_live
         np.testing.assert_array_equal(fits.getdata(saved), image)
+        # A second target must not inherit the first target's return path.
+        a.cluster.select(saved)
+        with patch('pastrastack.gui_scale_calibration.filedialog.askopenfilename', return_value=str(cluster)):
+            a.cluster.open_cluster()
+        assert a.cluster.target == str(saved)
         root.update()
         assert not errors, errors
         root.destroy()

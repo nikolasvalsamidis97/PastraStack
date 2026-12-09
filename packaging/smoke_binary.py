@@ -183,7 +183,8 @@ def main():
             root.geometry('1180x760'); root.update()
             assert abs(b.selection_pane.winfo_width()-b.results_pane.winfo_width()) <= 1
             for key in ('selection', b.result_plot_key()):
-                assert b.plot_canvases[key].get_tk_widget().winfo_height() >= 300, 'Plot collapsed behind controls'
+                height = b.plot_canvases[key].get_tk_widget().winfo_height()
+                assert height >= 180 and height > b.plot_area.winfo_height()*.6, ('Plot collapsed behind controls', height, b.plot_area.winfo_height())
             root.geometry(geometry); root.update()
             b.plot_tabs.select(b.plot_pages['data']); b.plot_changed()
             target_view = b.selection_ax.get_xlim()

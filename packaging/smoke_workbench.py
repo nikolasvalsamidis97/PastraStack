@@ -139,10 +139,13 @@ def main():
                 assert app.stack_job()['options']['alignment'] == 'none'
                 app.alignment.set('Single star · translation')
                 app.alignment_changed()
+                # Let the output-selector/layout changes map the controls
+                # before asking a visibility-sensitive tooltip to appear.
+                root.update_idletasks()
                 tooltip = app.output_scale_label.help_tip
                 tooltip.show()
                 root.update_idletasks()
-                assert tooltip.window is not None
+                assert tooltip.window is not None, ('Tooltip visibility', tooltip.widget.winfo_viewable(), root.geometry())
                 assert '0.5 gives twice' in tooltip.text
                 tooltip.hide()
                 assert tooltip.window is None

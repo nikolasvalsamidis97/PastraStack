@@ -19,10 +19,10 @@ require administrator approval.
 
 ## macOS requirements
 
-- Apple Silicon Mac (M-series processor), macOS 14 or newer, using the ARM64 download.
+- Apple Silicon Mac (M-series processor), macOS 15 (Sequoia) or newer, using the ARM64 download.
 - Intel Mac, macOS 15 (Sequoia) or newer, using the separate Intel download.
 - Approximately 130 MB for the app, plus space for your observations and outputs.
-- Apple Silicon was tested on macOS 27.0.1; Intel was tested on macOS 15.
+- Apple Silicon and Intel builds are tested on macOS 15.
   Other eligible OS versions have not yet been tested. Linux app builds are not included.
 
 No Python installation, VS Code, pip, or Git checkout is required.

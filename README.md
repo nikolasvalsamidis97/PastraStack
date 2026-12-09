@@ -9,7 +9,7 @@ The lower-level `align()` API remains available.
 
 ## Download the desktop app
 
-- **[Download for Apple Silicon Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/latest/download/PastraStack-macOS-arm64.dmg)** — Apple Silicon, macOS 14+. Open it, drag PastraStack to Applications, then eject it.
+- **[Download for Apple Silicon Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/latest/download/PastraStack-macOS-arm64.dmg)** — Apple Silicon, macOS 15+. Open it, drag PastraStack to Applications, then eject it.
 - **[Download for Intel Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/latest/download/PastraStack-macOS-Intel.dmg)** — Intel processor, macOS 15+. Open it and drag PastraStack to Applications.
 - **[Download for Windows (.zip)](https://github.com/nikolasvalsamidis97/PastraStack/releases/latest/download/PastraStack-Windows-x64.zip)** — Windows 10/11 x64. Extract All and open `PastraStack.exe`; keep the whole extracted folder together.
 

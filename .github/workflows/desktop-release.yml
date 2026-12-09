@@ -49,7 +49,15 @@ jobs:
         run: python packaging/write_build_info.py
       - name: Build macOS app
         if: runner.os == 'macOS'
-        run: python packaging/macos/build_macos.py
+        run: |
+          python -c "import platform; assert platform.machine() == ('arm64' if '${{ matrix.arch }}' == 'arm64' else 'x86_64')"
+          python packaging/macos/build_macos.py
+          if [[ '${{ matrix.arch }}' == 'arm64' ]]; then
+            lipo dist/PastraStack.app/Contents/MacOS/PastraStack -verify_arch arm64
+          else
+            lipo dist/PastraStack.app/Contents/MacOS/PastraStack -verify_arch x86_64
+          fi
+          python -c "import plistlib; p=plistlib.load(open('dist/PastraStack.app/Contents/Info.plist','rb')); print('Minimum macOS:', p['LSMinimumSystemVersion']); assert tuple(map(int,p['LSMinimumSystemVersion'].split('.'))) <= (15,0,0)"
       - name: Build Windows app
         if: runner.os == 'Windows'
         run: python packaging/windows/build_windows.py
@@ -58,12 +66,7 @@ jobs:
           ${{ matrix.python }} -m pip install pytest
           ${{ matrix.python }} -m pytest -q
       - name: Test desktop workflows
-        run: |
-          ${{ matrix.python }} packaging/smoke_astrometry.py
-          ${{ matrix.python }} packaging/smoke_binary.py
-          ${{ matrix.python }} packaging/smoke_cluster_display.py
-          ${{ matrix.python }} packaging/smoke_measurement_batch.py
-          ${{ matrix.python }} packaging/smoke_workbench.py
+        run: ${{ matrix.python }} packaging/smoke_desktop.py
       - name: Test bundled macOS processing
         if: runner.os == 'macOS'
         run: |

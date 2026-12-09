@@ -81,7 +81,7 @@ def main():
             fig.savefig(expected)
             np.testing.assert_array_equal(np.asarray(Image.open(saved)), np.asarray(Image.open(expected)))
             host = SimpleNamespace(toolbar=toolbar, apply_levels=lambda: None)
-            for name in ('black', 'white', 'black_slider', 'white_slider', 'brightness', 'contrast', 'stretch'):
+            for name in ('black', 'white', 'black_slider', 'white_slider', 'brightness', 'contrast', 'stretch', 'gamma', 'invert'):
                 setattr(host, name, tk.StringVar(root))
             PlotControlsMixin.reset_display(host)
             root.update()

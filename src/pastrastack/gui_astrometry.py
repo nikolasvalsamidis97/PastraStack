@@ -150,6 +150,8 @@ class AstrometryWorkspace(PlotControlsMixin):
         plot_settings.columnconfigure(0,weight=1)
         ttk.Label(plot_settings,text='Plot settings',style='Section.TLabel').grid(row=0,column=0,sticky='w')
         self.build_plot_controls(plot_settings, navigation_row=1, display_row=2, selection=self.pick,compact=True)
+        from .gui_scale_calibration import ClusterCalibration
+        self.cluster = ClusterCalibration(self, left)
         self.app.bind_sidebar_wheel(self.controls_scroller)
         self.canvas.mpl_connect('button_press_event', self.select_star)
         self.canvas.mpl_connect('motion_notify_event', self.cursor_moved)
@@ -280,6 +282,8 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.status.set('Select at least two isolated stars, preferably six or more, then Match Gaia.')
         self.apply_theme()
 
+        self.cluster.selected()
+
     def apply_theme(self):
         self.app.theme.figure(self.figure)
         self.canvas.draw_idle()
@@ -370,6 +374,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.save_button.configure(state='disabled')
         self.update_copy_buttons()
         self.report.set('')
+        self.cluster.selected()
         if hasattr(self.app, 'binary'):
             self.app.binary.show_measurements()
 
@@ -603,7 +608,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         for widget in self.widgets:
             widget.configure(state='disabled' if busy else ('readonly' if widget is self.selector else 'normal'))
         self.cancel_button.configure(state='normal' if busy else 'disabled')
-        self.save_button.configure(state='normal' if not busy and self.solution is not None else 'disabled')
+        self.save_button.configure(state='normal' if not busy and (self.solution is not None or self.current_path in self.cluster.applied) else 'disabled')
         self.update_copy_buttons()
 
     def update_copy_buttons(self):
@@ -782,7 +787,7 @@ class AstrometryWorkspace(PlotControlsMixin):
             self.status.set(self.status.get() + ' SIMBAD names unavailable; the Gaia calibration is unchanged.')
 
     def save(self):
-        if self.busy or self.solution is None:
+        if self.busy or (self.solution is None and self.current_path not in self.cluster.applied):
             return
         from .astrometry import save_solution
         source=Path(self.current_path)
@@ -792,8 +797,8 @@ class AstrometryWorkspace(PlotControlsMixin):
         if not target:
             return
         try:
-            saved=save_solution(source,self.solution,target)
-            self.status.set(f'Saved calibrated image, WCS, Gaia matches and uncertainties: {saved}')
+            saved=(save_solution(source,self.solution,target) if self.solution is not None else self.cluster.save_fits(target))
+            self.status.set(f'Saved calibrated image and calibration provenance: {saved}')
         except (OSError,ValueError) as exc:
             messagebox.showerror('Cannot save calibration',str(exc),parent=self.app.root)
 

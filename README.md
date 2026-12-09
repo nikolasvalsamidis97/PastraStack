@@ -9,9 +9,9 @@ The lower-level `align()` API remains available.
 
 ## Download the desktop app
 
-- **[Download for Apple Silicon Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/PastraStack-0.1.3-macOS-arm64.dmg)** — Apple Silicon, macOS 14+. Open it, drag PastraStack to Applications, then eject it.
-- **[Download for Intel Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/desktop-0.1.3-intel.1/PastraStack-macOS-Intel.dmg)** — Intel processor, macOS 15+. Separate desktop preview with the observation checklist; open it and drag PastraStack to Applications.
-- **[Download for Windows (.zip)](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/PastraStack-0.1.3-Windows-x64.zip)** — Windows 10/11 x64. Extract All and open `PastraStack.exe`; keep the whole extracted folder together.
+- **[Download for Apple Silicon Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/latest/download/PastraStack-macOS-arm64.dmg)** — Apple Silicon, macOS 14+. Open it, drag PastraStack to Applications, then eject it.
+- **[Download for Intel Mac (.dmg)](https://github.com/nikolasvalsamidis97/PastraStack/releases/latest/download/PastraStack-macOS-Intel.dmg)** — Intel processor, macOS 15+. Open it and drag PastraStack to Applications.
+- **[Download for Windows (.zip)](https://github.com/nikolasvalsamidis97/PastraStack/releases/latest/download/PastraStack-Windows-x64.zip)** — Windows 10/11 x64. Extract All and open `PastraStack.exe`; keep the whole extracted folder together.
 
 Python and the scientific libraries are included. The repository and downloads
 are public. These are research previews: the Mac app is ad-hoc signed without
@@ -130,10 +130,36 @@ matches and this model; they are not independently validated absolute accuracy.
 At least six matched stars are recommended. Rejected candidates remain visible.
 
 [Astrometry validation](validation/astrometry-gaia.json) records synthetic checks
-and the real M51 catalogue fit. Existing public desktop downloads precede this
-feature; use the updated source/local development app until the next release.
+and the real M51 catalogue fit. The latest desktop downloads include this workflow.
 
 ### Binary and triple PSF fitting
+
+**Cluster pixel scale:** In Astrometry, select the target, then **Open cluster…**.
+Open a stacked cluster image from the same observing setup, select at least three
+stars (preferably six or more), and **Match Gaia**. **Apply to target** transfers
+the measured pixel scale and its formal uncertainty, accounting for binning and
+drizzle output pixel width. It does not copy the cluster's sky coordinates or north
+direction. PSF measurements can then report angular separation and brightness
+ratio; position angle remains unavailable without an independent north calibration.
+
+Alternatively, **Save calibration…** creates a `.pastracal.json` file with the
+cluster reference coordinates and observation metadata. Save it in the night's
+observation folder. On another target, **Find same-night** searches its folder and
+three parent folders; **Import calibration…** lets you browse elsewhere. Discovery
+uses an 18-hour observation window and available telescope/instrument/detector/filter
+metadata. Missing or conflicting metadata requires checking the setup before applying.
+The scale assumes unchanged optics; formal errors do not include night-to-night or
+field distortion systematics. **Save FITS** preserves the target pixels and stores
+the scale and reference-star provenance for later PSF measurements and batch exports.
+
+**Display controls:** Gamma, Invert, and Histogram affect visualization only.
+Drag the histogram's black/white limits to change the percentile stretch. Reset
+display restores gamma, inversion, intensity limits and the original zoom.
+
+**PSF markers:** Arrow keys move the selected marker by 0.2 output pixel.
+Disable **Automatic centering** for exact clicks on faint companions. Automatic
+centering keeps the click when a local fit would jump toward a nearby bright star;
+the subsequent PSF fit still optimizes component positions jointly.
 
 The **PSF fitting** tab becomes available after opening/producing a stack.
 Its plot area has two equally sized panes: a permanent selection preview on the
@@ -309,8 +335,7 @@ print(measurements.statuses)
 ```
 
 Use `measure_wide(image, [(x1, y1), (x2, y2)])` for Python-only pixel photometry.
-The GUI and Python paths use the same fitting and export functions. Public
-desktop downloads still precede these development features.
+The GUI and Python paths use the same fitting and export functions.
 
 Version 0.1.3 includes the embedded browser, diagnostics, folder watching,
 experimental filtering and the reversible red observation theme described below.

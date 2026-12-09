@@ -118,6 +118,7 @@ class BinaryWorkspace(PlotControlsMixin):
         fields.columnconfigure(1,weight=1)
         self.role = tk.StringVar(value='A')
         self.pick = tk.BooleanVar(value=True)
+        self.auto_center = tk.BooleanVar(value=True)
         self.pick_button = help_tip(ttk.Checkbutton(fields, text='Select stars', variable=self.pick,
                                                    command=self.select_mode),
             'Enable clicking to select the chosen component or PSF reference. This exits Pan or Zoom mode.')
@@ -147,7 +148,11 @@ class BinaryWorkspace(PlotControlsMixin):
         width_button.grid(row=4,column=0,columnspan=2,sticky='w',pady=(6,0))
         self.widgets.append(width_button); self.psf_widgets.append(width_button)
         self.fit_width.trace_add('write', self.invalidate)
-        clear_button.grid(row=5,column=0,columnspan=2,sticky='ew',pady=(6,0))
+        centering = help_tip(ttk.Checkbutton(fields, text='Automatic centering', variable=self.auto_center),
+            'Refine clicks locally when a reliable centre is found. Turn off to place markers exactly where you click, including faint companions. Arrow keys always move by 0.2 output pixel without recentering.')
+        centering.grid(row=5,column=0,columnspan=2,sticky='w',pady=(6,0))
+        self.widgets.append(centering)
+        clear_button.grid(row=6,column=0,columnspan=2,sticky='ew',pady=(6,0))
         actions = ttk.Frame(controls); actions.grid(row=6,column=0,columnspan=2,sticky='ew')
         actions.columnconfigure((0,1),weight=1)
         self.fit_button = ttk.Button(actions, text='Measure system', style='Primary.TButton',command=self.fit, state='disabled')
@@ -215,7 +220,7 @@ class BinaryWorkspace(PlotControlsMixin):
             canvas.mpl_connect('button_press_event', lambda event, key=key: self.plot_pressed(key, event))
         self.plot_canvases['selection'].mpl_connect('key_press_event', self.nudge_marker)
         help_tip(self.plot_canvases['selection'].get_tk_widget(),
-                 'Click a star to find its centre. Click an existing marker to select it, then use arrow keys to move it one output pixel. Right-drag to pan; scroll to zoom.')
+                 'Click to place a marker; Automatic centering optionally refines it. Arrow keys move the selected marker by 0.2 output pixel. Right-drag to pan; scroll to zoom.')
         self._last_result_tab = self.plot_tabs.select()
         self.plot_tabs.bind('<<NotebookTabChanged>>', self.plot_changed)
         self.plot_tabs.bind('<ButtonRelease-1>', lambda event: self.plot_changed())
@@ -386,13 +391,10 @@ class BinaryWorkspace(PlotControlsMixin):
     def select_external_reference(self, xy):
         if self.busy or self.psf_data is None or self.measurement_type.get() == 'Wide binary':
             return
-        from .astrometry import centroid, CalibrationError
-        try:
-            point = centroid(self.psf_data, xy)
-        except CalibrationError as exc:
-            self.status.set(str(exc)); return
+        from .binary_psf import marker_position
+        xy = marker_position(self.psf_data, xy, automatic=self.auto_center.get())
         self.active_marker = 'PSF reference'
-        self.points['PSF reference'] = (point['x'], point['y'])
+        self.points['PSF reference'] = xy
         self.invalidate()
         self.draw()
         self.status.set('Reference PSF selected from '+Path(self.psf_path).name+'. Minimize the viewer to uncover the target.')
@@ -439,20 +441,9 @@ class BinaryWorkspace(PlotControlsMixin):
             self.reference_picker.show(self.psf_path, self.psf_data, expand=True)
             self.status.set('Choose the external reference star in the smaller PSF viewer.')
             return
-        from .astrometry import centroid, CalibrationError
-        try:
-            # Keep component refinement local so a nearby brighter companion
-            # cannot pull a click across the binary. The joint fit refines later.
-            radius = 10 if role == 'PSF reference' else 6
-            neighbours = [np.linalg.norm(np.asarray(xy)-point) for key, point in self.points.items()
-                          if key != role and key != 'PSF reference']
-            if role != 'PSF reference' and neighbours:
-                radius = max(3, min(radius, int(min(neighbours)/2)))
-            measured = centroid(self.data, xy, radius=radius)
-            xy = (measured['x'], measured['y'])
-        except CalibrationError as exc:
-            self.status.set(str(exc)+' Select nearer the core, or adjust an existing marker with arrow keys.')
-            return
+        from .binary_psf import marker_position
+        neighbours = [point for key, point in self.points.items() if key != role and key != 'PSF reference']
+        xy = marker_position(self.data, xy, automatic=self.auto_center.get(), neighbours=neighbours)
         self.active_marker = role
         self.points[role] = xy
         if role == 'C': self.measurement_type.set('Real triple'); self.update_modes()
@@ -470,6 +461,11 @@ class BinaryWorkspace(PlotControlsMixin):
                    (not external and key == 'PSF reference' and self.psf_data is None)}
         if not external and self.psf_data is not None:
             allowed.pop('PSF reference', None)
+        if not external and self.role.get() not in self.points:
+            # A new faint companion may be within the primary's hit area.
+            # Keep the requested role; existing roles remain selectable via
+            # their selector or by clicking once all needed markers are placed.
+            return False
         point = ax.transData.transform((event.xdata, event.ydata))
         hits = [(np.linalg.norm(ax.transData.transform(xy)-point), key) for key, xy in allowed.items()
                 if np.linalg.norm(np.asarray(xy)-[event.xdata, event.ydata]) <= 2]
@@ -479,7 +475,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.role.set(self.active_marker)
         self.draw_markers()
         if self.psf_data is not None: self.reference_picker.mark()
-        self.status.set(f'{self.active_marker} selected. Arrow keys move it one output pixel.')
+        self.status.set(f'{self.active_marker} selected. Arrow keys move it 0.2 output pixel.')
         return True
 
     def nudge_marker(self, event, *, external=False):
@@ -490,7 +486,7 @@ class BinaryWorkspace(PlotControlsMixin):
         if external != (role == 'PSF reference' and self.psf_data is not None):
             return
         data = self.psf_data if external else self.data
-        x, y = np.asarray(self.points[role]) + delta
+        x, y = np.asarray(self.points[role]) + np.asarray(delta)*.2
         if not (0 <= x < data.shape[1] and 0 <= y < data.shape[0]):
             return
         self.points[role] = (float(x), float(y))
@@ -498,7 +494,7 @@ class BinaryWorkspace(PlotControlsMixin):
             self.invalidate()
         self.draw_markers()
         if external: self.reference_picker.mark()
-        self.status.set(f'{role}: x={x:.3f}, y={y:.3f} pixels. Arrow keys move one pixel.')
+        self.status.set(f'{role}: x={x:.3f}, y={y:.3f} pixels. Arrow keys move 0.2 pixel.')
 
     def draw_markers(self):
         from matplotlib.patches import Circle
@@ -737,7 +733,8 @@ class BinaryWorkspace(PlotControlsMixin):
         for row in rows:
             self.measurements.insert('', 'end', values=(row['component_1']+'–'+row['component_2'],
                 f"{row['separation_arcsec']:.5f} ± {row['separation_std_arcsec']:.5f}",
-                f"{row['position_angle_deg']:.3f} ± {row['position_angle_std_deg']:.3f}",
+                (f"{row['position_angle_deg']:.3f} ± {row['position_angle_std_deg']:.3f}"
+                 if np.isfinite(row['position_angle_deg']) else 'Requires north calibration'),
                 f"{row['brightness_ratio']:.4f} ± {row['brightness_ratio_std']:.4f}"))
 
     def calibration(self):
@@ -751,22 +748,18 @@ class BinaryWorkspace(PlotControlsMixin):
             wcs = solution.wcs
             refs = reference_stars(a.points, source=self.current_path, matches=solution.matches)
             errors = dict(scale_std=solution.scale_std, north_std=solution.north_std, calibration_scale=solution.scale_arcsec)
+        elif self.current_path in a.cluster.applied:
+            profile, errors = a.cluster.applied[self.current_path]
+            wcs = WCS(naxis=2)
+            refs = Table(rows=profile['reference_stars'])
         elif self.captured_calibration and self.captured_calibration['source'] == self.current_path:
             from .measurement_batch import calibration_for
             captured = self.captured_calibration
             wcs, refs, errors = calibration_for(self.current_path, self.header,
                 snapshot=captured['header'], references=captured['refs'])
         else:
-            wcs = WCS(self.header).celestial
-            errors = dict(scale_std=float(self.header.get('ASTSERR', 0)), north_std=float(self.header.get('ASTNERR', 0)),
-                          calibration_scale=self.header.get('ASTSCALE'))
-            refs = None
-            with fits.open(self.current_path) as hdus:
-                if 'ASTROMETRY' in hdus:
-                    matches = Table(hdus['ASTROMETRY'].data)
-                    points = [dict(x=r['x'], y=r['y'], sigma_px=r['sigma_px']) for r in matches]
-                    matches['image_index'] = np.arange(len(matches))+1
-                    refs = reference_stars(points, source=self.current_path, matches=matches)
+            from .measurement_batch import calibration_for
+            wcs, refs, errors = calibration_for(self.current_path, self.header)
         if self.result is not None:
             from .measurement_batch import result_references
             refs = result_references(self.result, self.current_path, self.psf_path, refs)
@@ -793,6 +786,7 @@ class BinaryWorkspace(PlotControlsMixin):
         header['NAXIS1'], header['NAXIS2'] = self.data.shape[1], self.data.shape[0]
         header['ASTSERR'], header['ASTNERR'] = errors['scale_std'], errors['north_std']
         if errors['calibration_scale'] is not None: header['ASTSCALE'] = errors['calibration_scale']
+        if errors.get('scale_only'): header['ASTMODE'] = 'SCALE'
         job['calibration_header'] = header.tostring(sep='\n')
         job['calibration_references'] = None if refs is None else [
             {key: (row[key].item() if hasattr(row[key], 'item') else row[key]) for key in refs.colnames}

@@ -1,0 +1,112 @@
+name: Build and publish desktop apps
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['validation/**', 'Test_scripts/**']
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-delivery
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            artifact: macOS-arm64
+            python: .venv-app/bin/python
+          - runner: macos-15-intel
+            arch: x64
+            artifact: macOS-Intel
+            python: .venv-app/bin/python
+          - runner: windows-latest
+            arch: x64
+            artifact: Windows-x64
+            python: .venv-app/Scripts/python
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      MPLBACKEND: Agg
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - name: Record source build
+        shell: bash
+        run: python packaging/write_build_info.py
+      - name: Build macOS app
+        if: runner.os == 'macOS'
+        run: python packaging/macos/build_macos.py
+      - name: Build Windows app
+        if: runner.os == 'Windows'
+        run: python packaging/windows/build_windows.py
+      - name: Test science and interaction logic
+        run: |
+          ${{ matrix.python }} -m pip install pytest
+          ${{ matrix.python }} -m pytest -q
+      - name: Test desktop workflows
+        run: |
+          ${{ matrix.python }} packaging/smoke_astrometry.py
+          ${{ matrix.python }} packaging/smoke_binary.py
+          ${{ matrix.python }} packaging/smoke_cluster_display.py
+          ${{ matrix.python }} packaging/smoke_measurement_batch.py
+          ${{ matrix.python }} packaging/smoke_workbench.py
+      - name: Test bundled macOS processing
+        if: runner.os == 'macOS'
+        run: |
+          ${{ matrix.python }} packaging/macos/smoke_test.py dist/PastraStack.app
+          codesign --verify --deep --strict dist/PastraStack.app
+      - name: Test bundled Windows app
+        if: runner.os == 'Windows'
+        run: |
+          ${{ matrix.python }} packaging/macos/smoke_test.py dist/PastraStack
+          ${{ matrix.python }} packaging/windows/smoke_gui.py dist/PastraStack
+      - name: Package macOS
+        if: runner.os == 'macOS'
+        run: ${{ matrix.python }} packaging/macos/create_dmg.py dist/PastraStack.app dist/PastraStack-${{ matrix.artifact }}.dmg
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Copy-Item INSTALL.md dist/PastraStack/INSTALL.md
+          Compress-Archive -Path dist/PastraStack -DestinationPath dist/PastraStack-Windows-x64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.artifact }}
+          path: |
+            dist/PastraStack-${{ matrix.artifact }}.dmg
+            dist/PastraStack-${{ matrix.artifact }}.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: release-assets
+      - name: Publish only the complete tested set
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python packaging/publish_desktop.py

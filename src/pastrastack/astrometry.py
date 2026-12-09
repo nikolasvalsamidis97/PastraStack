@@ -622,6 +622,7 @@ def save_solution(source, solution, destination=None):
         if re.fullmatch(r'(CRPIX|CRVAL|CTYPE|CUNIT|CDELT|CROTA)\d+[A-Z]?|(CD|PC|PV|PS)\d+_\d+[A-Z]?|[AB]P?_\d+_\d+|[AB]P?_ORDER|WCSAXES|LONPOLE|LATPOLE|RADESYS|EQUINOX',key):
             del header[key]
     header.update(solution.wcs.to_header(relax=True))
+    header['ASTMODE'] = ('WCS', 'Independent celestial calibration')
     for key,value,comment in [('ASTSCALE',solution.scale_arcsec,'arcsec/output pixel at image centre'),
                               ('ASTSERR',solution.scale_std,'formal 1-sigma scale error'),
                               ('ASTNORTH',solution.north_deg,'deg from +y toward +x, origin lower'),

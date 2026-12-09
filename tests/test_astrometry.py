@@ -248,6 +248,12 @@ def test_theme_handles_unfilled_selection_markers():
     from pastrastack.gui_theme import ObservationTheme
     theme=ObservationTheme.__new__(ObservationTheme)
     theme.artists=WeakKeyDictionary()
+    from types import SimpleNamespace
+    theme.root = SimpleNamespace(ui_font_scale=1.)
+    theme.font_sizes = WeakKeyDictionary()
+    theme.tick_font_sizes = WeakKeyDictionary()
+    from pastrastack.gui_theme import PALETTES
+    theme.palettes = PALETTES
     theme.enabled=True
     theme.cmap=LinearSegmentedColormap.from_list('test',['black','red'])
     fig=Figure();ax=fig.add_subplot()

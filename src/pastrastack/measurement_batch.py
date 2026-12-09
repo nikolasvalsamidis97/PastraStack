@@ -123,10 +123,14 @@ def calibration_for(source, header, *, snapshot=None, references=None):
     else: calibrated = header
     errors = dict(scale_std=float(calibrated.get('ASTSERR', 0)), north_std=float(calibrated.get('ASTNERR', 0)),
                   calibration_scale=calibrated.get('ASTSCALE'))
+    if calibrated.get('ASTMODE') == 'SCALE':
+        errors['scale_only'] = True
     refs = Table(rows=references) if references else None
     if refs is None:
         with fits.open(source, memmap=False) as hdus:
-            if 'ASTROMETRY' in hdus:
+            if errors.get('scale_only') and 'SCALECAL' in hdus:
+                refs = Table(hdus['SCALECAL'].data)
+            elif 'ASTROMETRY' in hdus:
                 matches = Table(hdus['ASTROMETRY'].data)
                 points = [dict(x=r['x'], y=r['y'], sigma_px=r['sigma_px']) for r in matches]
                 matches['image_index'] = np.arange(len(matches))+1

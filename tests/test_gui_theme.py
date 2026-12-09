@@ -10,6 +10,12 @@ from pastrastack.gui_theme import ObservationTheme, LIGHT, DARK
 def theme():
     value=ObservationTheme.__new__(ObservationTheme)
     value.artists=WeakKeyDictionary()
+    from types import SimpleNamespace
+    value.root = SimpleNamespace(ui_font_scale=1.)
+    value.font_sizes = WeakKeyDictionary()
+    value.tick_font_sizes = WeakKeyDictionary()
+    from pastrastack.gui_theme import PALETTES
+    value.palettes = PALETTES
     value.text_colors=WeakKeyDictionary()
     value.mode='light';value.enabled=False
     value.cmap=LinearSegmentedColormap.from_list('pastrastack_observation',['black','red'])

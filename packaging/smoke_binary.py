@@ -69,7 +69,7 @@ def main():
         b.pick_existing_marker(SimpleNamespace(xdata=old[0], ydata=old[1]))
         assert b.active_marker == 'A'
         b.nudge_marker(SimpleNamespace(key='right'))
-        np.testing.assert_allclose(b.points['A'], old+[1,0])
+        np.testing.assert_allclose(b.points['A'], old+[.2,0])
         b.nudge_marker(SimpleNamespace(key='left'))
         np.testing.assert_allclose(b.points['A'], old)
         b.active_marker = 'PSF reference'; b.draw_markers()
@@ -108,7 +108,7 @@ def main():
         assert len(picker.ax.lines) == 2 and len(b.selection_ax.lines) == 2
         reference_before = np.array(b.points['PSF reference'])
         b.nudge_marker(SimpleNamespace(key='up'), external=True)
-        np.testing.assert_allclose(b.points['PSF reference'], reference_before+[0,1])
+        np.testing.assert_allclose(b.points['PSF reference'], reference_before+[0,.2])
         b.nudge_marker(SimpleNamespace(key='down'), external=True)
         reference_xy = b.points['PSF reference']
         # An external reference role must not block selecting target markers.

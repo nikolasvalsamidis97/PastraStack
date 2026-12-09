@@ -21,6 +21,29 @@ class PSFFitError(ValueError):
     pass
 
 
+def marker_position(image, xy, *, automatic=True, neighbours=()):
+    """Keep a faint-companion click when local centering is unreliable.
+
+    The joint PSF solver refines the position later. Selecting a source must
+    never require that it dominate the surrounding cutout.
+    """
+    point = np.asarray(xy, float)
+    if not automatic:
+        return tuple(point)
+    from .astrometry import centroid, CalibrationError
+    distance = min((np.linalg.norm(point-other) for other in neighbours), default=np.inf)
+    limit = min(1.5, .25*distance)
+    radius = max(3, min(6, int(distance/2))) if np.isfinite(distance) else 6
+    try:
+        measured = centroid(image, point, radius=radius)
+        candidate = np.array([measured['x'], measured['y']])
+        if np.linalg.norm(candidate-point) <= limit:
+            point = candidate
+    except CalibrationError:
+        pass
+    return tuple(point)
+
+
 @dataclass
 class BinaryFit:
     positions: np.ndarray
@@ -264,14 +287,16 @@ def pixel_pair_measurements(result):
     return Table(rows=rows)
 
 
-def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_scale=None):
+def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_scale=None, scale_only=False):
     """All component pairs; PA east of north, flux ratio second/first.
 
     Fit covariance includes covariance between components. Optional scale/north
     errors are added in quadrature; calibration systematics are not included.
     """
-    if wcs is None or not wcs.has_celestial:
+    if not scale_only and (wcs is None or not wcs.has_celestial):
         raise PSFFitError('Calibrate this stack against Gaia or load a FITS with celestial WCS before exporting sky measurements.')
+    if scale_only and calibration_scale is None:
+        raise PSFFitError('A measured cluster pixel scale is required.')
     if not np.isfinite([scale_std, north_std]).all() or min(scale_std, north_std) < 0:
         raise PSFFitError('Calibration standard deviations must be finite and nonnegative.')
     if calibration_scale is not None and (not np.isfinite(calibration_scale) or calibration_scale <= 0):
@@ -281,6 +306,9 @@ def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_sc
     for i, j in combinations(range(len(result.positions)), 2):
         def metrics(values):
             s = values.reshape(-1, 3)
+            if scale_only:
+                return np.array([np.linalg.norm(s[j, 1:]-s[i, 1:])*calibration_scale,
+                                 0., s[j, 0]/s[i, 0]])
             sky = wcs.celestial.pixel_to_world(s[[i, j], 1], s[[i, j], 2]).icrs
             return np.array([sky[0].separation(sky[1]).arcsec,
                              sky[0].position_angle(sky[1]).deg % 360,
@@ -302,6 +330,8 @@ def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_sc
         errors2[0] += (values[0]*scale_std/effective_scale)**2
         errors2[1] += north_std**2
         errors = np.sqrt(errors2)
+        if scale_only:
+            values[1] = errors[1] = np.nan
         rows.append(dict(component_1=chr(65+i), component_2=chr(65+j),
                          x1_pixel=result.positions[i, 0], y1_pixel=result.positions[i, 1],
                          x2_pixel=result.positions[j, 0], y2_pixel=result.positions[j, 1],
@@ -317,7 +347,8 @@ def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_sc
                          psf_width_scale=result.psf_width_scale if result.method == 'psf' else np.nan,
                          psf_width_scale_std=result.psf_width_scale_std if result.method == 'psf' else np.nan,
                          uncertainty_model=result.metadata.get('uncertainty_model', 'formal; independent residuals; exact PSF'),
-                         calibration_uncertainties_included=bool(scale_std or north_std)))
+                         calibration_uncertainties_included=bool(scale_std or north_std),
+                         calibration_mode='cluster_scale_only' if scale_only else 'celestial_wcs'))
         for key in ('aperture_radius_pixel', 'sky_inner_pixel', 'sky_outer_pixel'):
             rows[-1][key] = result.metadata.get(key, np.nan)
     return Table(rows=rows)

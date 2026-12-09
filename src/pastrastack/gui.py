@@ -65,7 +65,17 @@ class PastraStackApp(PlotControlsMixin):
         self.advanced = {'bayer': 'auto', 'crop': None, 'saturation': None,
                          'reference_index': None, 'reference_xy': None,
                          'aperture_radius': 20., 'search_radius': 8., 'clip_sigma': 5.}
-        root.title('PastraStack · Imaging workbench')
+        from importlib.metadata import version, PackageNotFoundError
+        try:
+            app_version = version('pastrastack')
+        except PackageNotFoundError:
+            app_version = 'source'
+        try:
+            from ._build_info import SOURCE_COMMIT
+            app_version += ' · '+SOURCE_COMMIT[:7]
+        except ImportError:
+            pass
+        root.title(f'PastraStack {app_version} · Imaging workbench')
         root.geometry(f'{min(1640, root.winfo_screenwidth()-40)}x{min(940, root.winfo_screenheight()-100)}')
         root.minsize(1180, 720)
         root.columnconfigure(0, weight=1)

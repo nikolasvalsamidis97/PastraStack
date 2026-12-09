@@ -85,6 +85,26 @@ class PlotControlsMixin:
             controls.columnconfigure((1,2),weight=1)
             for old,row,column,span in placements:
                 original[old].grid(row=row,column=column,columnspan=span,sticky='ew',padx=3,pady=4)
+        self.gamma = tk.DoubleVar(value=1.)
+        self.invert = tk.BooleanVar(value=False)
+        extra = ttk.Frame(controls)
+        extra.grid(row=7 if compact else 4, column=0, columnspan=3 if compact else 7, sticky='ew', pady=(8, 0))
+        extra.columnconfigure(1, weight=1)
+        help_tip(ttk.Label(extra, text='Gamma'), 'Adjust midtone brightness after the display stretch; 1 leaves it unchanged.').grid(row=0, column=0)
+        ttk.Scale(extra, variable=self.gamma, from_=.2, to=3, command=self.update_display).grid(row=0, column=1, sticky='ew', padx=8)
+        ttk.Checkbutton(extra, text='Invert', variable=self.invert, command=self.update_display).grid(row=1, column=0, columnspan=2, sticky='w', pady=4)
+        ttk.Button(extra, text='Histogram…', command=self.show_histogram).grid(row=1, column=2)
+
+    def show_histogram(self):
+        if not self.arrays:
+            return
+        from .gui_histogram import HistogramWindow
+        previous = getattr(self, '_histogram', None)
+        if previous is not None and previous.window.winfo_exists():
+            previous.refresh()
+            previous.window.lift()
+        else:
+            self._histogram = HistogramWindow(self)
 
     def navigate(self, mode):
         getattr(self.toolbar, mode)()
@@ -145,27 +165,31 @@ class PlotControlsMixin:
             self._display_percentiles = (low, high)
             self.levels = groups[0][1]
             self.update_display()
+            histogram = getattr(self, '_histogram', None)
+            if histogram is not None and histogram.window.winfo_exists():
+                if histogram._source_id != id(self.display_groups()[0][0]):
+                    histogram.refresh()
         except ValueError as exc:
             messagebox.showerror('Check display levels', str(exc), parent=self.root)
 
     def update_display(self, _=None):
         if not self.artists or not hasattr(self, 'levels'):
             return
-        from astropy.visualization import ImageNormalize, LinearStretch, LogStretch, AsinhStretch, SqrtStretch
+        from astropy.visualization import ImageNormalize, LinearStretch, LogStretch, AsinhStretch, SqrtStretch, PowerStretch
         stretches = {'Linear': LinearStretch, 'Log': LogStretch, 'Asinh': AsinhStretch, 'Sqrt': SqrtStretch}
         for artists, (low, high) in self._display_levels:
             width = max(high-low, max(abs(low), 1)*1e-8)
             centre = (low+high)/2 - self.brightness.get()*width
             half = width/(2*self.contrast.get())
             norm = ImageNormalize(vmin=centre-half, vmax=centre+half,
-                                  stretch=stretches[self.stretch.get()](), clip=True)
+                                  stretch=PowerStretch(self.gamma.get()) + stretches[self.stretch.get()](), clip=True)
             for artist in artists:
                 artist.set_norm(norm)
-                artist.set_cmap(self.palette.get())
+                artist.set_cmap(self.palette.get() + ('_r' if self.invert.get() else ''))
                 if hasattr(self, 'theme') and self.theme.enabled:
                     # Restore the latest palette when leaving observation mode.
                     self.theme.artists.setdefault(artist, {})['cmap'] = artist.get_cmap()
-                    artist.set_cmap(self.theme.cmap)
+                    artist.set_cmap(self.theme.cmap.reversed() if self.invert.get() else self.theme.cmap)
         # Only image normalization/palette changed. The rest of the figure is
         # already themed; walking/restyling every tick on each slider event is
         # unnecessary and can allocate new text/tick artists during dragging.
@@ -180,5 +204,7 @@ class PlotControlsMixin:
         self.brightness.set(0)
         self.contrast.set(1)
         self.stretch.set('Asinh')
+        self.gamma.set(1.)
+        self.invert.set(False)
         self.apply_levels()
 

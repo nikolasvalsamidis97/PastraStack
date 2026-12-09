@@ -53,7 +53,7 @@ class ReferencePicker:
         self.buttons = {'Save image': button}
         from .gui_plot_gestures import install_plot_gestures
         install_plot_gestures(self.canvas)
-        help_tip(self.canvas.get_tk_widget(), 'Click the star to find its centre. Click its marker, then use arrow keys to move it one pixel. Right-drag to pan; scroll to zoom.')
+        help_tip(self.canvas.get_tk_widget(), 'Click a star; Automatic centering controls snapping. Click its marker, then use arrow keys to move it 0.2 pixel. Right-drag to pan; scroll to zoom.')
         self.canvas.mpl_connect('key_press_event', lambda event: self.workspace.nudge_marker(event, external=True))
         self.canvas.mpl_connect('button_press_event', self.pick)
         self.parent.bind('<Configure>', self.position, add='+')

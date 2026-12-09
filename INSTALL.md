@@ -2,8 +2,8 @@
 
 ## Windows
 
-1. Open the [Windows desktop release](https://github.com/nikolasvalsamidis97/PastraStack/releases/tag/v0.1.3).
-2. Download `PastraStack-0.1.3-Windows-x64.zip` from **Assets**.
+1. Open the [Windows desktop release](https://github.com/nikolasvalsamidis97/PastraStack/releases/latest).
+2. Download `PastraStack-Windows-x64.zip` from **Assets**.
 3. Right-click the ZIP and select **Extract All**.
 4. Open the extracted `PastraStack` folder and double-click **PastraStack.exe**.
 
@@ -29,7 +29,7 @@ No Python installation, VS Code, pip, or Git checkout is required.
 
 ## Download and install on macOS
 
-1. Download the matching DMG: **[Apple Silicon](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/v0.1.3/PastraStack-0.1.3-macOS-arm64.dmg)** or **[Intel](https://github.com/nikolasvalsamidis97/PastraStack/releases/download/desktop-0.1.3-intel.1/PastraStack-macOS-Intel.dmg)**.
+1. Download the matching DMG: **[Apple Silicon](https://github.com/nikolasvalsamidis97/PastraStack/releases/latest/download/PastraStack-macOS-arm64.dmg)** or **[Intel](https://github.com/nikolasvalsamidis97/PastraStack/releases/latest/download/PastraStack-macOS-Intel.dmg)**.
 2. Double-click the DMG to open it.
 3. Drag **PastraStack.app** onto the **Applications** shortcut inside the disk image.
 4. Eject the PastraStack disk image and open **PastraStack** from Applications.
@@ -37,8 +37,7 @@ No Python installation, VS Code, pip, or Git checkout is required.
 Check **Apple menu → About This Mac**: “Chip: Apple M…” uses Apple Silicon;
 “Processor: Intel…” uses Intel. The ARM64 download cannot run on an Intel Mac.
 
-The Intel preview includes the observation checklist at the top of Stack settings.
-Its package version remains 0.1.3; its release page identifies the source commit.
+All three downloads come from the same tested source commit, shown in the app title.
 
 **Only the DMG is needed.** Source-code archives and checksum files are for
 developers or optional verification.
@@ -62,6 +61,11 @@ Quit the app before replacing it with a newer release. Your FITS observations,
 saved result folders, and preferences are stored outside the app. Keep an entire
 result folder to reopen it and request new percentage groups. Updating the source
 repository does not update an installed app automatically.
+
+The download links always point to the newest complete desktop build. Each
+main-branch update builds and tests Apple Silicon, Intel Mac and Windows apps;
+the release is published only when all three succeed. The app title includes
+its version and source commit so two installations can be compared easily.
 
 `SHA256SUMS.txt` accompanies the release for optional download-integrity checking.
 Source code and [build instructions](packaging/macos/README.md) are available in

@@ -133,7 +133,17 @@ class PastraStackApp(PlotControlsMixin):
         from .gui_binary import BinaryWorkspace
         self.binary = BinaryWorkspace(self.binary_workspace, self)
         self.change_theme(save=False)
-        root.after(200, lambda: (body.sashpos(0, 240), body.sashpos(1, 630)))
+        # Windows can map the body after the startup timer has fired. Setting
+        # sashes at width 1 collapses the fixed-width settings pane permanently.
+        self._stack_panes_initialized = False
+        def initialize_stack_panes():
+            if self._stack_panes_initialized or not body.winfo_ismapped() or body.winfo_width() < 900:
+                return
+            self._stack_panes_initialized = True
+            body.sashpos(0, 240)
+            body.sashpos(1, 630)
+        for event in ('<Map>', '<Configure>'):
+            body.bind(event, lambda _: root.after_idle(initialize_stack_panes), add='+')
         root.after(100, self.poll)
         if initial_result and Path(initial_result).is_dir():
             root.after(300, lambda: self.start_job({'action': 'open', 'path': str(initial_result),

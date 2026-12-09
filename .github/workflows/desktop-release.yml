@@ -76,6 +76,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           ${{ matrix.python }} packaging/macos/smoke_test.py dist/PastraStack
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ${{ matrix.python }} packaging/windows/smoke_gui.py dist/PastraStack
       - name: Package macOS
         if: runner.os == 'macOS'

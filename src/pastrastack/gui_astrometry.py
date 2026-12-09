@@ -140,8 +140,8 @@ class AstrometryWorkspace(PlotControlsMixin):
             'Display only: saved pixels and reference coordinates stay unchanged. Click again for camera orientation.')
         self.north_button.grid(row=0,column=1,sticky='e',padx=(8,0))
         self.coordinates = tk.StringVar(value='ICRS: load a calibrated image or match Gaia.')
-        help_tip(ttk.Label(viewer_actions, textvariable=self.coordinates, anchor='w', padding=(0, 4),wraplength=430),
-                 'Cursor position in ICRS: RA in hours:minutes:seconds and declination in degrees:minutes:seconds. '
+        help_tip(ttk.Label(viewer_actions, textvariable=self.coordinates, anchor='w', padding=(0, 4)),
+                 lambda: self.coordinates.get()+'\nCursor position in ICRS: RA in hours:minutes:seconds and declination in degrees:minutes:seconds. '
                  'Uses the fitted observation-epoch solution, or the image’s celestial FITS WCS. '
                  'x/y are zero-based output pixels.').grid(row=0, column=0, sticky='ew')
         plot_settings = Card(left,padding=16)
@@ -172,11 +172,15 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.csv_button.grid(row=0,column=2,sticky='e')
         self.widgets.append(self.csv_button)
         self._cell_copy_buttons = {}
-        self.matches = ttk.Treeview(parent, columns=('star','identifier','id','ra','dec','residual'), show='headings', height=3, selectmode='browse')
+        self.matches = ttk.Treeview(parent, columns=('star','identifier','id','ra','dec','residual'), show='headings', height=2, selectmode='browse')
         for column, title, width in [('star','Star',50),('identifier','Identifier',180),('id','Gaia DR3 source',270),('ra','Epoch RA (deg)',190),('dec','Epoch Dec (deg)',190),('residual','Residual (arcsec)',140)]:
             self.matches.heading(column,text=title)
             self.matches.column(column,width=width,anchor='center')
         self.matches.grid(row=2,column=0,sticky='ew',padx=12)
+        # Reserve a useful image area on short laptop/remote desktops. The
+        # remaining catalogue rows are still available by scrolling the list.
+        parent.bind('<Configure>', lambda event: self.matches.configure(
+            height=3 if event.height >= 650 else 2), add='+')
         self.matches.column('id',minwidth=250)
         self.matches.column('ra',minwidth=190)
         self.matches.column('dec',minwidth=190)
@@ -184,7 +188,10 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.matches.bind('<Configure>',lambda _:self.root.after_idle(self.refresh_copy_buttons))
         self.matches.configure(yscrollcommand=lambda *_:self.root.after_idle(self.refresh_copy_buttons))
         self.status = tk.StringVar(value='Produce or open a stack to start.')
-        ttk.Label(parent, textvariable=self.status, padding=8, wraplength=1100).grid(row=3, column=0, sticky='w')
+        # Keep long catalogue warnings from consuming the plot on laptop/CI
+        # displays. The complete text remains available on hover and in errors.
+        help_tip(ttk.Label(parent, textvariable=self.status, padding=8),
+                 lambda: self.status.get()).grid(row=3, column=0, sticky='ew')
         for variable in (self.field,self.date,self.radius,self.magnitude,self.scale_hint):
             variable.trace_add('write',self.settings_changed)
         self.app.root.after(100, self.poll)
@@ -747,8 +754,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                                         f'North: {r.north_deg:.4f}° ± {r.north_std:.4f}°   |   '
                                         f'{len(r.matches)} matches · '+
                                         ('two-star fit (no independent residual check)\n' if len(r.matches)==2 else f'RMS {r.rms_arcsec:.4f} arcsec\n')+
-                                        f'Centre RA {center.ra.deg:.8f}°, Dec {center.dec.deg:.8f}° · '
-                                        'green circles: matched stars; blue crosses: Gaia predictions')
+                                        f'Centre RA {center.ra.deg:.8f}°, Dec {center.dec.deg:.8f}°')
                         self.status.set(' '.join(r.warnings))
                         self.draw_stars()
                         self.save_button.configure(state='normal')

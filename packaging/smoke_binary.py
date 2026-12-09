@@ -246,7 +246,7 @@ def main():
             refs = Table.read(saved/'reference_stars.csv', format='ascii.csv')
             assert list(refs['role']) == ['astrometric_reference', 'empirical_psf']
             assert '6000000000000000001' in (saved/'reference_stars.csv').read_text()
-            b.figure.savefig('/tmp/pastrastack-binary-workbench.png', dpi=140)
+            b.figure.savefig(folder/'binary-workbench.png', dpi=140)
             b.fit_width.set(False); assert b.result is None
             assert not b.options()['fit_psf_width']
             b.smoothing.set('0')

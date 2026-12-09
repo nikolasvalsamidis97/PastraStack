@@ -78,11 +78,13 @@ def main():
         assert filtered['quality'] == 'filtered_peak_ratio'
         assert filtered['accepted'] == 10
         print('Bundled experimental PSF Fourier measurements: passed', flush=True)
-        compact = worker({'action':'stack', 'source':str(source), 'groups':'5,100',
+        compact = worker({'action':'stack', 'source':str(source), 'groups':'1,5',
                           'options':{'output_dir':str(folder/'compact'), 'method':['drizzle',.8,.5],
                                      'alignment':'core', 'core':{}, 'reference_index':0,
                                      'processing':{'bad_pixels':False}}})
         assert compact['storage'] == 'compact'
+        assert sorted(p.name for p in (folder/'compact/data').glob('stack_*.fits')) == ['stack_0_1.fits','stack_0_5.fits']
+        assert not (folder/'compact/data/unaligned.fits').exists()
         assert not list((folder/'compact/data').glob('*.npy'))
         compact = worker({'action':'open', 'path':str(folder/'compact'), 'groups':'43', 'create_groups':True})
         cached = worker({'action':'open', 'path':str(folder/'drizzle'), 'groups':'43', 'create_groups':True})
@@ -90,7 +92,7 @@ def main():
             for ext in (0, 'WEIGHT', 'COVERAGE', 'REJECTED'):
                 np.testing.assert_array_equal(a[ext].data, b[ext].data)
         source.unlink()
-        worker({'action':'open', 'path':str(folder/'compact'), 'groups':'lucky,43,100'})
+        worker({'action':'open', 'path':str(folder/'compact'), 'groups':'lucky,43'})
         print('Compact bundled resampling matches cached pixels; saved groups open without source: passed', flush=True)
         result = worker({'action':'open', 'path':str(folder/'drizzle'), 'groups':'lucky,43,100'})
         assert [image['frames'] for image in result['images']] == [1,5,10]

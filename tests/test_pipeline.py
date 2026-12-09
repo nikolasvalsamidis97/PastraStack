@@ -180,7 +180,7 @@ def test_progress_default_and_quiet(tmp_path, capsys):
         output = capsys.readouterr().out
         if mode == 'default':
             assert 'Aligning and measuring quality' in output
-            assert 'Resampling exposures' in output
+            assert 'Resampling selected exposures' in output
             assert 'Stacking 0–50%' in output
             assert '3/3 exposures accepted' in output
             assert str(result.output_dir) in output
@@ -189,3 +189,33 @@ def test_progress_default_and_quiet(tmp_path, capsys):
     reopened = StackResult.open(result.output_dir, verbose=False)
     reopened.group['80']
     assert capsys.readouterr().out == ''
+
+
+def test_groups_are_explicit_and_lazy_without_extra_resampling(tmp_path, monkeypatch):
+    from pastrastack import ProcessingConfig
+    from pastrastack import compact
+    cube = np.stack([star(sigma=1.5+i*.01) for i in range(40)])
+    calls=[]
+    actual = compact.resampled
+    def recorded(result, read, position):
+        calls.append(position)
+        return actual(result, read, position)
+    monkeypatch.setattr(compact, 'resampled', recorded)
+    options=dict(verbose=False, reference_index=0, processing=ProcessingConfig(bad_pixels=False))
+    result = stack(cube, output_dir=tmp_path/'lazy', **options)
+    assert not result.saved_groups and not calls
+    result.group['1']
+    assert result.saved_groups == [(0.,1.)] and calls == [0]
+    calls.clear()
+    explicit = stack(cube, output_dir=tmp_path/'explicit', groups=[1,5], **options)
+    assert explicit.saved_groups == [(0.,1.), (0.,5.)]
+    assert calls == [0,0,1]  # 1 exposure + 2 exposures, never the full 40.
+    assert not (explicit.output_dir/'data/unaligned.fits').exists()
+    np.testing.assert_array_equal(result.group['5'].data, explicit.group['5'].data)
+
+
+@pytest.mark.parametrize('groups', [['bad'], ['nan'], [101], ['5-1'], ['1-2-3']])
+def test_invalid_initial_groups_fail_before_creating_output(tmp_path, groups):
+    with pytest.raises(ValueError, match='Invalid group'):
+        stack('not_read.fits', output_dir=tmp_path/'run', groups=groups)
+    assert not (tmp_path/'run').exists()

@@ -486,11 +486,19 @@ class PastraStackApp(PlotControlsMixin):
         self.log_button=ttk.Checkbutton(status_row,text='Activity log',variable=self.show_log,command=self.toggle_log)
         self.log_button.pack(side='right')
         self.step_status = tk.StringVar(value='No processing job running')
-        ttk.Label(status_row,textvariable=self.step_status,style='Small.TLabel').pack(side='right',padx=16)
+        step_label = help_tip(ttk.Label(footer, textvariable=self.step_status,
+            style='Small.TLabel', width=1, anchor='w', justify='left'), self.step_status.get)
+        step_label.pack(fill='x', pady=(3,0))
+        def wrap_step(event):
+            width = max(100, event.width)
+            if int(step_label.cget('wraplength') or 0) != width:
+                step_label.configure(wraplength=width)
+        step_label.bind('<Configure>', wrap_step)
         self.current_path = tk.StringVar(value='No input selected')
         help_tip(ttk.Label(footer,textvariable=self.current_path,style='Small.TLabel',width=1,anchor='w'),
                  self.current_path.get).pack(fill='x',pady=(2,0))
-        self.progress = ttk.Progressbar(footer,maximum=100)
+        self.progress = help_tip(ttk.Progressbar(footer,maximum=100),
+            'Overall workflow completion. Stages are equally weighted, not an estimate of remaining time; the detail line names the current group, pass and exposure.')
         self.progress.pack(fill='x',pady=(6,2))
         self.log_panel = ttk.Frame(footer,style='Field.TFrame',padding=9)
         self.log_panel._appearance_field = True
@@ -1022,7 +1030,8 @@ class PastraStackApp(PlotControlsMixin):
                     self.progress.stop()
                     self.progress.configure(mode='determinate')
                     self.progress['value'] = info['percent']
-                    self.step_status.set(f"{info['completed']}/{info['total']} steps completed · {info['label']}")
+                    self.status.set(f"Overall {info['percent']:.0f}% · {info['completed']}/{info['total']} stages completed")
+                    self.step_status.set(info['label'])
                 elif value.startswith(RESULT_PREFIX):
                     result = json.loads(value[len(RESULT_PREFIX):])
                     try:

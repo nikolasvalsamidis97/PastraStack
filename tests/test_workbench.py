@@ -24,7 +24,7 @@ def test_unaligned_mean_uses_same_accepted_frames_and_opens_without_source(tmp_p
     cube = np.stack([star(xy=(40.+dx, 40.)) for dx in shifts]+[np.zeros((80,80))])
     with pytest.warns(UserWarning):
         result = stack(cube, output_dir=tmp_path/'out', method=method, verbose=False,
-                       reference_index=3, processing=ProcessingConfig(bad_pixels=False))
+                       reference_index=3, groups=[100], processing=ProcessingConfig(bad_pixels=False))
     assert len(result.ranked_indices) == 7
     saved = fits.getdata(result.output_dir/'data/unaligned.fits', memmap=False)
     np.testing.assert_allclose(saved, cube[result.ranked_indices].mean(axis=0), rtol=1e-7)

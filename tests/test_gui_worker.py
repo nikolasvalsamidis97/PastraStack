@@ -85,7 +85,7 @@ def test_open_result_never_builds_missing_groups_or_comparisons(tmp_path, monkey
     source = tmp_path/'input.fits'
     fits.writeto(source, frames(12))
     result = stack(source, output_dir=tmp_path/'saved', verbose=False,
-                   processing=ProcessingConfig(bad_pixels=False, clip_sigma=5.))
+                   groups=[5, 100], processing=ProcessingConfig(bad_pixels=False, clip_sigma=5.))
     folder = result.output_dir
     result.close()
     (folder/'data/stack_0_100.fits').unlink()  # Incomplete original run.
@@ -144,7 +144,8 @@ def test_automatic_collection_appends_without_overwriting_or_reprocessing_output
     assert third_path == collection/'target'
     assert len(load_jobs(collection)) == 3
     reopened, _ = worker({'action': 'open', 'path': str(second_path), 'groups': 'lucky,100'})
-    assert [image['frames'] for image in reopened['images']] == [1, 3]
+    assert [image['frames'] for image in reopened['images']] == [3]
+    assert reopened['missing_groups'] == ['lucky']
     # Custom destinations retain their existing nonempty-folder protection.
     job.update(source=str(root), automatic_output=False)
     failed = worker(job, expect_success=False)
@@ -272,3 +273,27 @@ def test_selected_rigid_anchors_drive_alignment(tmp_path):
     with fits.open(tmp_path/'output/data/ranking.fits') as hdus:
         assert hdus[1].data['n_matched'].tolist() == [3,3]
         np.testing.assert_allclose(hdus[1].data['matrix'][1], np.linalg.inv(matrix), atol=.05)
+
+
+def test_only_requested_groups_saved_for_every_observation(tmp_path):
+    from pastrastack import StackResult
+    from test_compact_storage import frames
+    source = tmp_path/'science'
+    source.mkdir()
+    for name in ('one', 'two'):
+        fits.writeto(source/f'{name}.fits', frames(20))
+    result, log = worker({'action':'stack', 'source':str(source), 'groups':'1,5',
+        'options':{'output_dir':str(tmp_path/'saved'), 'method':'mean', 'alignment':'core',
+                   'core':{}, 'reference_index':0, 'processing':{'bad_pixels':False}}})
+    for path in result['jobs'].values():
+        with StackResult.open(path, verbose=False) as saved:
+            assert saved.saved_groups == [(0.,1.), (0.,5.)]
+            assert not (Path(path)/'data/unaligned.fits').exists()
+    progress = [json.loads(line[len(PROGRESS_PREFIX):]) for line in log.splitlines()
+                if line.startswith(PROGRESS_PREFIX)]
+    assert [p['percent'] for p in progress] == sorted(p['percent'] for p in progress)
+    assert progress[-1]['percent'] == 100
+    group_events = [p for p in progress if p.get('group')]
+    assert {p['group'] for p in group_events} == {'0–1%', '0–5%'}
+    assert any('Group 2/2' in p['label'] and '0–5%' in p['label'] for p in group_events)
+    assert not any('100% comparison' in p['label'] for p in progress)

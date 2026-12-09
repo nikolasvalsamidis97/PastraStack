@@ -30,7 +30,7 @@ Choose **PastraStack-macOS-arm64.dmg** for an Apple Silicon Mac, **PastraStack-m
 
 Python is bundled. macOS apps are ad-hoc signed, without notarization; Windows is unsigned. See [installation instructions](https://github.com/{repository}/blob/{sha}/INSTALL.md).
 
-This is the current development desktop build, including the updated workbench, PSF selection, cluster scale calibration, gamma, inversion and histogram controls. Scientific calibration uncertainties are formal estimates; transferring a cluster scale does not calibrate target pointing or north. PyPI is distributed separately.
+This is the current development desktop build, including requested-only stacking with group/pass progress, PSF selection, cluster scale calibration, gamma, inversion and histogram controls. Scientific calibration uncertainties are formal estimates; transferring a cluster scale does not calibrate target pointing or north. PyPI is distributed separately.
 
 Future successful main-branch builds replace the latest download links only after all three platforms pass. Existing installed apps must be replaced manually.
 ''')

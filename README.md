@@ -3,8 +3,8 @@
 Python tools for aligning astronomical FITS cubes, with one exposure per layer.
 PastraStack is a working name.
 
-The `stack()` pipeline aligns and ranks exposures, saves the best 5% and all
-accepted exposures, and supports arbitrary percentile selections afterwards.
+The `stack()` pipeline aligns and ranks exposures, then combines and saves only
+the requested percentile groups. Further groups can be requested afterwards.
 The lower-level `align()` API remains available.
 
 ## Download the desktop app
@@ -151,6 +151,18 @@ metadata. Missing or conflicting metadata requires checking the setup before app
 The scale assumes unchanged optics; formal errors do not include night-to-night or
 field distortion systematics. **Save FITS** preserves the target pixels and stores
 the scale and reference-star provenance for later PSF measurements and batch exports.
+
+**Requested stacks and progress:** The desktop saves exactly the percentages in
+Groups for every selected observation. Choosing `1, 5` creates only top 1% and 5%.
+All exposures still need alignment and quality measurement to identify the best
+ones. In Python, `stack(..., groups=[1, 5])` saves those groups immediately;
+without `groups`, `stack()` prepares a ranked result and later `result.group[...]`
+requests combine and save only that selection. `.lucky_image` explicitly requests
+5% and `.all_image` explicitly requests 100%.
+
+Progress names the observation, current group, exposure/row count, and compact
+outlier-rejection pass and row range. The overall bar never restarts between
+passes; it represents workflow stages, not an estimated remaining duration.
 
 **Display controls:** Gamma, Invert, and Histogram affect visualization only.
 Drag the histogram's black/white limits to change the percentile stretch. Reset
@@ -419,7 +431,7 @@ frames than the selected percentage.
 
 **Before / after** compares the unaligned mean with the aligned all-accepted
 stack, using the same accepted exposures, detector calibration and masks. New runs
-save one additional `data/unaligned.fits` containing the native-grid mean and a
+save one additional `data/unaligned.fits` only when 100% was requested, containing the native-grid mean and a
 coverage extension; no source reread is needed. Older runs can still be opened,
 but cannot show this comparison without rerunning. The unaligned mean is not
 sigma-clipped; if enabled, clipping still applies to the aligned stack. Both panels
@@ -1095,7 +1107,7 @@ beside the input cube. `output_dir=` selects a location; an existing nonempty
 folder is rejected before reading or aligning the cube and is never overwritten.
 The `data/` subfolder contains:
 
-- `stack_0_5.fits` and `stack_0_100.fits`, plus any later requested ranges.
+- `stack_<low>_<high>.fits` only for requested groups; no implicit 5% or 100% stack.
   Each contains the mean, `COVERAGE`, `WEIGHT`, and a `FRAMES` table with indices,
   scores, confidence measurements and forward transformation matrices.
 - `ranking.fits`: diagnostics for every processed exposure, including rejections.
@@ -1104,7 +1116,7 @@ The `data/` subfolder contains:
 - `ideal_psf.fits`, only when generated or supplied: PSF used for Strehl normalization.
 - `calibration.fits`, only when requested: applied master images and bad-pixel mask.
 - `bad_pixels.fits`: the persistent defect mask used during processing.
-- `unaligned.fits`: the native-grid comparison image and coverage.
+- `unaligned.fits`: native-grid comparison and coverage, only if 100% was requested during the initial run.
 - `source.npy`, only for Compact runs with NumPy input: a lossless copy in the
   original shape and dtype. FITS inputs are referenced, not duplicated.
 - `aligned_values.npy` and `aligned_weights.npy`, **Cached mode only**: reusable,

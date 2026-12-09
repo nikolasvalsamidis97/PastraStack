@@ -30,7 +30,7 @@ def test_no_alignment_keeps_unscored_frames_and_reopens(tmp_path, storage):
     cube = np.stack([star(32,3), star(35,1.5), np.full((64,64),120.)])
     with pytest.warns(UserWarning):
         result = stack(cube, output_dir=tmp_path/storage, config=AlignmentConfig(model='none'),
-                       reference_index=0, storage=storage, verbose=False,
+                       reference_index=0, storage=storage, verbose=False, groups=[100],
                        processing=ProcessingConfig(bad_pixels=False))
     assert result.ranked_indices.tolist() == [1,0,2]
     assert result.diagnostics['accepted'].tolist() == [True,True,True]
@@ -54,7 +54,7 @@ def test_no_stars_stacks_without_inventing_lucky_ranking(tmp_path):
     cube=np.full((20,32,32),100.)
     cube += np.arange(20)[:,None,None]
     with pytest.warns(UserWarning):
-        result=stack(cube,output_dir=tmp_path/'unranked',config=AlignmentConfig(model='none'),verbose=False,
+        result=stack(cube,output_dir=tmp_path/'unranked',config=AlignmentConfig(model='none'),verbose=False, groups=[5,100],
                      processing=ProcessingConfig(bad_pixels=False))
     assert result.quality_method=='unranked'
     assert result.ranked_indices.tolist()==list(range(20))

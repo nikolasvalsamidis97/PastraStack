@@ -99,7 +99,7 @@ def comparison_summary(result, quality):
     from astropy.io import fits
     path = result.output_dir/'data/unaligned.fits'
     if not path.is_file():
-        return {'images': [], 'note': 'This older result has no unaligned comparison. New runs save it automatically.'}
+        return {'images': [], 'note': 'No full-image comparison was saved. Request 100% during stacking to include it; smaller groups do not create a full stack.'}
     if (0., 100.) not in result.saved_groups:
         return {'images': [], 'note': 'The 100% stack is not saved. Create that group to enable the comparison; opening results never calculates it automatically.'}
     raw = fits.getdata(path, memmap=False)

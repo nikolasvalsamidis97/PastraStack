@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from dataclasses import fields
 import hashlib
+import math
 import os
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import numpy as np
 from astropy.io import fits
 
 from .calibration import _Calibration
+from ._progress import _progress_scope
 from .inputs import exposure_source
 from .processing import ProcessingConfig, prepare, clipped_combine
 from .resampling import resample_frame
@@ -152,6 +154,7 @@ class _Tiles:
         self.result, self.read = result, read
         self.shape = (len(result.ranked_indices), *result._metadata['output_shape'])
         self.key = self.pair = None
+        self.strip_key = self.strip_height = None
 
     def get(self, frames, rows):
         frame_key = frames.indices(self.shape[0])
@@ -162,8 +165,15 @@ class _Tiles:
                 not self.key[1] <= y0 < y1 <= self.key[2]):
             self.pair = None
             indices = range(*frame_key)
-            height = max(y1-y0, _TILE_CACHE_BYTES//max(1, len(indices)*self.shape[2]*8))
-            height = min(height, self.shape[1]-y0)
+            if self.strip_key != frame_key or self.strip_height is None or y1-y0 > self.strip_height:
+                tile_rows = y1-y0
+                budget_rows = _TILE_CACHE_BYTES//max(1, len(indices)*self.shape[2]*8)
+                # Whole clipping tiles keep successive strips disjoint and the
+                # pass total exact, including the short final clipping tile.
+                self.strip_height = max(tile_rows, budget_rows//tile_rows*tile_rows)
+                self.strip_key = frame_key
+            nominal_height = self.strip_height
+            height = min(nominal_height, self.shape[1]-y0)
             block = slice(y0, y0+height)
             a = np.empty((len(indices), height, self.shape[2]), np.float32)
             b = np.empty_like(a)
@@ -171,7 +181,10 @@ class _Tiles:
                 values, weights = resampled(self.result, self.read, position)
                 a[i], b[i] = values[block], weights[block]
                 if i == 0 or i+1 == len(indices) or (i+1) % 32 == 0:
-                    self.result._report('Resampling for outlier rejection', i+1, len(indices))
+                    with _progress_scope(pass_index=y0//nominal_height+1,
+                            passes=math.ceil(self.shape[1]/nominal_height),
+                            row_start=y0, row_stop=y0+height, rows=self.shape[1]):
+                        self.result._report('Resampling for outlier rejection', i+1, len(indices))
             self.key, self.pair = (frame_key, block.start, block.stop), (a, b)
         subset = slice(y0-self.key[1], y1-self.key[1])
         return tuple(array[:, subset] for array in self.pair)

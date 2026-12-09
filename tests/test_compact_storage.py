@@ -51,7 +51,7 @@ def test_source_checks_relink_move_and_saved_images(tmp_path, monkeypatch):
     parent = tmp_path/'night'; parent.mkdir()
     source = parent/'input.fits'
     fits.writeto(source, frames(10).astype(np.uint16))
-    result = stack(source, output_dir=parent/'result', verbose=False)
+    result = stack(source, output_dir=parent/'result', verbose=False, groups=[5, 100])
     # Moving the complete tree is supported through relative source references.
     moved = tmp_path/'relocated'
     shutil.move(parent, moved)
@@ -177,3 +177,33 @@ def test_clipping_tiles_reuse_resampling_with_bounded_memory(monkeypatch):
     a,b = tiles.get(slice(3,8), slice(0,2))
     np.testing.assert_array_equal(a,values[3:8,:2])
     np.testing.assert_array_equal(b,weights[3:8,:2])
+
+
+def test_progress_names_group_and_each_compact_clipping_pass(monkeypatch, capsys):
+    import json
+    from types import SimpleNamespace
+    from pastrastack import compact
+    from pastrastack._progress import _listener, _progress_reporter, _progress_scope
+    from pastrastack.gui_worker import JobProgress, PROGRESS_PREFIX
+    n, h, w = 20, 10, 10
+    monkeypatch.setattr(compact, '_TILE_CACHE_BYTES', n*w*8*5)
+    monkeypatch.setattr(compact, 'resampled', lambda *args: (np.zeros((h,w),np.float32), np.ones((h,w),np.float32)))
+    result=SimpleNamespace(ranked_indices=np.arange(n), _metadata={'output_shape':(h,w)},
+                           _report=_progress_reporter(False))
+    listener=JobProgress(True)
+    token=_listener.set(listener)
+    try:
+        tiles=compact._Tiles(result, None)
+        with _progress_scope(group='0–5%', group_index=2, group_count=2):
+            for start in range(0,h,3):
+                tiles.get(slice(0,n), slice(start,min(start+3,h)))
+                result._report('Rejecting science outliers', min(start+3,h), h)
+    finally:
+        _listener.reset(token)
+    messages=[json.loads(line[len(PROGRESS_PREFIX):]) for line in capsys.readouterr().out.splitlines()]
+    passes=[m for m in messages if m.get('passes') and m['done']==1]
+    assert [m['pass_index'] for m in passes] == [1,2,3,4]
+    assert {m['passes'] for m in passes} == {4}
+    assert [(m['row_start'],m['row_stop']) for m in passes] == [(0,3),(3,6),(6,9),(9,10)]
+    assert all('Group 2/2' in m['label'] and '0–5%' in m['label'] and 'exposure 1/20' in m['label'] for m in passes)
+    assert [m['percent'] for m in messages] == sorted(m['percent'] for m in messages)

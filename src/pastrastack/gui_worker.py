@@ -16,7 +16,7 @@ class JobProgress:
     """Monotonic completion of equally weighted steps, not a time estimate."""
     phases = {'preparation': 0, 'reference': 1, 'quality_reference': 1, 'alignment': 2, 'quality': 2, 'resampling': 3, 'saving': 4}
     labels = ['Prepare and calibrate', 'Choose reference', 'Align and rank',
-              'Resample exposures', 'Save standard stacks']
+              'Prepare storage', 'Save requested groups']
 
     def __init__(self, stacking):
         self.stacking = stacking
@@ -24,40 +24,73 @@ class JobProgress:
         self.value = 0.
         self.displaying = not stacking
         self.current_source = None
+        self.display_index, self.display_total = 0, 1
 
     def source(self, path):
         if path != self.current_source:
             self.current_source = path
             print(SOURCE_PREFIX + json.dumps({'path': path}), flush=True)
 
-    def emit(self, label, units):
+    def emit(self, label, units, **detail):
         total = self.jobs*5+1 if self.stacking else 1
         self.value = max(self.value, min(float(units), total))
         print(PROGRESS_PREFIX + json.dumps({'completed': int(self.value), 'total': total,
-              'percent': 100*self.value/total, 'label': label}), flush=True)
+              'percent': 100*self.value/total, 'label': label, **detail}), flush=True)
 
     def __call__(self, stage, done, total):
+        from ._progress import _detail, _progress_label
+        detail = _detail.get()
+        fraction = min(1., done/max(total, 1))
         if stage == 'batch':
             self.job, self.jobs = done, total
             self.phase, self.fraction = 0, 0.
             self.emit(f'Observation {done+1}/{total}: prepare', done*5)
-        elif not self.displaying:
+            return
+        if detail.get('group'):
+            if stage == 'Loading saved group' or (stage.startswith('Stacking') and done == total):
+                fraction = 1.
+            elif stage == 'Writing group FITS':
+                fraction = .98
+            elif detail.get('passes'):
+                fraction = .95*(detail['row_start'] + .7*(detail['row_stop']-detail['row_start'])*fraction)/detail['rows']
+            else:
+                fraction *= .95
+            group_index = detail.get('group_index', self.display_index+1)
+            group_count = detail.get('group_count', self.display_total)
+            units = (group_index-1+fraction)/max(group_count, 1)
+            if self.displaying:
+                units = .95*units + (self.jobs*5 if self.stacking else 0)
+            else:
+                self.phase = 4
+                units += self.job*5+4
+            label = _progress_label(stage, done, total)
+        elif self.displaying:
+            return
+        else:
             if stage in self.phases:
                 self.phase = self.phases[stage]
-                self.fraction = done/max(total, 1)
+                self.fraction = fraction
+            elif stage in ('Cache aligned exposures', 'Build requested 100% comparison'):
+                self.phase, self.fraction = 3, fraction
             label = self.labels[self.phase]
             if stage == 'quality_reference':
                 label = 'Choose optional quality reference (no alignment)'
             elif stage == 'quality':
                 label = 'Measure quality (no alignment)'
             if stage not in self.phases:
-                label += f' · {stage}'
-            self.emit(f'Observation {self.job+1}/{self.jobs}: {label}',
-                      self.job*5+self.phase+self.fraction)
+                label = _progress_label(stage, done, total)
+            else:
+                label += f' · {done:,}/{total:,}'
+            units = self.job*5+self.phase+self.fraction
+        observation = f'Observation {self.job+1}/{self.jobs} · ' if self.stacking else ''
+        self.emit(observation+label, units, stage=stage, done=done, count=total,
+                  step_percent=100*fraction, **detail)
 
     def display(self, done, total):
         self.displaying = True
-        self.emit('Prepare selected image groups', (self.jobs*5 if self.stacking else 0)+done/max(total,1))
+        self.display_index, self.display_total = done, total
+        label = 'Requested images ready' if done == total else f'Open requested images · {done}/{total} ready'
+        self.emit(label, (self.jobs*5 if self.stacking else 0)+done/max(total,1))
 
 
 def selected_options(options, selection):
@@ -174,6 +207,7 @@ def run_job(job, progress=None):
     groups = parse_groups(job.get('groups', '5, 30, 100'))
     if job['action'] == 'stack':
         options = dict(job['options'])
+        options['groups'] = groups
         if job.get('discover_calibration') and job.get('automatic_calibration'):
             from .gui_preview import calibration_context
             context = calibration_context(job['source'])
@@ -241,11 +275,13 @@ def run_job(job, progress=None):
     images = []
     if progress:
         progress.display(0, len(groups))
+    from ._progress import _progress_scope
     for index, group in enumerate(groups):
-        if create_groups:
-            selected = result.lucky_image if group.lower().startswith('lucky') else result.group[group]
-        else:
-            selected = result._group(*limits(group), create=False)
+        with _progress_scope(group_index=index+1, group_count=len(groups)):
+            if create_groups:
+                selected = result.lucky_image if group.lower().startswith('lucky') else result.group[group]
+            else:
+                selected = result._group(*limits(group), create=False)
         lo, hi = selected.percentage_range
         title = f'Top {hi:g}%' if lo == 0 else f'{lo:g}–{hi:g}%'
         if lo == 0 and hi == 5:

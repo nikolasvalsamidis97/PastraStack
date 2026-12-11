@@ -22,6 +22,7 @@ class CoreConfig:
     optics_filter: bool = False
     peak_oversample: int = 4
     _optics_kernel: np.ndarray | None = field(default=None, repr=False, compare=False)
+    _quality_bad_pixels: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         if self.peak_oversample not in (2, 4):
@@ -135,8 +136,8 @@ def locate_core(frame, predicted_xy, config, *, background=None, noise=None):
     if ratio < config.min_peak_ratio:
         raise ValueError(f'Ambiguous competing cores (peak ratio {ratio:.3f})')
 
-    # Keep a fixed aperture size in every frame. Reject clipped/invalid apertures
-    # rather than mistakenly rewarding lost flux with a higher sharpness score.
+    # Keep a fixed aperture size. Only known isolated detector defects in the
+    # wings may have their contribution estimated, never the core or science data.
     ar = config.aperture_radius
     if min(xy[0], xy[1], frame.shape[1]-1-xy[0], frame.shape[0]-1-xy[1]) < ar:
         raise ValueError('Quality aperture extends outside exposure')
@@ -144,9 +145,8 @@ def locate_core(frame, predicted_xy, config, *, background=None, noise=None):
     ay0, ay1 = int(np.floor(xy[1]-ar)), int(np.ceil(xy[1]+ar))+1
     ay, ax = np.mgrid[ay0:ay1, ax0:ax1]
     mask = (ax-xy[0])**2 + (ay-xy[1])**2 <= ar**2
-    values = frame[ay0:ay1, ax0:ax1][mask]
-    if not np.isfinite(values).all():
-        raise ValueError('Nonfinite pixels in quality aperture')
+    values = _quality_aperture_values(frame, ax0, ax1, ay0, ay1, mask, xy,
+                                     background, config)
     if config.saturation is not None and np.any(values >= config.saturation):
         raise ValueError('Saturated reference-star aperture')
     flux = float(np.sum(values-background))
@@ -161,6 +161,42 @@ def locate_core(frame, predicted_xy, config, *, background=None, noise=None):
     if config.optics_filter:
         peak = best
     return CoreMeasurement(xy, float(snr), float(ratio), peak, flux, background)
+
+
+def _quality_aperture_values(frame, x0, x1, y0, y1, aperture, xy, background, config):
+    """Estimate sparse known bad pixels for ranking flux only.
+
+    Missing area and estimated absolute signal must each be <=1%. Eight finite
+    neighbours are required, and defects within five pixels of the core (or
+    three template sigmas) remain fatal. Unknown NaNs/saturation are not repaired.
+    """
+    patch = frame[y0:y1, x0:x1]
+    values = patch[aperture]
+    missing = aperture & ~np.isfinite(patch)
+    if not missing.any():
+        return values
+    error = 'Nonfinite pixels in quality aperture'
+    known = config._quality_bad_pixels
+    if (known is None or known.shape != frame.shape
+            or not known[y0:y1, x0:x1][missing].all()
+            or missing.sum() > .01 * aperture.sum()):
+        raise ValueError(error + ': too many or unrecognised invalid pixels')
+    fills = []
+    for py, px in np.argwhere(missing):
+        y, x = py+y0, px+x0
+        if (min(x, y, frame.shape[1]-1-x, frame.shape[0]-1-y) < 1
+                or np.hypot(x-xy[0], y-xy[1]) <= max(5., 3*config.template_sigma)):
+            raise ValueError(error + ': detector defect near the stellar core')
+        neighbours = np.delete(frame[y-1:y+2, x-1:x+2].ravel(), 4)
+        if not np.isfinite(neighbours).all():
+            raise ValueError(error + ': detector defects are not isolated')
+        fills.append(float(neighbours.mean()))
+    signal = np.sum(values[np.isfinite(values)]-background)
+    if signal <= 0 or np.sum(np.abs(np.asarray(fills)-background)) > .01*signal:
+        raise ValueError(error + ': missing flux is too significant to estimate')
+    # Boolean indexing makes a copy; the masked science frame is never modified.
+    values[~np.isfinite(values)] = fills
+    return values
 
 
 def _filter_for_tracking(frame, background):

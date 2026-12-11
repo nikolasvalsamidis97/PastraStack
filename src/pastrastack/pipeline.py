@@ -248,6 +248,9 @@ class StackResult:
                                    'Conservative intensity step in output units')
                 header.add_history('Rejection: '+self.processing.get('rejection_algorithm', 'legacy'))
             header['NBADPIX'] = self.processing.get('masked_pixels',0)
+            if self.processing.get('quality_bad_pixel_algorithm') and header['NBADPIX']:
+                header.add_history('Ranking flux may estimate isolated masked wing pixels from neighbours;')
+                header.add_history('missing area and signal <=1%. Science defects remain masked.')
             header['FLATCOR'] = 'flat' in calibration
             if calibration:
                 header['CALFILE'] = calibration['file']
@@ -332,13 +335,18 @@ def _output_folder(source, output_dir):
 
 def _reference(frames, config, rejections=None):
     """Choose a usable sharp reference from a deterministic preview sample."""
+    from collections import Counter
     choices = []
+    failures = Counter()
     for i, frame in enumerate(frames):
-        if (rejections[i] if rejections is not None else _frame_rejection_reason(frame)) is not None:
+        rejection = rejections[i] if rejections is not None else _frame_rejection_reason(frame)
+        if rejection is not None:
+            failures[str(rejection)] += 1
             continue
         catalog = detect_stars(frame, config.detection)
         required = config.min_matches if config.model == 'rigid' else 1
         if len(catalog) < required:
+            failures[f'Fewer than {required} detected reference stars'] += 1
             continue
         anchor = config.core.reference_xy
         if anchor is None:
@@ -346,7 +354,8 @@ def _reference(frames, config, rejections=None):
         try:
             measured = locate_core(frame, anchor, config.core,
                                    background=catalog.background, noise=catalog.noise)
-        except ValueError:
+        except ValueError as exc:
+            failures[str(exc)] += 1
             continue
         choices.append((measured.quality, i, measured))
     if not choices:
@@ -355,8 +364,10 @@ def _reference(frames, config, rejections=None):
                 if ((rejections[i] if rejections is not None else _frame_rejection_reason(frame)) is None
                         and _frame_rejection_reason(frame) is None):
                     return np.nan, i, None
-        raise ValueError('No reliable reference in preview; exposures may be nearly blank or lack '
-                         'a usable star. Supply a usable reference_index or tune CoreConfig')
+        detail = '; '.join(f'{reason} ({count}/{len(frames)} exposures)'
+                           for reason, count in failures.most_common(3))
+        raise ValueError('No reliable reference in preview. '+detail+
+                         '. Try another reference exposure or inspect the anchor and bad-pixel mask.')
     return max(choices, key=lambda item: item[0])
 
 
@@ -623,6 +634,8 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
         if min(shape[1:]) < 8:
             raise ValueError('Prepared exposures must have dimensions >= 8 pixels')
         bad_mask = persistent_bad_pixels(prepared_read, indices, shape[1:], processing, report)
+        working_config = replace(working_config, core=replace(
+            working_config.core, _quality_bad_pixels=bad_mask))
         def read(ids):
             data = prepared_read(ids)
             data[:,bad_mask] = np.nan
@@ -805,6 +818,7 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
             'processing': {**asdict(processing), 'masked_pixels':int(bad_mask.sum()),
                            'bayer_pattern':source_header.get('BAYERPAT'), 'prepared_shape':shape[1:],
                            'bad_pixel_algorithm':'persistent-isolated-median5-v1',
+                           'quality_bad_pixel_algorithm':'isolated-wing-neighbour-mean-area-and-signal-max1pct-v1',
                            'quantization_step':quantization_step,
                            'rejection_algorithm':'one-pass-median-mad-quantization-floor-v2'},
             'calibration': masters.metadata if masters is not None else None,

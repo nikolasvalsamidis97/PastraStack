@@ -170,6 +170,50 @@ def test_quality_rejects_truncated_aperture_and_local_nan():
         locate_core(image, (32, 32), CoreConfig())
 
 
+def test_quality_estimates_only_sparse_known_wing_defects_without_changing_pixels():
+    image = star(sigma=2.5)
+    clean = locate_core(image, (32, 32), CoreConfig())
+    known = np.zeros(image.shape, dtype=bool)
+    known[32, 45] = True
+    image[known] = np.nan
+    measured = locate_core(image, (32, 32), CoreConfig(_quality_bad_pixels=known))
+    assert measured.quality == pytest.approx(clean.quality, rel=1e-5)
+    np.testing.assert_allclose(measured.xy, clean.xy, atol=1e-10)
+    assert np.isnan(image[known]).all()
+    # A neighbouring missing pixel is not an isolated repair, even if known.
+    known[32, 46] = True
+    image[known] = np.nan
+    with pytest.raises(ValueError, match='not isolated'):
+        locate_core(image, (32, 32), CoreConfig(_quality_bad_pixels=known))
+
+
+def test_quality_rejects_significant_missing_signal():
+    image = star()
+    # An isolated defect in a bright companion's wings must not be estimated
+    # when its missing signal could meaningfully alter the quality score.
+    image += star(x=46, y=32, sigma=2, flux=20000, background=0)
+    known = np.zeros(image.shape, dtype=bool)
+    known[32, 46] = True
+    image[known] = np.nan
+    with pytest.raises(ValueError, match='too significant'):
+        locate_core(image, (32, 32), CoreConfig(_quality_bad_pixels=known))
+
+
+def test_persistent_wing_defect_does_not_prevent_stacking(tmp_path):
+    from pastrastack.processing import ProcessingConfig
+    cube = np.stack([star(sigma=2.5) for _ in range(10)])
+    cube[:, 32, 49] = 100000
+    with pytest.warns(UserWarning, match='not Strehl'):
+        result = stack(cube, output_dir=tmp_path/'wing_defect', verbose=False,
+                       processing=ProcessingConfig(bad_pixels=True), groups=['100'])
+    assert len(result.ranked_indices) == 10
+    with fits.open(result.group['100'].path) as hdus:
+        # Defects remain absent in science, even though ranking flux is estimated.
+        assert hdus['WEIGHT'].data.min() == 0
+    with fits.open(tmp_path/'wing_defect/data/bad_pixels.fits') as hdus:
+        assert hdus[0].data[32, 49] == 1
+
+
 def test_progress_default_and_quiet(tmp_path, capsys):
     cube = np.stack([star(), star(sigma=2), star(sigma=3)])
     for mode in ('default', 'quiet'):

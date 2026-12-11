@@ -969,6 +969,12 @@ silently reuse an existing batch output folder.
   intermittent defects and unresolved stationary sources require care. Use
   `bad_pixels=False` to disable inference. A supplied raw detector mask can also
   be passed as `calibration={"bad_pixels": "mask.fits"}` (nonzero = bad).
+  For quality ranking only, an isolated persistent defect in the aperture wings
+  may be estimated from its eight finite neighbours. Missing area and estimated
+  absolute signal must each be at most 1%; defects within five pixels of the core
+  (or three template sigmas), adjacent defects, unknown NaNs and saturation are
+  still rejected. The aperture radius stays fixed. Science pixels remain masked
+  and receive no stacking weight; this does not interpolate the saved image.
 - `clip_sigma=None`: plain weighted mean by default. Set `clip_sigma=5` to reject
   science outliers independently in each requested group. The implementation
   compares normalized aligned samples against the pixelwise median with MAD

@@ -103,7 +103,8 @@ class ObservationTheme:
                    else (48,48) if kind=='card' else (12,24) if kind=='scroll_v'
                    else (24,12) if kind=='scroll_h' else (12,24) if kind=='scroll_track_v'
                    else (24,12) if kind=='scroll_track_h' else (3,32) if kind=='sash' else (24,24))
-        width,height = {'card':(48,48), 'button':(128,48), 'tab':(128,32),
+        width,height = {'card':(48,48), 'button':(128,48), 'tab':(128,40),
+                        'notebook':(256,256),
                         'track':(256,24), 'vertical_track':(24,256),
                         'scroll_v':(12,128), 'scroll_h':(128,12),
                         'scroll_track_v':(12,128), 'scroll_track_h':(128,12),
@@ -163,9 +164,7 @@ class ObservationTheme:
             draw.rounded_rectangle((7*scale,7*scale,16*scale,17*scale),radius=scale,
                                    fill=(0,0,0,0),outline=fill,width=scale)
         elif kind=='tab':
-            box((1,1,width-1,height-1),7,fill)
-            if selected:
-                draw.line((7*scale,(height-3)*scale,(width-7)*scale,(height-3)*scale),fill=border,width=2*scale)
+            box((1,1,width-1,height-1),7,fill,border)
         else:
             box((1,1,width-1,height-1),7,fill,border)
         image=self._photo(im.resize((width,height),Image.Resampling.LANCZOS))
@@ -316,13 +315,15 @@ class ObservationTheme:
         s.layout('Treeview.Heading',[('Treeheading.padding',{'sticky':'nsew','children':[
             ('Treeheading.image',{'side':'right','sticky':''}),('Treeheading.text',{'sticky':'we'})]})])
         s.map('Treeview.Heading',background=[('active',p['active'])])
-        s.layout('TNotebook',[('Frame.border',{'sticky':'nsew'})])
-        s.configure('TNotebook',padding=10,tabmargins=(0,4,0,8),borderwidth=0,
+        image_element('Notebook.rounded',self._image(p['surface'],p['border'],kind='notebook'),
+                      border=10,padding=10,sticky='nsew')
+        s.layout('TNotebook',[('Notebook.rounded',{'sticky':'nsew'})])
+        s.configure('TNotebook',padding=10,tabmargins=(6,4,0,4),borderwidth=0,
                     bordercolor=p['bg'],lightcolor=p['bg'],darkcolor=p['bg'])
         s.configure('TNotebook.Tab',padding=(12,7),background=p['bg'],foreground=p['fg'],
                     borderwidth=0,font=font(12))
         self._drawing_fg=p['accent']
-        tab=self._image(p['surface'],p['border'],kind='tab')
+        tab=self._image(p['field'],p['border'],kind='tab')
         tab_on=self._image(p['selected'],p['accent'],kind='tab',selected=True)
         tab_hover=self._image(p['active'],p['accent'],kind='tab')
         image_element('Modern.tab',tab,('selected',tab_on),('active',tab_hover),border=8,padding=0,sticky='nsew')

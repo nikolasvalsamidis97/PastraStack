@@ -182,8 +182,8 @@ class ImageRuler:
         transform = pixel_transform(image)
         if not self.overlays:
             line, = image.axes.plot([], [], '-', color=self.color(), linewidth=1.5, zorder=20)
-            label = image.axes.text(0, 0, '', color=self.color(), fontsize=10, zorder=21,
-                                    va='bottom', clip_on=True,
+            label = image.axes.text(.02, .025, '', color=self.color(), fontsize=10, zorder=21,
+                                    transform=image.axes.transAxes, ha='left', va='bottom', clip_on=True,
                                     bbox=dict(boxstyle='round,pad=.35', facecolor='#171d25', alpha=.85, edgecolor='none'))
             self.overlays = [line, label]
             for _ in range(2):
@@ -193,17 +193,17 @@ class ImageRuler:
         line, label, *markers = self.overlays
         points = np.asarray(self.points)
         line.set_data(*points.T)
-        for artist in self.overlays:
+        for artist in (line, *markers):
             artist.set_transform(transform)
             artist.set_color(self.color())
+        label.set_color(self.color())
         for index, marker in enumerate(markers):
             marker.set_visible(index < len(points))
             if index < len(points):
                 marker.set_data([points[index, 0]], [points[index, 1]])
                 marker.set_color('#ff6262' if self.snapped[index] else self.color())
-        label.set_position(points.mean(axis=0))
         text = self.text()
-        label.set_text(text if len(points) == 2 else '1')
+        label.set_text(text.replace(' · ', '\n') if len(points) == 2 else 'Click the second point.')
         self.report(text)
         if fast and self.background is not None:
             self.blit()

@@ -532,6 +532,17 @@ The Groups field is below the observation selector. Black and white percentile
 sliders remain synchronized with the numeric entries. **Save image** exports the displayed figure; stack FITS files
 remain in the result folder. The percentage groups refer to accepted exposures.
 
+The **2D PSF** and **3D PSF** tabs show stellar cutouts from the displayed
+exposure or percentage stacks. They initially use the alignment anchor, or a
+smoothed brightness peak when no anchor is available. To inspect another star,
+click its position in **Images** with anchor selection and **Measure** off.
+Adjust **Radius (px)** and click **Apply** to change the cutout size; coordinates
+and radius use the Images plot's reference grid, including drizzle scaling.
+The 2D view uses an asinh colour scale; the rotatable 3D surface has linear
+pixel-value heights and a display mesh limited to 65 × 65 samples. These are
+observed profiles, not fitted PSF models. No scientific pixels are changed and
+no stacking is rerun. **Save image** exports whichever plot tab is selected.
+
 Use **Measure** in the plot controls to click two points on one image. **Free
 click** keeps the exact click positions; **Snap to centre** fits nearby stellar
 centres. You can switch modes between the two clicks: the first endpoint stays

@@ -168,6 +168,10 @@ class PastraStackApp(PlotControlsMixin):
                                (self.comparison_figure, self.comparison_canvas)):
             self.theme.figure(figure)
             canvas.draw_idle()
+        if hasattr(self, 'psf_views'):
+            for key, figure in self.psf_views.figures.items():
+                self.theme.figure(figure)
+                self.psf_views.canvases[key].draw_idle()
         if hasattr(self, 'astrometry'):
             self.astrometry.apply_theme()
         if hasattr(self, 'binary'):
@@ -441,6 +445,8 @@ class PastraStackApp(PlotControlsMixin):
             ax = figure.add_subplot()
             ax.axis('off')
             ax.text(.5, .5, 'No result loaded', ha='center', transform=ax.transAxes)
+        from .gui_psf_views import PSFViews
+        self.psf_views = PSFViews(self)
         self.canvas.mpl_connect('button_press_event', self.select_anchor)
         self.plot_settings = Card(self.sidebar_contents, padding=16)
         self.plot_settings.grid(row=1, column=0, sticky='ew', pady=(24, 0))
@@ -463,14 +469,21 @@ class PastraStackApp(PlotControlsMixin):
             return ''
         return [self.summary.get(),
                 'Quality, cutoffs and reference positions. Scatter panels show at most 5,000 samples; histograms use all exposures. Tied scores are ordered by original exposure index.',
-                self.comparison_help][index]
+                self.comparison_help,
+                'Observed stellar cutouts from the displayed images. Click a star in Images to choose the centre; no PSF model is fitted.',
+                'Observed stellar intensity as a rotatable surface. Heights are original pixel values, not the display stretch.'][index]
 
     def change_view_tab(self, _=None):
         images = self.tabs.select() == str(self.image_tab)
         for widget in (self.preview_bar, self.display_controls):
             widget.grid() if images else widget.grid_remove()
+        self.psf_views.show()
 
     def save_plot(self):
+        key = self.psf_views.active()
+        if key is not None:
+            self.psf_views.toolbars[key].save_figure()
+            return
         index = self.tabs.index(self.tabs.select())
         (self.toolbar, self.quality_toolbar, self.comparison_toolbar)[index].save_figure()
 
@@ -593,6 +606,7 @@ class PastraStackApp(PlotControlsMixin):
         self.advanced['reference_index'] = None
         self.advanced['reference_xy'] = None
         self.draw_anchors()
+        self.psf_views.reset()
 
     def alignment_changed(self, _=None):
         if self.alignment.get() == 'No alignment':
@@ -630,6 +644,7 @@ class PastraStackApp(PlotControlsMixin):
             selected.append(point)
         self.alignment.set('Multiple stars · rotation + shift' if len(selected) >= 2 else 'Single star · translation')
         self.draw_anchors()
+        self.psf_views.reset(selected[0] if selected else None)
 
     def draw_anchors(self):
         from matplotlib.patches import Circle
@@ -698,6 +713,8 @@ class PastraStackApp(PlotControlsMixin):
         self.toolbar.update()
         self.reset_display()
         self.draw_anchors()
+        anchors = choice.get('anchors', []) if choice.get('reference_index') == info['index'] else []
+        self.psf_views.reset(anchors[0] if anchors else None)
         self.status.set('Preview ready')
 
     def choose_calibration(self):
@@ -1047,6 +1064,7 @@ class PastraStackApp(PlotControlsMixin):
                             self.update_calibration_status()
                             self.figure.clear()
                             self.arrays, self.artists, self.overlay_artists = [], [], []
+                            self.psf_views.reset()
                             ax = self.figure.add_subplot()
                             ax.axis('off')
                             ax.text(.5, .5, 'No science exposures found',
@@ -1133,6 +1151,7 @@ class PastraStackApp(PlotControlsMixin):
                              f"Reference exposure {result.get('reference_index', 0)+1} · circles mark alignment reference stars."
                              if self.result_anchors else 'This older result did not save reference-star coordinates; no circles can be shown.')
         self.draw_anchors()
+        self.psf_views.reset(self.result_anchors[0] if self.result_anchors else None)
         missing = result.get('missing_groups', [])
         self.status.set('Opened saved images. Not saved: '+', '.join(missing)+
                         '%. Enter those percentages and use Show / create groups to calculate them.' if missing else 'Ready')

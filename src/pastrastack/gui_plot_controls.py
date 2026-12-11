@@ -44,7 +44,8 @@ class PlotControlsMixin:
         modes = ttk.Combobox(ruler_controls, textvariable=self.measure_mode, state='readonly',
                             values=['Free click', 'Snap to centre'], width=14)
         modes.grid(row=0, column=1, padx=5, sticky='ew')
-        modes.bind('<<ComboboxSelected>>', lambda event: self.ruler.clear())
+        help_tip(modes, 'Choose how the next endpoint is placed. Switch modes between clicks to mix '
+                        'a snapped star centre and a free point; existing points are kept.')
         ttk.Button(ruler_controls, text='Clear', width=5, command=self.ruler.clear).grid(row=0, column=2)
         ttk.Label(ruler_controls, textvariable=self.measure_report, wraplength=310).grid(
             row=1, column=0, columnspan=3, sticky='w', pady=(5, 0))

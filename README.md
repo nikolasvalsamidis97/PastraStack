@@ -534,7 +534,9 @@ remain in the result folder. The percentage groups refer to accepted exposures.
 
 Use **Measure** in the plot controls to click two points on one image. **Free
 click** keeps the exact click positions; **Snap to centre** fits nearby stellar
-centres. The ruler shows their separation in image pixels and in arcseconds when
+centres. You can switch modes between the two clicks: the first endpoint stays
+in place, so one endpoint can snap while the other is free. The ruler shows their
+separation in image pixels and in arcseconds when
 the image has angular calibration (including a live Gaia match or an imported
 cluster scale). Drizzled images are measured in output pixels, even when the
 stack viewer axes show reference pixels. Without an angular scale, only the pixel

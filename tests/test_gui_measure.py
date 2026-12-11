@@ -29,6 +29,67 @@ def click(ruler, im, xy, button=1):
     ruler.click(SimpleNamespace(button=button, inaxes=im.axes, canvas=im.figure.canvas, x=x, y=y))
 
 
+def move(ruler, im, xy):
+    x, y = pixel_transform(im).transform(xy)
+    ruler.motion(SimpleNamespace(canvas=im.figure.canvas, x=x, y=y))
+
+
+def test_drag_free_endpoint_updates_distance_without_redrawing_image():
+    from unittest.mock import patch
+    ruler, im, state, report = viewer(extent=(-14.5, 10.5, -12.5, 7.5))
+    im.set_transform(Affine2D().rotate_deg(25)+im.axes.transData)
+    ruler.register(im, header={'ASTSCALE': .1})
+    click(ruler, im, (10, 10)); click(ruler, im, (30, 30))
+    state.mode = 'Snap to centre'  # The existing free endpoint remains draggable.
+    click(ruler, im, (30, 30))
+    assert ruler.drag_index == 1
+    with patch.object(im, 'draw', wraps=im.draw) as draw:
+        move(ruler, im, (13, 14))
+        assert draw.call_count == 0
+    np.testing.assert_allclose(ruler.points, [[10, 10], [13, 14]])
+    assert report[-1] == '5.000 image pixels · 0.500 arcsec'
+    ruler.release(SimpleNamespace(canvas=im.figure.canvas))
+    assert ruler.drag_index is None
+    assert all(not artist.get_animated() for artist in ruler.overlays)
+    before = np.asarray(im.figure.canvas.buffer_rgba()).copy()
+    im.figure.canvas.draw()
+    np.testing.assert_array_equal(before, np.asarray(im.figure.canvas.buffer_rgba()))
+
+
+def test_snapped_point_stays_red_and_fixed_in_a_mixed_measurement():
+    from matplotlib.colors import to_hex
+    yy, xx = np.mgrid[:60, :60]
+    data = 10 + 500*np.exp(-((xx-15.35)**2+(yy-20.7)**2)/3.2**2)
+    ruler, im, state, report = viewer(data)
+    state.mode = 'Snap to centre'
+    click(ruler, im, (16.3, 19.8))
+    state.mode = 'Free click'
+    click(ruler, im, (40, 40))
+    assert ruler.snapped == [True, False]
+    assert to_hex(ruler.overlays[2].get_color()) == '#ff6262'
+    assert to_hex(ruler.overlays[3].get_color()) == '#49ced0'
+    original = np.array(ruler.points)
+    click(ruler, im, original[0]); move(ruler, im, (25, 30))
+    np.testing.assert_array_equal(ruler.points, original)
+    assert ruler.drag_index is None
+    click(ruler, im, original[1]); move(ruler, im, (45, 50))
+    np.testing.assert_allclose(ruler.points, [original[0], [45, 50]])
+    ruler.release(SimpleNamespace(canvas=im.figure.canvas))
+    assert ruler.snapped == [True, False]
+    ruler.clear()
+    assert ruler.snapped == []
+
+
+def test_drag_clamps_to_image_edges_and_clear_ends_drag():
+    ruler, im, state, report = viewer()
+    click(ruler, im, (10, 10)); click(ruler, im, (30, 30))
+    click(ruler, im, (10, 10)); move(ruler, im, (-100, 100))
+    np.testing.assert_allclose(ruler.points[0], [-.5, 39.5])
+    ruler.clear()
+    move(ruler, im, (20, 20))
+    assert not ruler.points and ruler.drag_index is None and ruler.background is None
+
+
 @pytest.mark.parametrize('origin', ['lower', 'upper'])
 @pytest.mark.parametrize('extent', [None, (-14.5, 10.5, -12.5, 7.5)])
 def test_native_pixel_distances_survive_extent_rotation_and_zoom(origin, extent):

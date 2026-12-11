@@ -39,7 +39,8 @@ class PlotControlsMixin:
         ruler_controls.columnconfigure(1, weight=1)
         help_tip(ttk.Checkbutton(ruler_controls, text='Measure', variable=self.measure_enabled,
                                 command=self.toggle_measure),
-                 'Click two points in the same image. A third click starts a new measurement. '
+                 'Click two points in the same image. Drag a free-click point to adjust it; red points are snapped centres. '
+                 'Click elsewhere to start a new measurement after placing both points. '
                  'Distances use displayed image pixels, including drizzle sampling; right-drag and scroll still navigate.').grid(row=0, column=0, sticky='w')
         modes = ttk.Combobox(ruler_controls, textvariable=self.measure_mode, state='readonly',
                             values=['Free click', 'Snap to centre'], width=14)

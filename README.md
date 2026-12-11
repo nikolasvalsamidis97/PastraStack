@@ -540,7 +540,10 @@ separation in image pixels and in arcseconds when
 the image has angular calibration (including a live Gaia match or an imported
 cluster scale). Drizzled images are measured in output pixels, even when the
 stack viewer axes show reference pixels. Without an angular scale, only the pixel
-distance is reported. A third click starts a new measurement; **Clear** removes
+distance is reported. Free-click endpoints can be dragged with the left mouse
+button; the distance updates while dragging. Snapped endpoints are red and stay
+fixed, even after switching modes. Clicking elsewhere after placing both points
+starts a new measurement; **Clear** removes
 it. Measuring leaves scientific data and star selections unchanged. Pan, zoom,
 north-up and image export retain the ruler overlay.
 

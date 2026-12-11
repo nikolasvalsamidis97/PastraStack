@@ -41,6 +41,28 @@ def main():
         assert result['count'] == 10 and result['index'] == 2
         np.testing.assert_allclose(np.load(result['path']), cube[2])
         print('Bundled FITS preview: passed', flush=True)
+        # A real binary SER header/payload, independent of the installed reader.
+        import struct
+        ser_source = folder/'recording.ser'
+        ser_pixels = np.round(cube).astype('<u2')
+        ser_header = struct.pack('<14s7I40s40s40sQQ', b'LUCAM-RECORDER', 0, 0, 0,
+                                 64, 64, 16, 10, b'', b'Test camera', b'', 0, 0)
+        ser_source.write_bytes(ser_header+ser_pixels.tobytes())
+        for index in (0, 9):
+            preview = worker({'action':'preview', 'source':str(ser_source), 'index':index,
+                              'preview_path':str(folder/'ser_preview.npy')})
+            assert preview['count']==10 and preview['index']==index
+            np.testing.assert_array_equal(np.load(preview['path']),ser_pixels[index])
+        ser_result = worker({'action':'stack', 'source':str(ser_source), 'groups':'10',
+                             'options':{'output_dir':str(folder/'ser_result'), 'method':'mean',
+                                        'alignment':'core', 'core':{}, 'reference_index':0,
+                                        'processing':{'bad_pixels':False}}})
+        assert ser_result['accepted']==10 and ser_result['images'][0]['frames']==1
+        reopened = worker({'action':'open', 'path':str(folder/'ser_result'),
+                           'groups':'50', 'create_groups':True})
+        assert reopened['images'][0]['frames']==5
+        assert not list((folder/'ser_result/data').glob('*.npy'))
+        print('Bundled SER preview, direct stacking and compact group replay: passed', flush=True)
         empty_calibration = folder/'empty_calibration'
         empty_calibration.mkdir()
         for method in ('mean', ['drizzle',.8,.5]):

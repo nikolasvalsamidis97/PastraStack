@@ -38,7 +38,12 @@ def validate_indices(indices, length):
 
 
 def read_cube(source, frame_indices=None, hdu=0):
-    if isinstance(source, (str, Path)):
+    if isinstance(source, (str, Path)) and Path(source).suffix.lower() == '.ser':
+        from .inputs import exposure_source
+        with exposure_source(source, hdu) as (shape, read, _):
+            indices = validate_indices(frame_indices, shape[0])
+            frames = read(indices)
+    elif isinstance(source, (str, Path)):
         with fits.open(source, memmap=False) as hdus:
             image = hdus[hdu]
             if image.shape is None or len(image.shape) != 3:

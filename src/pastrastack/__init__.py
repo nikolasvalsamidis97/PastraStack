@@ -1,4 +1,4 @@
-"""PastraStack: alignment and ranked stacking for FITS exposure cubes."""
+"""PastraStack: alignment and ranked stacking for FITS cubes and SER recordings."""
 
 from importlib import import_module
 

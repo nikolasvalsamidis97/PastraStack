@@ -255,7 +255,7 @@ class PastraStackApp(PlotControlsMixin):
                  'Applies to new stacks. Saved results retain their original rejection settings, shown above the plots. Sigma clipping rejects outlier pixels when combining enough exposures. Set the threshold in Advanced settings.').grid(row=8, column=0, columnspan=2, sticky='w')
         ttk.Button(settings, text='Advanced settings…', command=self.edit_advanced).grid(row=9, column=0, columnspan=2, sticky='w', pady=(6, 0))
         self.storage = tk.StringVar(value='Compact')
-        storage_help = ('Compact keeps rankings, transforms and calibration; keep the original FITS for new percentages. '
+        storage_help = ('Compact keeps rankings, transforms and calibration; keep the original FITS/SER for new percentages. '
                         'Saved stacks open without originals. Cached keeps all aligned exposures for faster new groups but uses much more disk. '
                         'Exact sigma clipping can require many resampling passes in compact mode.')
         help_tip(ttk.Label(settings, text='Storage'), storage_help).grid(row=10, column=0, sticky='w', pady=(8, 0))

@@ -1,4 +1,4 @@
-"""FITS exposure sequences and observing-folder dispatch (no implicit resampling)."""
+"""FITS/SER exposure sequences and observing-folder dispatch."""
 from contextlib import contextmanager
 from pathlib import Path
 import hashlib
@@ -23,7 +23,15 @@ def _encoded_step(header):
 
 @contextmanager
 def exposure_source(source, hdu=0):
-    if isinstance(source, (list, tuple)) and source and isinstance(source[0], (str,Path)):
+    if isinstance(source, (str, Path)) and Path(source).suffix.lower() == '.ser':
+        from .ser import ser_source
+        from ._progress import _source_changed
+        _source_changed(source)
+        with ser_source(source, hdu) as opened:
+            yield opened
+    elif isinstance(source, (list, tuple)) and source and isinstance(source[0], (str,Path)):
+        if any(Path(p).suffix.lower() == '.ser' for p in source):
+            raise ValueError('Choose one SER recording or its parent folder to process multiple recordings.')
         files=[Path(p).expanduser().resolve() for p in source]
         if len(set(files)) != len(files):
             raise ValueError('Duplicate exposure files would count data twice')
@@ -80,6 +88,18 @@ def exposure_source(source, hdu=0):
         yield array.shape,read,fits.Header()
 
 
+def image_info(path, hdu=0):
+    """Read dimensions/metadata without reading the image payload."""
+    if Path(path).suffix.lower() == '.ser':
+        from .ser import inspect_ser
+        if hdu != 0:
+            raise ValueError('SER recordings have no FITS extensions; use hdu=0.')
+        info = inspect_ser(path)
+        return info.shape, info.header
+    with fits.open(path, memmap=False) as hdus:
+        return hdus[hdu].shape, hdus[hdu].header.copy()
+
+
 def discover_science(folder, *, output=None, hdu=0):
     """Plan named science jobs identically for previews and folder stacking."""
     from .auto_calibration import _classification
@@ -90,7 +110,7 @@ def discover_science(folder, *, output=None, hdu=0):
     # All files are planned before any result is written. Separate 3-D cubes
     # remain separate jobs. 2-D files group by directory, target and setup.
     for path in sorted(science.rglob('*')):
-        if not path.is_file() or path.suffix.lower() not in ('.fits','.fit','.fts'):
+        if not path.is_file() or path.suffix.lower() not in ('.fits','.fit','.fts','.ser'):
             continue
         rel=path.relative_to(root)
         if any(p.lower() in ('results','pastrastack_results','pastrastack_masters','headers','calibration','diagnostics') for p in rel.parts):
@@ -99,32 +119,31 @@ def discover_science(folder, *, output=None, hdu=0):
             continue
         if any((p/'processing.json').exists() or (p/'data/processing.json').exists() for p in path.parents if p.is_relative_to(root)):
             continue
-        with fits.open(path,memmap=False) as hdus:
-            h=hdus[hdu].header;shape=hdus[hdu].shape
-            kind,master=_classification(h,path)
-            if master or kind in ('bias','flat_bias','flat','dark'):
-                continue
-            if shape is None or len(shape) not in (2,3):
-                continue
-            if len(shape)==3:
-                key=('cube',str(path))
-            else:
-                keys=('OBJECT','FILTER','FILTER1','INSTRUME','DETECTOR','SERNO','GAIN','EMGAIN',
-                      'PREAMP','HBIN','VBIN','XBINNING','YBINNING','BAYERPAT','SUBRECT',
-                      'HSSPEED','VSSPEED','READMODE','CCD-TEMP','CCDTEMP','TEMP')
-                exposure=exposure_seconds(h) if 'EXPTIME' in h or 'EXPOSURE' in h else None
-                # Temperature is checked on calibration; ordinary within-night
-                # thermal drift must not split each exposure into a separate group.
-                keys=keys[:-3]
-                key=('frames',str(path.parent),shape,exposure,tuple(str(h.get(k,'')) for k in keys))
-            groups.setdefault(key,[]).append(path)
+        shape,h=image_info(path,hdu)
+        kind,master=_classification(h,path)
+        if master or kind in ('bias','flat_bias','flat','dark'):
+            continue
+        if shape is None or len(shape) not in (2,3):
+            continue
+        if len(shape)==3:
+            key=('cube',str(path))
+        else:
+            keys=('OBJECT','FILTER','FILTER1','INSTRUME','DETECTOR','SERNO','GAIN','EMGAIN',
+                  'PREAMP','HBIN','VBIN','XBINNING','YBINNING','BAYERPAT','SUBRECT',
+                  'HSSPEED','VSSPEED','READMODE','CCD-TEMP','CCDTEMP','TEMP')
+            exposure=exposure_seconds(h) if 'EXPTIME' in h or 'EXPOSURE' in h else None
+            # Temperature is checked on calibration; ordinary within-night
+            # thermal drift must not split each exposure into a separate group.
+            keys=keys[:-3]
+            key=('frames',str(path.parent),shape,exposure,tuple(str(h.get(k,'')) for k in keys))
+        groups.setdefault(key,[]).append(path)
     if not groups:
         raise ValueError('No science exposures found in observing folder')
     jobs={}
     for key,files in groups.items():
         digest=hashlib.sha256(repr(key).encode()).hexdigest()[:8]
-        with fits.open(files[0],memmap=False) as hdus:
-            name=hdus[hdu].header.get('OBJECT',files[0].stem if key[0]=='cube' else files[0].parent.name)
+        _,header=image_info(files[0],hdu)
+        name=header.get('OBJECT',files[0].stem if key[0]=='cube' else files[0].parent.name)
         name=re.sub(r'[^A-Za-z0-9_-]+','_',str(name)).strip('_') or 'science'
         name=f'{name}_{digest}'
         jobs[name]=str(files[0]) if key[0]=='cube' else list(map(str, files))

@@ -1,6 +1,6 @@
 # PastraStack
 
-Python tools for aligning astronomical FITS cubes, with one exposure per layer.
+Python tools for aligning astronomical FITS cubes and SER recordings, with one exposure per frame.
 PastraStack is a working name.
 
 The `stack()` pipeline aligns and ranks exposures, then combines and saves only
@@ -362,12 +362,36 @@ See [macOS build instructions](packaging/macos/README.md) for reproducible packa
 In the research workspace, open `Test_scripts/open_interface.py` in VS Code and
 choose **Run Python File**. The desktop window opens without starting processing.
 
-Choose a FITS cube, multiple 2-D FITS exposures, or an observing folder in the
+Choose a FITS cube, a SER recording, multiple 2-D FITS exposures, or an observing folder in the
 **Files** browser. The middle column holds stacking settings; select Mean or
 Drizzle and click **Align & stack**.
 Drizzle defaults to footprint 0.8 and output pixel width 0.5. Choose single-star
 translation or multiple-star rotation and translation for alignment. Calibration
 and advanced processing settings are available in the same column.
+
+SER files appear as **SER** in the browser. Select the recording and click
+**Use as input**; Previous/Next browse its actual exposures. No FITS conversion
+is needed. Reads use a read-only memory map and copy only requested exposures.
+Monochrome and standard RGGB/GRBG/GBRG/BGGR Bayer layouts are supported at
+1–16 bits per sample (8- or 16-bit storage). Bayer data uses the existing green
+superpixel preparation by default; RGB/BGR recordings use the green channel
+at native dimensions. Outputs remain monochrome FITS images. Unsupported
+colour layouts and incomplete downloads produce explicit errors.
+
+The 16-bit byte-order flag follows the [Siril/SER Player convention](https://siril.readthedocs.io/en/stable/file-formats/SER.html)
+(0 = little endian, 1 = big endian), which reverses the original SER document.
+Camera/telescope/observer labels and available UTC timestamps are retained.
+SER alone supplies no exposure duration, filter, pixel scale or sky coordinates;
+those values are not guessed. Calibration masters remain FITS files.
+Compact results retain the original SER file reference, so keep that file for
+creating additional groups. Existing saved group FITS files open without it.
+For several recordings, choose their parent folder; each SER is a separate job.
+
+```python
+from pastrastack import stack
+
+result = stack("recording.ser", output_dir="my_result", method="mean", groups=[10])
+```
 
 **Save here** is checked by default. It hides the output selector and collects
 processed observations in **PastraStack_results** inside the selected input

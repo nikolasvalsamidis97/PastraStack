@@ -44,7 +44,7 @@ def snapshot_source(source, output):
     """File inputs stay external; array inputs get one lossless native copy."""
     output = Path(output)
     if isinstance(source, (str, Path)):
-        kind, paths = 'fits', [source]
+        kind, paths = 'ser' if Path(source).suffix.lower() == '.ser' else 'fits', [source]
     elif isinstance(source, (list, tuple)) and source and isinstance(source[0], (str, Path)):
         kind, paths = 'files', source
     else:

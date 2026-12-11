@@ -8,7 +8,7 @@ from tkinter import filedialog, ttk
 from .gui_tooltips import help_tip
 from .gui_shell import Card
 
-FITS_SUFFIXES = {'.fits', '.fit', '.fts'}
+INPUT_SUFFIXES = {'.fits', '.fit', '.fts', '.ser'}
 
 
 def list_directory(directory):
@@ -18,13 +18,13 @@ def list_directory(directory):
             continue
         try:
             is_dir = path.is_dir()
-            if is_dir or path.suffix.lower() in FITS_SUFFIXES:
+            if is_dir or path.suffix.lower() in INPUT_SUFFIXES:
                 result = is_dir and ((path/'batch.json').is_file() or
                                      (path/'data/processing.json').is_file())
-                rows.append((str(path), 'Result' if result else 'Folder' if is_dir else 'FITS'))
+                rows.append((str(path), 'Result' if result else 'Folder' if is_dir else 'SER' if path.suffix.lower() == '.ser' else 'FITS'))
         except OSError:
             continue
-    return sorted(rows, key=lambda row: (row[1] == 'FITS', Path(row[0]).name.casefold()))
+    return sorted(rows, key=lambda row: (row[1] in ('FITS', 'SER'), Path(row[0]).name.casefold()))
 
 
 class FileBrowser(Card):
@@ -89,7 +89,7 @@ class FileBrowser(Card):
         self.save_here = tk.BooleanVar(value=True)
         self.save_here_check = help_tip(ttk.Checkbutton(actions, text='Save here', variable=self.save_here,
                                               command=self.toggle_save_here),
-            lambda: 'Checked: save inside the selected input folder, or alongside a selected FITS file. Uncheck to choose another destination. The result name is editable in either mode.\n'+self.default_output)
+            lambda: 'Checked: save inside the selected input folder, or alongside a selected FITS/SER file. Uncheck to choose another destination. The result name is editable in either mode.\n'+self.default_output)
         self.save_here_check.pack(anchor='w', pady=4)
         self.result_name = tk.StringVar(value='PastraStack_results')
         self.output_selector = FolderSelector(actions, app, self.apply_output, self.result_name)
@@ -100,7 +100,7 @@ class FileBrowser(Card):
             'Name of the results folder, editable with Save here on or off. With Save here, observations are collected inside this folder; repeated results get numbered copies.')
         self.result_name_entry.pack(fill='x', ipady=3, pady=(0, 4))
         app.output.trace_add('write', self.output_edited)
-        self.message = tk.StringVar(value='Folders, FITS files and saved results')
+        self.message = tk.StringVar(value='Folders, FITS/SER files and saved results')
         help_tip(self.tree, lambda: self.message.get())
         help_tip(app.open_button, 'Open the selected saved result folder, or the displayed folder when nothing is selected.')
         app.watch_button = help_tip(ttk.Button(self, text='Watch selected folder', command=app.toggle_watch),
@@ -153,11 +153,11 @@ class FileBrowser(Card):
             self.loaded_folders.add(parent)
         for path, kind in rows:
             self.tree.insert(parent, 'end', iid=path, text=Path(path).name, values=(kind,))
-            if kind != 'FITS':
+            if kind in ('Folder', 'Result'):
                 # Lazy placeholder supplies the disclosure arrow without
                 # reading every subdirectory on the main UI thread.
                 self.tree.insert(path, 'end', text='Loading…', tags=('placeholder',))
-        self.message.set(error or 'Double-click folders to expand or collapse; double-click FITS files to use as input.')
+        self.message.set(error or 'Double-click folders to expand or collapse; double-click FITS/SER files to use as input.')
         if not error and not parent:
             self.app.history.remember('browser', self.directory)
         elif error:
@@ -175,7 +175,7 @@ class FileBrowser(Card):
         item = item or self.tree.focus()
         if (not item or not self.tree.exists(item) or item in self.loaded_folders
                 or item in self.pending_folders or not self.tree.item(item, 'values')
-                or self.tree.item(item, 'values')[0] == 'FITS'):
+                or self.tree.item(item, 'values')[0] in ('FITS', 'SER')):
             return
         self.pending_folders.add(item)
         generation = self.generation
@@ -213,8 +213,8 @@ class FileBrowser(Card):
             self.message.set('Stop watching / wait for processing before changing the input.')
             return
         paths = self.chosen() or [self.directory]
-        if len(paths) > 1 and any(p.is_dir() for p in paths):
-            self.message.set('Choose one folder, or select FITS files only.')
+        if len(paths) > 1 and any(p.is_dir() or p.suffix.lower() == '.ser' for p in paths):
+            self.message.set('Choose one recording, one folder, or a sequence of 2-D FITS files.')
             self.app.status.set(self.message.get())
             return
         self.app.set_source(str(paths[0]) if len(paths) == 1 else list(map(str, paths)))
@@ -370,7 +370,7 @@ class FolderSelector(ttk.Frame):
         self.selection_changed()
         def read():
             try:
-                rows = [(p, kind) for p, kind in list_directory(directory) if kind != 'FITS']
+                rows = [(p, kind) for p, kind in list_directory(directory) if kind in ('Folder', 'Result')]
                 error = None
             except OSError as exc:
                 rows, error = [], str(exc)

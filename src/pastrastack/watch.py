@@ -20,7 +20,7 @@ def cube_candidates(root, output):
         directories[:] = [name for name in directories if name.lower() not in EXCLUDED and not name.startswith('.')]
         for name in sorted(files):
             file = path/name
-            if file.suffix.lower() in {'.fits', '.fit', '.fts'} and not name.upper().startswith(('TELHDR_', 'CAMHDR_')):
+            if file.suffix.lower() in {'.fits', '.fit', '.fts', '.ser'} and not name.upper().startswith(('TELHDR_', 'CAMHDR_')):
                 try:
                     stat = file.stat()
                     yield file, (stat.st_size, stat.st_mtime_ns)
@@ -31,6 +31,11 @@ def cube_candidates(root, output):
 def complete_science_cube(path):
     """Reject truncated payloads even when Astropy would only issue a warning."""
     from .auto_calibration import _classification
+    if Path(path).suffix.lower() == '.ser':
+        from .ser import inspect_ser
+        info = inspect_ser(path)
+        kind, master = _classification(info.header, Path(path))
+        return not master and kind not in ('bias', 'flat_bias', 'flat', 'dark')
     with warnings.catch_warnings():
         warnings.simplefilter('error')
         with fits.open(path, memmap=False, lazy_load_hdus=False) as hdus:
@@ -84,7 +89,7 @@ class CubeWatcher:
             except Exception as exc:
                 # Retry incomplete files after a change, without flooding the log.
                 if len(previous) == 2:
-                    messages.append(f'Waiting for a complete FITS file: {path.name} ({exc})')
+                    messages.append(f'Waiting for a complete exposure file: {path.name} ({exc})')
                     self.pending[path] = (*previous, 'reported')
                 continue
             self.handled.add(path)

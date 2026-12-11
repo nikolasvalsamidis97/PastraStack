@@ -427,7 +427,7 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
     Parameters
     ----------
     source : path, sequence of paths, or ndarray
-        FITS cube, list of compatible 2-D FITS exposures, observing folder,
+        FITS cube, SER recording, list of compatible 2-D FITS exposures, observing folder,
         or array shaped (exposure, row, column). A folder returns a dictionary
         of named StackResults; each cube is a job and compatible 2-D files
         are grouped by target, filter, directory and detector setup.

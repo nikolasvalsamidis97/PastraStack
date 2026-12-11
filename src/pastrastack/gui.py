@@ -607,6 +607,8 @@ class PastraStackApp(PlotControlsMixin):
                 self.anchor_hint.set('Manual anchors set the alignment: 1 = translation, 2+ = rotation + shift. Clear anchors to choose automatic mode.')
 
     def select_anchor(self, event):
+        if self.measuring():
+            return
         if (self.busy or self.alignment.get() == 'No alignment' or self.view_mode != 'preview' or not self.pick_anchors.get()
                 or not self.preview_info or event.inaxes not in self.figure.axes
                 or event.button != 1 or self.toolbar.mode):
@@ -663,6 +665,7 @@ class PastraStackApp(PlotControlsMixin):
         self.canvas.draw_idle()
 
     def render_preview(self, info):
+        self.clear_measurement()
         self.show_settings_panel(False)
         self.saved_settings.set('')
         self.tabs.select(self.image_tab)
@@ -685,6 +688,8 @@ class PastraStackApp(PlotControlsMixin):
         data = np.load(info['path'])
         self.arrays = [np.ma.masked_invalid(data)]
         self.artists = [ax.imshow(self.arrays[0], origin='lower', interpolation='nearest')]
+        from astropy.io import fits
+        self.register_measurement(self.artists[0], header=fits.Header.fromstring(info.get('measurement_header', ''), sep='\n'))
         ax.set_title(f"Exposure {info['index']+1} / {info['count']} · {info['preview_selected']}", fontsize=11)
         ax.set_xlabel('Prepared x (pixels)')
         ax.set_ylabel('Prepared y (pixels)')
@@ -1079,6 +1084,7 @@ class PastraStackApp(PlotControlsMixin):
         self.root.after(100, self.poll)
 
     def render(self, result):
+        self.clear_measurement()
         from astropy.io import fits
         sigma = result.get('clip_sigma')
         rejection = 'Off' if sigma is None else f'On ({sigma:g}σ)'
@@ -1112,6 +1118,7 @@ class PastraStackApp(PlotControlsMixin):
             extent = (x-scale/2, x+(data.shape[1]-.5)*scale, y-scale/2, y+(data.shape[0]-.5)*scale)
             self.arrays.append(np.ma.masked_invalid(data))
             self.artists.append(ax.imshow(self.arrays[-1], origin='lower', extent=extent, interpolation='nearest'))
+            self.register_measurement(self.artists[-1], header=header, path=info['path'])
             ax.set_title(f"{info['title']}\n{info['frames']} exposures", fontsize=11)
             ax.set_xlabel('Reference x (pixels)', fontsize=10)
             if i % cols == 0:

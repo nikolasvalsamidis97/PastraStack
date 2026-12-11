@@ -237,6 +237,7 @@ class AstrometryWorkspace(PlotControlsMixin):
             return
         self._identifier_cancel.set()
         self.current_path, self.data, self.header = path, data, header
+        self.clear_measurement()
         self.points, self.solution, self.overlays = [], None, []
         self._selected_match, self._cursor_xy = None, None
         self._header_wcs = None
@@ -278,6 +279,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         ax = self.figure.add_subplot()
         self.arrays = [np.ma.masked_invalid(data)]
         self.artists = [ax.imshow(self.arrays[0], origin='lower', interpolation='nearest')]
+        self.register_measurement(self.artists[0], header=header, path=path)
         ax.set_title(self.images[path], fontsize=12)
         # These are actual output pixels, not the alignment viewer's reference grid.
         ax.set_xlabel('Stack x (pixels)')
@@ -395,6 +397,9 @@ class AstrometryWorkspace(PlotControlsMixin):
     def remove_mode(self):
         if self.busy:
             return
+        if self.measuring():
+            self.measure_enabled.set(False)
+            self.clear_measurement()
         self.removing_stars = not self.removing_stars
         self.pick.set(False)
         if str(self.toolbar.mode) == 'pan/zoom':
@@ -457,9 +462,12 @@ class AstrometryWorkspace(PlotControlsMixin):
             self.toolbar.push_current()
             self._cursor_xy = None
             self.update_coordinates()
+        self.refresh_measurement()
         self.canvas.draw_idle()
 
     def select_star(self, event):
+        if self.measuring():
+            return
         if (self.busy or self.data is None or self.toolbar.mode
                 or event.button != 1 or event.inaxes not in self.figure.axes
                 or event.xdata is None or event.ydata is None):

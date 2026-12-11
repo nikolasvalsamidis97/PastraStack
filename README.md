@@ -532,6 +532,16 @@ The Groups field is below the observation selector. Black and white percentile
 sliders remain synchronized with the numeric entries. **Save image** exports the displayed figure; stack FITS files
 remain in the result folder. The percentage groups refer to accepted exposures.
 
+Use **Measure** in the plot controls to click two points on one image. **Free
+click** keeps the exact click positions; **Snap to centre** fits nearby stellar
+centres. The ruler shows their separation in image pixels and in arcseconds when
+the image has angular calibration (including a live Gaia match or an imported
+cluster scale). Drizzled images are measured in output pixels, even when the
+stack viewer axes show reference pixels. Without an angular scale, only the pixel
+distance is reported. A third click starts a new measurement; **Clear** removes
+it. Measuring leaves scientific data and star selections unchanged. Pan, zoom,
+north-up and image export retain the ruler overlay.
+
 The left settings menu supports mouse-wheel/trackpad scrolling. Folder dialogs
 remember their locations across launches. After selecting `Test_files/Zorro`,
 **Choose parent folder** starts at `Test_files`; subsequent choices remember the

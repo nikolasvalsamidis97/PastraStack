@@ -429,6 +429,8 @@ class BinaryWorkspace(PlotControlsMixin):
         self.pick.set(True); self.select_mode()
 
     def select_star(self, event):
+        if self.measuring():
+            return
         if self.busy or self.data is None or not self.pick.get() or self.plot_toolbars['selection'].mode or event.button != 1: return
         role = self.role.get()
         if (event.inaxes is not self.selection_ax or event.xdata is None or event.ydata is None
@@ -479,6 +481,8 @@ class BinaryWorkspace(PlotControlsMixin):
         return True
 
     def nudge_marker(self, event, *, external=False):
+        if self.measuring():
+            return
         delta = {'left':(-1,0), 'right':(1,0), 'up':(0,1), 'down':(0,-1)}.get(event.key)
         role = self.active_marker
         if self.busy or delta is None or role not in self.points:
@@ -535,6 +539,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.plot_canvases['selection'].draw_idle()
 
     def draw(self):
+        self.clear_measurement()
         if self._selection_source is not None and hasattr(self, 'selection_ax'):
             self._selection_views[self._selection_source] = (self.selection_ax.get_xlim(), self.selection_ax.get_ylim())
         self._selection_source = self.selection_source()
@@ -546,6 +551,8 @@ class BinaryWorkspace(PlotControlsMixin):
         data = self.psf_data if external else self.data
         self.arrays.append(np.ma.masked_invalid(data))
         self.artists.append(ax.imshow(self.arrays[0], origin='lower', interpolation='nearest'))
+        self.register_measurement(self.artists[0], header=None if external else self.header,
+                                  path=self.psf_path if external else self.current_path)
         prompt = ('Choose reference in the smaller PSF viewer' if self.psf_data is not None
                   and self.role.get() == 'PSF reference' else 'Click to select: '+self.role.get())
         ax.set_title('Target image\n'+prompt, fontsize=11)
@@ -593,6 +600,8 @@ class BinaryWorkspace(PlotControlsMixin):
                 limit = max(float(np.max(abs(values[key]))), 1e-8)
                 ax.imshow(values[key], origin='lower', cmap='RdBu_r', vmin=-limit, vmax=limit)
             else: self._fit_artists.append(ax.imshow(values[key], origin='lower', interpolation='nearest'))
+            self.register_measurement(ax.images[-1], header=self.header, path=self.current_path,
+                                      origin=values.get('origin', (0, 0)))
             ax.set_title(title, fontsize=11); ax.set_xlabel('Cutout x (pixels)', fontsize=9)
             ax.tick_params(labelsize=8)
             if previous_view is not None:

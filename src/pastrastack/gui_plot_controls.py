@@ -24,9 +24,30 @@ class PlotControlsMixin:
         install_plot_gestures(self.canvas)
         button = help_tip(ttk.Button(toolbar_frame, text='Save image', command=self.save_plot),
                           'Save the displayed plot. Right-drag to pan; scroll to zoom around the pointer.')
-        button.pack(side='left')
+        button.grid(row=0, column=0, sticky='w')
         self.navigation_buttons = {'Save image': button}
         self.navigation_hint = tk.StringVar(value='Right-drag to pan · Scroll to zoom')
+        from .gui_measure import ImageRuler
+        self.measure_enabled = tk.BooleanVar(value=False)
+        self.measure_mode = tk.StringVar(value='Free click')
+        self.measure_report = tk.StringVar(value='Measure distances on the image.')
+        self.ruler = ImageRuler(enabled=lambda: self.measuring() and not getattr(self, 'busy', False), mode=self.measure_mode.get,
+            report=self.measure_report.set, calibration=self.measure_calibration,
+            color=lambda: self.root.appearance_colors.get('accent', '#49ced0'))
+        ruler_controls = ttk.Frame(toolbar_frame)
+        ruler_controls.grid(row=1, column=0, sticky='ew', pady=(8, 0))
+        ruler_controls.columnconfigure(1, weight=1)
+        help_tip(ttk.Checkbutton(ruler_controls, text='Measure', variable=self.measure_enabled,
+                                command=self.toggle_measure),
+                 'Click two points in the same image. A third click starts a new measurement. '
+                 'Distances use displayed image pixels, including drizzle sampling; right-drag and scroll still navigate.').grid(row=0, column=0, sticky='w')
+        modes = ttk.Combobox(ruler_controls, textvariable=self.measure_mode, state='readonly',
+                            values=['Free click', 'Snap to centre'], width=14)
+        modes.grid(row=0, column=1, padx=5, sticky='ew')
+        modes.bind('<<ComboboxSelected>>', lambda event: self.ruler.clear())
+        ttk.Button(ruler_controls, text='Clear', width=5, command=self.ruler.clear).grid(row=0, column=2)
+        ttk.Label(ruler_controls, textvariable=self.measure_report, wraplength=310).grid(
+            row=1, column=0, columnspan=3, sticky='w', pady=(5, 0))
         controls = help_tip(ttk.LabelFrame(parent, text='Display', padding=10), display_tip or 'Display settings change the visualization only; saved pixel values stay unchanged.')
         self.display_controls = controls
         controls.grid(row=display_row, column=0, sticky='ew', pady=(6, 0))
@@ -106,6 +127,52 @@ class PlotControlsMixin:
         else:
             self._histogram = HistogramWindow(self)
 
+    def measuring(self):
+        return hasattr(self, 'measure_enabled') and self.measure_enabled.get()
+
+    def clear_measurement(self):
+        if hasattr(self, 'ruler'):
+            self.ruler.clear()
+
+    def register_measurement(self, image, **metadata):
+        if hasattr(self, 'ruler'):
+            self.ruler.register(image, **metadata)
+
+    def refresh_measurement(self):
+        if hasattr(self, 'ruler'):
+            self.ruler.refresh()
+
+    def toggle_measure(self):
+        if self.measuring():
+            self._navigation_pick.set(False)
+            if hasattr(self, 'removing_stars'):
+                self.removing_stars = False
+            if str(self.toolbar.mode) == 'pan/zoom':
+                self.toolbar.pan()
+            elif str(self.toolbar.mode) == 'zoom rect':
+                self.toolbar.zoom()
+        self.ruler.clear()
+        self.refresh_navigation()
+
+    def measure_calibration(self, metadata):
+        from .gui_measure import header_calibration
+        from pathlib import Path
+        path = metadata['path']
+        app = getattr(self, 'app', self)
+        astrometry = getattr(app, 'astrometry', None)
+        if path and astrometry is not None:
+            current = getattr(astrometry, 'current_path', None)
+            if current and Path(path).resolve() == Path(current).resolve() and astrometry.solution is not None:
+                return astrometry.solution.wcs, None
+            for target, (_, errors) in astrometry.cluster.applied.items():
+                if Path(path).resolve() == Path(target).resolve():
+                    return None, errors['calibration_scale']
+        captured = getattr(self, 'captured_calibration', None)
+        if captured and path and Path(path).resolve() == Path(captured['source']).resolve():
+            from astropy.io import fits
+            return header_calibration(fits.Header.fromstring(captured['header'], sep='\n'))
+        return header_calibration(metadata['header'])
+
     def navigate(self, mode):
         getattr(self.toolbar, mode)()
         if self.toolbar.mode:
@@ -114,6 +181,9 @@ class PlotControlsMixin:
 
     def select_mode(self):
         if self._navigation_pick.get():
+            if self.measuring():
+                self.measure_enabled.set(False)
+                self.ruler.clear()
             if str(self.toolbar.mode) == 'pan/zoom':
                 self.toolbar.pan()
             elif str(self.toolbar.mode) == 'zoom rect':

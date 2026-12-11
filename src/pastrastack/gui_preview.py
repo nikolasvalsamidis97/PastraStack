@@ -63,6 +63,8 @@ def preview(job):
             data[data >= saturation] = np.nan
         data = prepare(data, header, config, _copy=False)[0]
     catalog = detect_stars(data)
+    from .gui_measure import prepared_header
+    measurement_header = prepared_header(header, config).tostring(sep='\n')
     np.save(job['preview_path'], data)
     calibration_info = job.get('calibration_info')
     if not calibration_info or calibration_info.get('science_key') != name:
@@ -71,5 +73,6 @@ def preview(job):
     return {'kind': 'preview', 'preview_jobs': jobs, 'preview_selected': name,
             'source_path': str(selected[index] if isinstance(selected, list) else selected),
             'calibration_info': calibration_info,
+            'measurement_header': measurement_header,
             'index': index, 'count': shape[0], 'path': job['preview_path'],
             'stars': catalog.xy.tolist(), 'shape': list(data.shape)}

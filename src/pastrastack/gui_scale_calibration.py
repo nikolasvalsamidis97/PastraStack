@@ -81,6 +81,7 @@ class ClusterCalibration:
         o = self.owner
         errors = scales.apply_profile(profile, self.header())
         self.applied[o.current_path] = (profile, errors)
+        o.refresh_measurement()
         self.selected()
         o.status.set('Cluster scale imported. Angular separations are available in PSF fitting; sky position and north are not calibrated by this transfer.')
         binary = getattr(o.app, 'binary', None)

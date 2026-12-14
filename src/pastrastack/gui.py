@@ -385,7 +385,7 @@ class PastraStackApp(PlotControlsMixin):
         self.observation_selector.grid(row=0, column=1, columnspan=2, sticky='ew')
         self.observation_selector.bind('<<ComboboxSelected>>', self.choose_observation)
         groups_help = ('Try 5, auto, 100 or a range like 10-20. Auto checks for a quality drop '
-                       'and compares the stacked core with the top 5% before choosing how many frames to keep.')
+                       'and compares the stacked core with the top 5% after each additional frame.')
         help_tip(ttk.Label(row, text='Groups (% or auto)'), groups_help).grid(row=1, column=0, padx=(0, 4), pady=(8, 0))
         self.groups = tk.StringVar(value='5, 30, 100')
         self.groups_entry = entry(row, textvariable=self.groups, width=12)

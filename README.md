@@ -702,10 +702,12 @@ pastraPlot(image)
 
 Auto checks scored exposures in ranked order. It stops at the largest adjacent
 score drop of at least 12% of the top 5% mean score, leaving at least 5% on
-each side. Without a clear drop it considers all scored frames. It compares
-small aligned previews in 5% steps and at that limit, keeping the largest group
-that retains at least 95% of the top 5% core concentration. Concentration is the
-background-subtracted flux within 3 input pixels divided by that within 10.
+each side. Without a clear drop it considers all scored frames. Starting with
+the top 5%, Auto checks the cumulative aligned preview after **each added frame**
+through that limit. It keeps the largest group retaining at least 95% of the
+top 5% core concentration, even if an earlier group fell below the threshold.
+Concentration is the background-subtracted flux within 3 input pixels divided
+by that within 10.
 
 The width estimate is a separate diagnostic. It can change by more than 5%,
 especially for blended stars. Both measurements use previews before outlier
@@ -716,7 +718,12 @@ top 5% mean score. With no ranked frames, choose an explicit percentage.
 
 Requesting `groups="auto"` alone saves only the Auto stack. Inspect
 `result.saved_auto` to read the decision without computing a new stack.
-See the [selection trials](validation/AUTOMATIC_SELECTION.md) for examples.
+Opening results reuses the saved selection. To update an older result that
+used [5% steps](validation/AUTOMATIC_SELECTION.md), enter `auto` and click
+**Show / create groups** or call `result.update_auto()` to check every frame.
+This keeps the earlier FITS intact and saves the new group in
+`data/stack_auto_v2.fits`. Future opens use the updated image. Compact runs
+need the original exposures for this one-time calculation.
 
 Before reference selection or alignment, exposures with at least 99% exact zeros
 among their finite pixels are rejected as nearly blank. This catches zero-filled

@@ -15,7 +15,7 @@ from astropy.io import fits
 from astropy.table import Table
 
 from .alignment import AlignmentConfig, align, _align_frames
-from .auto_selection import AutoSelection, select_auto
+from .auto_selection import AUTO_VERSION, AutoSelection, select_auto
 from .calibration import _load_calibration
 from .observation import _observation_header
 from .psf import _automatic_psf, _save_psf
@@ -161,18 +161,31 @@ class StackResult:
     @property
     def saved_auto(self):
         """Read the saved Auto decision without loading pixels or creating a stack."""
-        path = self.output_dir/'data/stack_auto.fits'
-        return AutoSelection.from_header(fits.getheader(path)) if path.is_file() else None
+        return self._auto_product()[1]
+
+    def _auto_product(self, update=False):
+        """Resolve the saved file and its decision together, never replace old work."""
+        data = self.output_dir/'data'
+        updated = data/f'stack_auto_v{AUTO_VERSION}.fits'
+        path = updated if updated.is_file() else data/'stack_auto.fits'
+        decision = AutoSelection.from_header(fits.getheader(path)) if path.is_file() else None
+        if update and decision is not None and decision.version < AUTO_VERSION:
+            return updated, None
+        return path, decision
 
     @property
     def auto_image(self):
         """Load or calculate the automatic selection. See image.auto_selection for details."""
         return self._auto_group(create=True)
 
-    def _auto_group(self, *, create):
+    def update_auto(self):
+        """Create Auto with the current algorithm, preserving any earlier FITS."""
+        return self._auto_group(create=True, update=True)
+
+    def _auto_group(self, *, create, update=False):
         if self._closed:
             raise ValueError('StackResult is closed; reopen the saved run')
-        decision = self.saved_auto
+        path, decision = self._auto_product(update)
         if decision is None:
             if not create:
                 raise FileNotFoundError('Auto has not been saved for this observation.')
@@ -181,7 +194,7 @@ class StackResult:
         high = 100*decision.count/len(self.ranked_indices)
         with _progress_scope(group=f'Auto · {decision.count}/{len(self.ranked_indices)} frames',
                              auto_stage='combine'):
-            return self._group_impl(0., high, create=create, auto=decision)
+            return self._group_impl(0., high, create=create, auto=decision, auto_path=path)
 
     @property
     def saved_groups(self):
@@ -201,7 +214,7 @@ class StackResult:
         with _progress_scope(group=f'{low:g}–{high:g}%'):
             return self._group_impl(low, high, create=create)
 
-    def _group_impl(self, low, high, *, create=True, auto=None):
+    def _group_impl(self, low, high, *, create=True, auto=None, auto_path=None):
         if self._closed:
             raise ValueError('StackResult is closed; reopen the saved run')
         n = len(self.ranked_indices)
@@ -210,8 +223,7 @@ class StackResult:
         start, stop = (0, auto.count) if auto else (math.ceil(n*low/100), math.ceil(n*high/100))
         if start == stop:
             raise ValueError(f'No exposures in {low:g}–{high:g}% of {n} accepted frames')
-        label = 'auto' if auto else f'{low:.17g}_{high:.17g}'
-        path = self.output_dir / 'data' / f'stack_{label}.fits'
+        path = auto_path or self.output_dir / 'data' / f'stack_{low:.17g}_{high:.17g}.fits'
         if not path.exists():
             if not create:
                 raise FileNotFoundError(f'{low:g}–{high:g}% is not saved. Explicitly request a new group to calculate it.')

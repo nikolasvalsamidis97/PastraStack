@@ -70,10 +70,55 @@ def test_smooth_decline_uses_concentration(tmp_path):
     with stack(cube,output_dir=tmp_path,verbose=False,groups=[5,'auto',100]) as result:
         decision = result.saved_auto
         assert decision.gap is None
-        assert 5 < decision.count < 50
+        assert decision.count == 19  # A 5-point grid would stop at 15.
         assert -5 <= decision.concentration_change_pct <= 0
         assert decision.width_change_pct > 0
         assert result.saved_groups == [(0.,5.),(0.,100.)]
+
+
+def test_auto_checks_every_prefix_even_after_a_temporary_dip(tmp_path, monkeypatch):
+    from pastrastack import auto_selection
+    # 203 frames have an 11-frame baseline. After a dip, frame 16 recovers
+    # exactly to the threshold between the 7% and 8% boundaries.
+    cube = np.stack([star()]*203)
+    with stack(cube,output_dir=tmp_path,verbose=False,storage='cached') as result:
+        checked = []
+        def fraction(*args):
+            rank = 11 + len(checked)
+            checked.append(rank)
+            return {11: 1., 12: .96, 16: .95}.get(rank, .94)
+        monkeypatch.setattr(auto_selection, '_concentration', fraction)
+        image = result.auto_image
+        assert checked == list(range(11,204))
+        assert image.auto_selection.count == 16
+        assert image.percentage_range == (0., 1600/203)
+        np.testing.assert_array_equal(image.frame_indices, result.ranked_indices[:16])
+
+
+def test_legacy_auto_updates_only_on_request_and_preserves_old_file(tmp_path):
+    from pastrastack.gui_worker import saved_stack_label
+    source = tmp_path/'source.fits'
+    fits.writeto(source, np.stack([star(sigma=s) for s in np.linspace(1.35,3.15,100)]))
+    folder = tmp_path/'output'
+    with stack(source,output_dir=folder,verbose=False) as result:
+        old = result.group[15].path.rename(folder/'data/stack_auto.fits')
+    with fits.open(old,mode='update') as hdus:
+        hdus[0].header.update(AUTOVER=1, AUTON=100, AUTOGAP=0, AUTOCONC=-3.)
+    original = old.read_bytes()
+    job = dict(action='open',path=str(folder),groups='auto')
+    assert run_job(job)['images'][0]['frames'] == 15
+    updated = old.with_name('stack_auto_v2.fits')
+    assert not updated.exists()
+    assert run_job(job | {'create_groups': True})['images'][0]['frames'] == 19
+    assert fits.getheader(updated)['AUTOVER'] == 2
+    assert old.read_bytes() == original
+    assert saved_stack_label(old,'') == 'Auto (5% steps)'
+    assert saved_stack_label(updated,'') == 'Auto'
+    source.unlink()
+    with StackResult.open(folder,verbose=False) as saved:
+        assert saved.saved_auto.count == 19
+        assert saved.update_auto().path == saved.auto_image.path == updated
+    assert run_job(job)['diagnostics']['thresholds'][0]['count'] == 19
 
 
 def test_no_alignment_never_includes_unranked_exposures(tmp_path):

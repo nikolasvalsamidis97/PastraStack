@@ -110,6 +110,13 @@ def selected_options(options, selection):
     return {'config': config, 'reference_index': selection['reference_index']}
 
 
+def saved_stack_label(path, fallback):
+    """Distinguish earlier Auto files retained alongside a per-frame selection."""
+    if path.stem == 'stack_auto' and path.with_name('stack_auto_v2.fits').is_file():
+        return 'Auto (5% steps)'
+    return 'Auto' if path.stem.startswith('stack_auto') else fallback
+
+
 def parse_groups(text):
     """Validate percentage selections before any potentially expensive work."""
     groups = [part.strip() for part in text.split(',') if part.strip()]
@@ -291,7 +298,7 @@ def run_job(job, progress=None):
     for index, group in enumerate(groups):
         with _progress_scope(group_index=index+1, group_count=len(groups)):
             if group.lower() == 'auto':
-                selected = result._auto_group(create=create_groups)
+                selected = result.update_auto() if create_groups else result._auto_group(create=False)
             elif create_groups:
                 selected = result.lucky_image if group.lower().startswith('lucky') else result.group[group]
             else:
@@ -313,6 +320,9 @@ def run_job(job, progress=None):
         if selected.auto_selection:
             info['title'] = f'Auto · top {hi:.4g}%'
             info['auto_summary'] = selected.auto_selection.summary
+            if selected.auto_selection.version == 1:
+                info['title'] += ' (5% steps)'
+                info['auto_summary'] += ' Use Show / create groups with auto to check each frame.'
         images.append(info)
         if progress and index+1 < len(groups):
             progress.display(index+1, len(groups))

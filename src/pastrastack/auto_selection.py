@@ -8,6 +8,8 @@ import numpy as np
 from .diagnostics import star_width
 from .resampling import resample_frame
 
+AUTO_VERSION = 2
+
 
 @dataclass(frozen=True)
 class AutoSelection:
@@ -17,9 +19,10 @@ class AutoSelection:
     gap: int | None
     concentration_change_pct: float | None
     width_change_pct: float | None
+    version: int = AUTO_VERSION
 
     def write_header(self, header):
-        header['AUTOVER'] = (1, 'Auto selection algorithm version')
+        header['AUTOVER'] = (self.version, 'Auto selection algorithm version')
         header['AUTON'] = (self.scored, 'Frames with measured quality')
         header['AUTOGAP'] = (self.gap or 0, 'Rank before quality gap, 0 if none')
         if self.concentration_change_pct is not None:
@@ -30,13 +33,14 @@ class AutoSelection:
         if self.concentration_change_pct is None:
             header.add_history('Core unavailable. Require mean score >=90% of top 5% mean.')
         else:
+            header.add_history('Check every ranked prefix from the top 5% through the limit.')
             header.add_history('Require >=95% of top 5% concentration at radii 3/10 input px.')
             header.add_history('Widths and concentration use previews before outlier rejection.')
 
     @classmethod
     def from_header(cls, header):
         return cls(header['NCOMBINE'], header['AUTON'], header['AUTOGAP'] or None,
-                   header.get('AUTOCONC'), header.get('AUTOFWHM'))
+                   header.get('AUTOCONC'), header.get('AUTOFWHM'), header.get('AUTOVER', 1))
 
     @property
     def summary(self):
@@ -77,18 +81,25 @@ def _patch(result, read, rank, x, y, side):
     return tuple(np.asarray(a, np.float32) for a in pair)
 
 
-def _concentration(image, radii):
-    sky = image[radii>=13]
-    if not np.isfinite(sky).any():
-        return None
-    signal = image - np.nanmedian(sky)
-    core = signal[radii<=3]
-    outer = signal[radii<=10]
+def _concentration(image, sky_mask, core_mask, outer_mask):
+    sky = image[sky_mask]
+    if not np.isfinite(sky).all():
+        sky = sky[np.isfinite(sky)]
+        if not sky.size:
+            return None
+    # Boolean indexing already made a copy, so partition it in place.
+    background = np.median(sky, overwrite_input=True)
+    core = image[core_mask] - background
+    outer = image[outer_mask] - background
     # Sparse drizzle holes can masquerade as changes in concentration.
-    if any(np.isfinite(a).mean() < .95 for a in (core, outer)):
-        return None
-    flux = np.nansum(outer)
-    fraction = np.nansum(core)/flux if flux > 0 else 0
+    if not np.isfinite(outer).all():
+        for pixels in (core, outer):
+            missing = ~np.isfinite(pixels)
+            if missing.sum() > .05*pixels.size:
+                return None
+            pixels[missing] = 0.
+    flux = outer.sum()
+    fraction = core.sum()/flux if flux > 0 else 0
     return float(fraction) if np.isfinite(fraction) and fraction > 0 else None
 
 
@@ -135,9 +146,11 @@ def select_auto(result):
         return score_only()
     yy,xx = np.indices((side,side))-radius
     radii = np.hypot(xx,yy)*scale
+    masks = (radii>=13, radii<=3, radii<=10)
     total = np.zeros((side,side))
     weights = np.zeros_like(total)
-    steps = {math.ceil(n*p/100) for p in range(5,101,5)} | {limit}
+    image = np.empty_like(total)
+    chosen = np.empty_like(total)
     source = prepared_source(result) if result.storage=='compact' else nullcontext()
     stage = 'Checking Auto core previews'
     result._report(stage, 0, limit)
@@ -149,17 +162,20 @@ def select_auto(result):
             k = i+1
             if k%32==0 or k==limit:
                 result._report(stage, k, limit)
-            if k not in steps:
+            if k < first:
                 continue
-            image = np.divide(total, weights, out=np.full_like(total,np.nan), where=weights>1e-8)
-            fraction = _concentration(image, radii)
+            image.fill(np.nan)
+            np.divide(total, weights, out=image, where=weights>1e-8)
+            fraction = _concentration(image, *masks)
             if k == first:
                 if fraction is None:
                     return score_only()
                 initial = fraction
                 initial_width = _width(image, scale)
+            # A later exposure can restore concentration after a temporary dip.
             if fraction is not None and fraction >= .95*initial:
-                count, chosen, final = k, image, fraction
+                count, final = k, fraction
+                chosen[:] = image
     width = _width(chosen, scale)
     change = 100*(width/initial_width-1) if width and initial_width else None
     return AutoSelection(count, n, gap, 100*(final/initial-1), change)

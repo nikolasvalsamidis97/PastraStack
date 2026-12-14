@@ -10,6 +10,7 @@ import numpy as np
 from .gui_tooltips import help_tip
 from .gui_shell import Card
 from .gui_plot_controls import PlotControlsMixin
+from .gui_worker import saved_stack_label
 
 
 # Tk 8.6's macOS chooser can abort the process when a compound extension
@@ -289,7 +290,7 @@ class BinaryWorkspace(PlotControlsMixin):
             self.images[path] = f'{Path(path).parent.parent.name} · {info["title"]}'
         for folder in result['jobs'].values():
             for path in sorted((Path(folder)/'data').glob('stack_*.fits')):
-                label = 'Auto' if path.stem == 'stack_auto' else path.stem
+                label = saved_stack_label(path, path.stem)
                 self.images.setdefault(str(path.resolve()), f'{Path(folder).name} · {label}')
         self.update_selector()
         if self.current_path is None and self.images:

@@ -177,10 +177,9 @@ def run_job(job, progress=None):
         options = dict(job.get('options', {}))
         psf_image = None
         if job.get('psf_path'):
-            from .measurement_batch import psf_sampling
+            from .measurement_batch import check_psf_filters, psf_filter, psf_sampling
             psf_image, psf_header = fits.getdata(job['psf_path'], header=True)
-            if header.get('FILTER') and psf_header.get('FILTER') and str(header['FILTER']).strip().lower() != str(psf_header['FILTER']).strip().lower():
-                raise ValueError('PSF and target filters differ.')
+            check_psf_filters(psf_filter(job['path'], header), psf_filter(job['psf_path'], psf_header))
             if options.get('psf_scale_ratio') is None:
                 options['psf_scale_ratio'] = psf_sampling(header, psf_header)
         result = fit_binary(image, job['components'], job['psf_xy'], psf_image=psf_image,

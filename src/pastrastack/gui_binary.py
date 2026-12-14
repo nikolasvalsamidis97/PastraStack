@@ -90,6 +90,8 @@ class BinaryWorkspace(PlotControlsMixin):
         reference_button = help_tip(ttk.Button(controls, text='Choose PSF file…', command=self.open_psf),
             'Open a reference FITS image with the same pixel sampling, filter and similar observing conditions. Click its star in the collapsible viewer over the target preview.')
         reference_button.grid(row=2,column=1,sticky='ew',padx=(3,0))
+        self.reference_button = reference_button
+        self.target_filter = ''
         same_button = ttk.Button(controls, text='PSF from this image', command=self.same_psf)
         same_button.grid(row=3,column=0,columnspan=2,sticky='ew',pady=6)
         classification = ttk.Frame(controls)
@@ -386,9 +388,16 @@ class BinaryWorkspace(PlotControlsMixin):
             raise ValueError('Choose a two-dimensional stacked FITS image.')
         return data, header
 
+    def set_target_filter(self, band):
+        self.target_filter = band
+        label = f'Choose {band} PSF…' if band and len(band) <= 7 else 'Choose PSF file…'
+        self.reference_button.configure(text=label)
+
     def load(self, path):
+        from .measurement_batch import psf_filter
         try:
             data, header = self.read_image(path)
+            band = psf_filter(path, header)
         except (OSError, ValueError) as exc:
             messagebox.showerror('Cannot load image', str(exc), parent=self.app.root); return
         self.current_path = str(Path(path).resolve())
@@ -400,6 +409,7 @@ class BinaryWorkspace(PlotControlsMixin):
             name, suffix = f'{base}_{suffix}', suffix+1
         self.system_id.set(name)
         self.data, self.header = data, header
+        self.set_target_filter(band)
         self._selection_views = {}
         self._selection_source = None
         self.psf_data = self.psf_path = self.psf_header = None
@@ -420,7 +430,9 @@ class BinaryWorkspace(PlotControlsMixin):
 
     def open_psf(self):
         if self.busy or self.data is None: return
-        path = filedialog.askopenfilename(parent=self.app.root, title='Choose empirical PSF reference',
+        from .measurement_batch import check_psf_filters, psf_filter
+        title = f'Choose a {self.target_filter} PSF reference' if self.target_filter else 'Choose empirical PSF reference'
+        path = filedialog.askopenfilename(parent=self.app.root, title=title,
             initialdir=self.app.history.start('psf'), filetypes=_FITS_FILETYPES)
         if not path: return
         if str(Path(path).resolve()) == self.current_path:
@@ -428,9 +440,7 @@ class BinaryWorkspace(PlotControlsMixin):
             return
         try:
             data, header = self.read_image(path)
-            f1, f2 = self.header.get('FILTER'), header.get('FILTER')
-            if f1 and f2 and str(f1).strip().lower() != str(f2).strip().lower():
-                raise ValueError('Reference and target FILTER values differ; use the same filter.')
+            check_psf_filters(self.target_filter, psf_filter(path, header))
         except (OSError, ValueError) as exc:
             messagebox.showerror('Cannot load PSF', str(exc), parent=self.app.root); return
         self.psf_data, self.psf_path, self.psf_header = data, str(Path(path).resolve()), header

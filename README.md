@@ -213,7 +213,10 @@ a marker clears the previous measurement.
    and click an isolated star in the same preview. Alternatively,
    **Choose PSF file…** opens a separate stacked reference-star image in the inset;
    click the star there. Use the same filter and similar observing conditions.
-   PastraStack checks FILTER when available. Check the filter yourself if it is missing.
+   The chooser shows the target filter when known, for example **Choose SDSSz PSF…**.
+   PastraStack checks `FILTER` and `FILTER1` and recognises SDSS labels in filenames,
+   including the original input name recorded for a saved stack. A mismatch leaves
+   your markers and previous reference intact. Verify unlabelled files yourself.
    Leave **Automatic** selected and click **Measure system**. You can also
    select the reference first and then mark A and B. For triples, also mark C.
 

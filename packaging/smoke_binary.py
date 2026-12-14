@@ -33,6 +33,7 @@ def main():
         header = w.to_header()
         header['ASTSERR'] = .00001; header['ASTNERR'] = .005; header['ASTSCALE'] = .05
         header['ASTCAT'] = 'Gaia DR3'
+        header['FILTER1'] = 'SDSS z'
         matches = Table(dict(image_index=[1], source_id=[6000000000000000001],
                              x=[156.23], y=[149.65], sigma_px=[.05], gaia_ra=[20.],
                              gaia_dec=[30.], residual_arcsec=[.03]))
@@ -139,6 +140,16 @@ def main():
         assert picker.body.winfo_ismapped()
         np.testing.assert_allclose(picker.ax.get_xlim(), [30, 55])
         assert picker.panel.winfo_x()+picker.panel.winfo_width() <= b.selection_pane.winfo_width()
+        # A bad replacement must leave the entire measurement setup intact.
+        wrong = folder/'reference_SDSSi__000.fits'
+        fits.writeto(wrong, reference_image)
+        before = b.points.copy()
+        assert 'SDSSz' in b.reference_button.cget('text')
+        with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=str(wrong)):
+            b.open_psf()
+        error = errors.pop()
+        assert 'SDSSz' in error and 'SDSSi' in error
+        assert b.psf_path == str(external.resolve()) and b.points == before
         # Reloading and cancellation retain the current reference selection.
         with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=''):
             b.open_psf()

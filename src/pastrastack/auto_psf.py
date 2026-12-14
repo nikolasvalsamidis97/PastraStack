@@ -216,8 +216,10 @@ def automatic_fit(image, components, psf_xy, *, psf_image, psf_scale_ratio,
         trials.append((result, energy, error))
     stage('Checking companion evidence…')
     if not trials:
-        raise PSFFitError('Unreliable fit. No trial converged safely. '+reasons[0]+
-                          ' Check the markers and reference, or try Advanced settings.')
+        hint = ('Check the markers and use an isolated reference in the same filter. '
+                'If you know both pixel sizes, enter their ratio in Advanced settings.'
+                if source == 'profile estimate' else 'Check the markers and reference.')
+        raise PSFFitError('Unreliable fit. No trial converged safely. '+reasons[0]+' '+hint)
     result, energy, error = min(trials, key=lambda t: np.mean(t[2]**2))
     # Refit the brighter component(s), allowing position, amplitude and width
     # to readjust. A triple must support each of the two fainter stars.

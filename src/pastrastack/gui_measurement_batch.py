@@ -92,19 +92,23 @@ class MeasurementBatchWindow:
         if self.owner.busy or not self.tree.selection(): return
         job = self.jobs[int(self.tree.selection()[0])]
         b = self.owner
-        from .measurement_batch import system_type, file_stamp
+        from .measurement_batch import system_type, file_stamp, psf_filter, check_psf_filters
         try:
             kind = system_type(job['system_type'])
             data, header = b.read_image(job['source_file'])
-            psf_path = job.get('psf_source_file')
+            band = psf_filter(job['source_file'], header)
+            psf_path = job.get('psf_source_file') if kind != 'wide_binary' else None
             if psf_path and Path(psf_path).resolve() == Path(job['source_file']).resolve():
                 psf_path = None
             psf, psf_header = b.read_image(psf_path) if psf_path else (None, None)
+            if psf_path:
+                check_psf_filters(band, psf_filter(psf_path, psf_header))
             if job.get('source_stamp') and list(job['source_stamp']) != file_stamp(job['source_file']):
                 raise ValueError('This source changed on disk. Open it again and create a fresh job.')
         except (ValueError, OSError) as exc:
             messagebox.showerror('Cannot edit job', str(exc), parent=self.window); return
         b.current_path = job['source_file']; b.data, b.header = data, header
+        b.set_target_filter(band)
         b.images[b.current_path] = Path(b.current_path).name; b.update_selector()
         b.selected.set(next(k for k, v in b.labels.items() if v == b.current_path))
         b.psf_path, b.psf_data, b.psf_header = psf_path, psf, psf_header

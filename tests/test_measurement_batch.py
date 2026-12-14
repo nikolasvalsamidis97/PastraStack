@@ -228,3 +228,40 @@ def test_automatic_batch_preserves_estimate_warning_and_review_status(tmp_path):
     assert row['psf_scale_ratio'] == pytest.approx(.5)
     assert row['separation_pixel'] == pytest.approx(np.linalg.norm(xy[0]-xy[1]), abs=.02)
     assert row['brightness_ratio'] == pytest.approx(1/3, abs=.004)
+
+
+def test_saved_group_checks_original_filter_in_batch_and_worker(tmp_path):
+    import json
+    from pastrastack.gui_worker import run_job
+    from pastrastack.measurement_batch import psf_filter
+
+    data, xy, job = image_fixture(tmp_path, wide=False)
+    target = tmp_path/'stack_0_5.fits'
+    Path(job['source_file']).rename(target)
+    reference = tmp_path/'TDRIZZLE_0100_0439_J045041_SDSSi__000.fits'
+    fits.writeto(reference, data)
+    metadata = tmp_path/'processing.json'
+    metadata.write_text(json.dumps({'source': '/moved/HIP_16945_SDSSz.fits'}))
+    assert psf_filter(target, fits.getheader(target)) == 'SDSSz'
+    job.update(source_file=str(target), psf_source_file=str(reference))
+    outcome = run_measurements([job])
+    message = outcome.statuses[0]['message']
+    assert 'SDSSz' in message and 'SDSSi' in message
+    with pytest.raises(PSFFitError, match='SDSSz.*SDSSi'):
+        run_job(dict(action='binary_psf', path=str(target), psf_path=str(reference),
+                     components=xy.tolist(), psf_xy=[200, 190], options=dict(automatic=True)))
+
+
+def test_reference_filter_fallbacks(tmp_path):
+    from pastrastack.measurement_batch import psf_filter, check_psf_filters
+
+    target = tmp_path/'stack_auto.fits'
+    (tmp_path/'processing.json').write_text('{"source": "<array>"}')
+    fits.Header({'FILTER1': 'SDSS z'}).totextfile(tmp_path/'observation_header.txt')
+    assert psf_filter(target, fits.Header()) == 'SDSSz'
+    ref = tmp_path/'REF_SDSSz__000.fits'
+    check_psf_filters('SDSSz', psf_filter(ref, fits.Header()))
+    assert psf_filter(tmp_path/'unlabelled.fits', fits.Header()) == ''
+    check_psf_filters('SDSSz', '')
+    with pytest.raises(ValueError, match='disagree'):
+        psf_filter(ref, fits.Header({'FILTER': 'SDSSi'}))

@@ -28,6 +28,35 @@ FIELDS = ['system_id', 'source_file', 'system_type', 'pixel_origin', 'x1', 'y1',
           'psf_source_file', 'psf_x', 'psf_y', *DEFAULTS, 'calibration_header', 'calibration_references', 'source_stamp']
 
 
+def psf_filter(path, header):
+    """Recover the observing band of a FITS image or an older saved group."""
+    from .auto_calibration import _effective_header
+    from .scale_calibration import observation_header
+
+    path = Path(path)
+    metadata = path.parent / 'processing.json'
+    if path.stem.startswith('stack_') and metadata.is_file():
+        # Only read the local sidecars. A moved stack can retain the original
+        # input filename even when that file is no longer accessible.
+        header = observation_header(path, header)
+        try:
+            with metadata.open(encoding='utf-8') as stream:
+                info = json.load(stream)
+        except (OSError, ValueError):
+            info = {}
+        source = info.get('source') if isinstance(info, dict) else None
+        if isinstance(source, str) and source and source != '<array>':
+            path = Path(source.replace('\\', '/'))
+    return str(_effective_header(header, path).get('FILTER') or '').strip()
+
+
+def check_psf_filters(target, reference):
+    """Reject known mismatches. Missing labels cannot establish compatibility."""
+    if target and reference and target.casefold() != reference.casefold():
+        raise PSFFitError(f'The target uses {target} and this reference uses {reference}. '
+                          f'Choose an isolated star observed through {target}.')
+
+
 def psf_sampling(target_header, reference_header, *, target_scale=None):
     """Angular width of one reference pixel in output pixels, if known."""
     from .single_image import header_pixel_scale
@@ -226,12 +255,11 @@ def run_measurements(jobs, *, cancel=None, progress=None):
                 psf_source = job.get('psf_source_file', '')
                 if kind != 'wide_binary' and psf_source and Path(psf_source).resolve() != Path(source).resolve():
                     psf, psf_header = fits.getdata(psf_source, header=True, memmap=False)
+                    check_psf_filters(psf_filter(source, header), psf_filter(psf_source, psf_header))
                     if options['psf_scale_ratio'] is None:
                         target = (fits.Header.fromstring(job['calibration_header'], sep='\n')
                                   if job.get('calibration_header') else header)
                         options['psf_scale_ratio'] = psf_sampling(target, psf_header)
-                    a, b = header.get('FILTER'), psf_header.get('FILTER')
-                    if a and b and str(a).strip().lower() != str(b).strip().lower(): raise PSFFitError('PSF and target filters differ.')
                 def report(value):
                     if progress: progress(dict(index=index, total=len(jobs), **identity, status='running', preview=value))
                 psf_xy = None if kind == 'wide_binary' else (job['psf_x'], job['psf_y'])

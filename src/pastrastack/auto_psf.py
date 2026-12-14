@@ -200,7 +200,7 @@ def automatic_fit(image, components, psf_xy, *, psf_image, psf_scale_ratio,
     options = dict(**plan, comparison_region=(lo, hi), psf_image=psf_image,
                    max_nfev=max_nfev, cancel=cancel)
     trials = []
-    reasons = []
+    rejected = {}
     filters = (core, 2*core, 0.)
     for index, fwhm in enumerate(filters, 1):
         stage(f'Trial {index}/{len(filters)} · '+(f'High-pass {fwhm:g} px' if fwhm else 'Unfiltered'))
@@ -210,16 +210,19 @@ def automatic_fit(image, components, psf_xy, *, psf_image, psf_scale_ratio,
             result, raw = _fit_components(image, positions, point, highpass_fwhm=fwhm,
                                           progress=preview if progress else None, **options)
         except (PSFFitError, np.linalg.LinAlgError) as exc:
-            reasons.append(f'FWHM {fwhm:g} px · {exc}')
+            label = f'High-pass {fwhm:g} px' if fwhm else 'Unfiltered'
+            rejected.setdefault(str(exc), []).append(label)
             continue
         energy, error = compare(raw)
         trials.append((result, energy, error))
+    reasons = [f'{", ".join(labels)} · {reason}' for reason, labels in rejected.items()]
     stage('Checking companion evidence…')
     if not trials:
         hint = ('Check the markers and use an isolated reference in the same filter. '
                 'If you know both pixel sizes, enter their ratio in Advanced settings.'
                 if source == 'profile estimate' else 'Check the markers and reference.')
-        raise PSFFitError('Unreliable fit. No trial converged safely. '+reasons[0]+' '+hint)
+        raise PSFFitError('Unreliable fit. No trial converged safely.\n\n'
+                          +'\n'.join(reasons)+'\n\n'+hint)
     result, energy, error = min(trials, key=lambda t: np.mean(t[2]**2))
     # Refit the brighter component(s), allowing position, amplitude and width
     # to readjust. A triple must support each of the two fainter stars.

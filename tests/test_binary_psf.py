@@ -277,3 +277,45 @@ def test_automatic_checks_edges_and_cancels_between_trials():
 
     with pytest.raises(PSFFitError, match='cancelled'):
         fit_binary(image, xy, ref, automatic=True, progress=report, cancel=cancel)
+
+
+def test_resampled_width_preserves_subpixel_origin_after_stalled_trial(monkeypatch):
+    from pastrastack import binary_psf
+
+    ref = np.array([59.39, 60.41])
+    xy = np.array([[45.3, 54.4], [63.6, 62.7]])
+    y, x = np.indices((120, 120))
+
+    def star(point, width):
+        return np.exp(-((x-point[0])**2 + (y-point[1])**2)/(2*width**2))
+
+    reference = 2500 * star(ref, 2.)
+    image = 900 * star(xy[0], 5.2) + 180 * star(xy[1], 5.2)
+    solve = binary_psf.least_squares
+    budgets = []
+
+    def stall_first(fun, initial, **options):
+        budgets.append(options['max_nfev'])
+        if len(budgets) == 1:
+            options['max_nfev'] = 1
+        return solve(fun, initial, **options)
+
+    monkeypatch.setattr(binary_psf, 'least_squares', stall_first)
+    result, _ = binary_psf._fit_components(
+        image, xy+.2, ref, psf_image=reference, psf_scale_ratio=2.,
+        radius=17, fit_radius=25, highpass_fwhm=12., search_radius=5.,
+        fit_psf_width=True, max_nfev=100, progress=None, cancel=None,
+        comparison_region=(np.array([10, 15]), np.array([100, 105])))
+    assert len(budgets) == 2 and 0 < budgets[1] < 99
+    assert result.metadata['width_profile_restart']
+    np.testing.assert_allclose(result.positions, xy, atol=.01)
+    assert result.psf_width_scale == pytest.approx(1.3, abs=.005)
+    assert result.amplitudes[1]/result.amplitudes[0] == pytest.approx(.2, abs=.001)
+
+
+def test_automatic_reports_each_rejected_trial_without_accepting_partial_fit():
+    image, xy, _, ref = scene()
+    with pytest.raises(PSFFitError, match='No trial converged') as error:
+        fit_binary(image, xy+.2, ref, automatic=True, max_nfev=1)
+    assert str(error.value).count('High-pass') == 2
+    assert 'Unfiltered' in str(error.value)

@@ -227,7 +227,10 @@ a marker clears the previous measurement.
    An estimated ratio always requires review and cannot calibrate the sky.
 
    The fitter tries two high-pass widths and an unfiltered fit, each with a
-   shared PSF width. It compares all surviving models with one common filter
+   shared PSF width. If a filtered trial stalls, PastraStack tests other
+   widths with the positions held fixed and recalculates the fluxes. It then
+   refits all parameters together within the original evaluation budget and
+   bounds. It compares all surviving models with one common filter
    and the same pixels around each marker. It also refits without each fainter
    star to check how much the companion improves the model.
 

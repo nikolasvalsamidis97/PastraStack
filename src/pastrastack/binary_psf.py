@@ -15,7 +15,7 @@ import numpy as np
 from astropy.table import Table
 from scipy.fft import next_fast_len
 from scipy.ndimage import gaussian_filter, fourier_shift, map_coordinates, spline_filter
-from scipy.optimize import least_squares, nnls
+from scipy.optimize import least_squares, minimize_scalar, nnls
 
 
 class PSFFitError(ValueError):
@@ -252,7 +252,7 @@ def _fit_components(image, components, psf_xy, *, psf_image, radius, fit_radius,
         # Pad before spline filtering so the stamp boundary has zero exterior.
         coeff = spline_filter(np.pad(template, 4), order=3)
         grid = np.indices((2*extent+1, 2*extent+1), dtype=float)-extent
-        offset = (point-[rx, ry])[::-1, None, None]
+        offset = (point-[rx, ry])[::-1, None, None]*psf_scale_ratio
         source_centre = stamp_radius+4+offset
 
     @lru_cache(maxsize=2)
@@ -330,8 +330,42 @@ def _fit_components(image, components, psf_xy, *, psf_image, radius, fit_radius,
                 last_event = now
         return residual[valid]
 
-    fitted = least_squares(evaluate, params, bounds=(lower, upper), x_scale='jac',
-                           max_nfev=max_nfev, ftol=1e-9, xtol=1e-9, gtol=1e-9)
+    def solve(start, budget):
+        return least_squares(evaluate, start, bounds=(lower, upper), x_scale='jac',
+                             max_nfev=budget, ftol=1e-9, xtol=1e-9, gtol=1e-9)
+
+    # Width and flux can trade off in a broad halo. For slow automatic
+    # high-pass trials, hold the provisional positions fixed and solve the
+    # linear fluxes at each candidate width. Only the subsequent full joint
+    # solve can supply a measurement, its bounds check and its covariance.
+    profile_width = (comparison_region is not None and fit_psf_width
+                     and highpass_fwhm > 0 and max_nfev >= 100)
+    fitted = solve(params, 32 if profile_width else max_nfev)
+    restarted = False
+    if profile_width and fitted.status == 0:
+        start = fitted.x.copy()
+        provisional = start[:-1].reshape(n, 3)[:, 1:].copy()
+        best_cost = fitted.cost
+        observed = target[valid]
+
+        def profile(width):
+            nonlocal calls, best_cost, restarted
+            if cancel is not None and cancel.is_set():
+                raise PSFFitError('PSF fitting cancelled.')
+            columns = np.array([filtered(t)[valid] for t in templates(provisional, width)]).T
+            flux, norm = nnls(columns, observed)
+            calls += 1
+            cost = .5*norm**2
+            if cost < best_cost:
+                start[:-1:3] = flux
+                start[-1] = width
+                best_cost = cost
+                restarted = True
+            return cost
+
+        scan = minimize_scalar(profile, bounds=width_bounds, method='bounded',
+                               options={'xatol': 1e-5, 'maxiter': 24})
+        fitted = solve(start, max_nfev-fitted.nfev-scan.nfev)
     if not fitted.success:
         raise PSFFitError('The fit did not converge. Improve the component guesses or PSF reference and try again.')
     p = fitted.x
@@ -371,6 +405,7 @@ def _fit_components(image, components, psf_xy, *, psf_image, radius, fit_radius,
     result.metadata.update(search_radius_pixel=search_radius, fit_radius_pixel=fit_radius, psf_scale_ratio=psf_scale_ratio,
                            psf_scale_assumed=assumed_scale, valid_pixel_count=valid_count,
                            fit_psf_width=bool(fit_psf_width), psf_width_bounds=width_bounds,
+                           width_profile_restart=restarted,
                            uncertainty_model='formal; independent residuals; common PSF family'+
                            ('; fitted shared-width covariance included' if fit_psf_width else '; fixed width'))
     if progress is not None:

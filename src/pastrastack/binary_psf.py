@@ -114,10 +114,28 @@ def _fit_region(shape, positions, margin):
     return np.maximum(lo, 0), np.minimum(hi, shape[::-1])
 
 
+def _highpass(valid, highpass_fwhm):
+    sigma = highpass_fwhm / np.sqrt(8*np.log(2))
+
+    # Normalized convolution with identical support for data and every model.
+    # Masked pixels contribute neither zeros nor flux to adjacent samples.
+    support = gaussian_filter(valid.astype(float), sigma) if sigma and not valid.all() else None
+
+    def filtered(values):
+        if not sigma:
+            return values
+        if support is None:
+            return values-gaussian_filter(values, sigma)
+        smooth = gaussian_filter(np.where(valid, values, 0.), sigma)
+        return values-np.divide(smooth, support, out=np.zeros_like(smooth), where=support > 0)
+
+    return filtered
+
+
 def fit_binary(image, components, psf_xy, *, psf_image=None, radius=20,
                fit_radius=20, psf_scale_ratio=None,
                highpass_fwhm=10., search_radius=4., max_nfev=250,
-               fit_psf_width=False, progress=None, cancel=None):
+               fit_psf_width=False, progress=None, cancel=None, automatic=False):
     """Fit two or three stars using one isolated empirical reference star.
 
     Components retain their click order (A, B, C), not brightness order.
@@ -130,13 +148,34 @@ def fit_binary(image, components, psf_xy, *, psf_image=None, radius=20,
     This is an empirical shape adjustment, not a pixel-scale correction.
     ``progress`` receives
     improving model evaluations (not necessarily solver iterations).
+    With automatic=True, supply only the positions, image(s) and optional known
+    scale ratio. Automatic fitting chooses the radii, width and filtering,
+    and records diagnostics in result.metadata. Manual settings are ignored.
     """
+    if not isinstance(automatic, (bool, np.bool_)):
+        raise PSFFitError('automatic must be True or False.')
+    if automatic:
+        from .auto_psf import automatic_fit
+        return automatic_fit(image, components, psf_xy, psf_image=psf_image,
+                             psf_scale_ratio=psf_scale_ratio, max_nfev=max_nfev,
+                             progress=progress, cancel=cancel)
+    return _fit_components(image, components, psf_xy, psf_image=psf_image,
+                           radius=radius, fit_radius=fit_radius, psf_scale_ratio=psf_scale_ratio,
+                           highpass_fwhm=highpass_fwhm, search_radius=search_radius,
+                           max_nfev=max_nfev, fit_psf_width=fit_psf_width,
+                           progress=progress, cancel=cancel)
+
+
+def _fit_components(image, components, psf_xy, *, psf_image, radius, fit_radius,
+                    psf_scale_ratio, highpass_fwhm, search_radius, max_nfev,
+                    fit_psf_width, progress, cancel, comparison_region=None):
+    """Fit on the same pixel grid for all trials, including reduced models."""
     image = _image(image)
     if not isinstance(fit_psf_width, (bool, np.bool_)):
         raise PSFFitError('fit_psf_width must be True or False.')
     reference = image if psf_image is None else _image(psf_image)
     positions = _positions(components, image.shape)
-    if len(positions) not in (2, 3):
+    if comparison_region is None and len(positions) not in (2, 3):
         raise PSFFitError('Select two components for a binary or three for a triple.')
     if any(np.linalg.norm(a-b) < 1 for a, b in combinations(positions, 2)):
         raise PSFFitError('Component guesses must be at least one pixel apart.')
@@ -162,7 +201,7 @@ def fit_binary(image, components, psf_xy, *, psf_image=None, radius=20,
         raise PSFFitError('A reference from the target image already has the same pixel scale.')
     radius, fit_radius = int(radius), int(fit_radius)
     margin = fit_radius + int(np.ceil(search_radius)) + 2
-    lo, hi = _fit_region(image.shape, positions, margin)
+    lo, hi = _fit_region(image.shape, positions, margin) if comparison_region is None else comparison_region
     rx, ry = np.rint(point).astype(int)
     if rx-radius < 0 or ry-radius < 0 or rx+radius >= reference.shape[1] or ry+radius >= reference.shape[0]:
         limit = min(rx, ry, reference.shape[1]-1-rx, reference.shape[0]-1-ry)
@@ -230,19 +269,7 @@ def fit_binary(image, components, psf_xy, *, psf_image=None, radius=20,
         resized = np.zeros_like(padded)
         resized[cy-extent:cy+extent+1, cx-extent:cx+extent+1] = stamp/total
         return np.fft.fftn(resized)
-    sigma = highpass_fwhm / np.sqrt(8*np.log(2))
-
-    # Normalized convolution with identical support for data and every model.
-    # Masked pixels contribute neither zeros nor flux to adjacent samples.
-    support = gaussian_filter(valid.astype(float), sigma) if sigma and not valid.all() else None
-
-    def filtered(values):
-        if not sigma:
-            return values
-        if support is None:
-            return values-gaussian_filter(values, sigma)
-        smooth = gaussian_filter(np.where(valid, values, 0.), sigma)
-        return values-np.divide(smooth, support, out=np.zeros_like(smooth), where=support > 0)
+    filtered = _highpass(valid, highpass_fwhm)
 
     # Work in units of the target peak for better optimization conditioning.
     target = filtered(data)
@@ -267,7 +294,7 @@ def fit_binary(image, components, psf_xy, *, psf_image=None, radius=20,
 
     initial_templates = templates(positions-lo)
     columns = np.array([filtered(t)[valid] for t in initial_templates]).T
-    initial_target = target[valid] if sigma else target[valid]-np.median(target[valid])
+    initial_target = target[valid] if highpass_fwhm else target[valid]-np.median(target[valid])
     amps = np.maximum(nnls(columns, initial_target.ravel())[0], 1e-6)
     params = np.column_stack((amps, positions-lo)).ravel()
     lower_xy = np.maximum(0, positions-lo-search_radius)
@@ -277,7 +304,7 @@ def fit_binary(image, components, psf_xy, *, psf_image=None, radius=20,
     if fit_psf_width:
         params = np.r_[params, 1.]
         lower = np.r_[lower, width_bounds[0]]; upper = np.r_[upper, width_bounds[1]]
-    if not sigma:
+    if not highpass_fwhm:
         params = np.r_[params, np.median(target[valid])]
         lower = np.r_[lower, -np.inf]; upper = np.r_[upper, np.inf]
 
@@ -288,7 +315,7 @@ def fit_binary(image, components, psf_xy, *, psf_image=None, radius=20,
         stars = p[:3*n].reshape(n, 3)
         width = p[3*n] if fit_psf_width else 1.
         model = filtered(np.einsum('i,ijk->jk', stars[:, 0], templates(stars[:, 1:], width)))
-        if not sigma:
+        if not highpass_fwhm:
             model += p[-1]
         residual = target-model
         calls += 1
@@ -341,7 +368,7 @@ def fit_binary(image, components, psf_xy, *, psf_image=None, radius=20,
                        rms, calls, warnings)
     result.psf_width_scale = float(p[3*n]) if fit_psf_width else 1.
     result.psf_width_scale_std = float(np.sqrt(max(0., covariance[3*n, 3*n]))) if fit_psf_width else 0.
-    result.metadata.update(fit_radius_pixel=fit_radius, psf_scale_ratio=psf_scale_ratio,
+    result.metadata.update(search_radius_pixel=search_radius, fit_radius_pixel=fit_radius, psf_scale_ratio=psf_scale_ratio,
                            psf_scale_assumed=assumed_scale, valid_pixel_count=valid_count,
                            fit_psf_width=bool(fit_psf_width), psf_width_bounds=width_bounds,
                            uncertainty_model='formal; independent residuals; common PSF family'+
@@ -351,6 +378,9 @@ def fit_binary(image, components, psf_xy, *, psf_image=None, radius=20,
                       residual=result.residual, origin=result.origin,
                       psf_width_scale=result.psf_width_scale,
                       psf_width_scale_std=result.psf_width_scale_std))
+    if comparison_region is not None:
+        raw = np.einsum('i,ijk->jk', result.amplitudes, templates(xy-lo, result.psf_width_scale))
+        return result, raw
     return result
 
 
@@ -439,7 +469,13 @@ def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_sc
                          uncertainty_model=result.metadata.get('uncertainty_model', 'formal; independent residuals; exact PSF'),
                          calibration_uncertainties_included=bool(scale_std or north_std),
                          calibration_mode='cluster_scale_only' if scale_only else 'celestial_wcs'))
-        for key in ('fit_radius_pixel', 'psf_scale_ratio', 'valid_pixel_count', 'aperture_radius_pixel', 'sky_inner_pixel', 'sky_outer_pixel'):
+        for key in ('fit_quality', 'quality_notes', 'sampling_source'):
+            rows[-1][key] = result.metadata.get(key, '')
+        for key in ('search_radius_pixel', 'successful_trials', 'attempted_trials',
+                    'separation_range_pixel', 'flux_ratio_range_fraction', 'min_companion_improvement',
+                    'comparison_fwhm_pixel', 'core_residual_fraction', 'fit_radius_pixel',
+                    'psf_scale_ratio', 'valid_pixel_count', 'aperture_radius_pixel',
+                    'sky_inner_pixel', 'sky_outer_pixel'):
             rows[-1][key] = result.metadata.get(key, np.nan)
     return Table(rows=rows)
 
@@ -468,7 +504,7 @@ def export_measurements(directory, result, wcs, references, *, source='', psf_so
     pairs['source_file'] = str(source)
     pairs['psf_source_file'] = str(psf_source or source) if result.method == 'psf' else ''
     pairs['system_id'], pairs['system_type'] = str(system_id), str(system_type)
-    pairs['status'] = 'ok'
+    pairs['status'] = 'review' if result.metadata.get('fit_quality') in ('Uncertain', 'Unreliable') else 'ok'
     pairs['psf_x_pixel'], pairs['psf_y_pixel'] = result.psf_position
     refs = references.copy()
     refs['system_id'] = str(system_id)

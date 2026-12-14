@@ -109,9 +109,12 @@ class BinaryWorkspace(PlotControlsMixin):
         id_entry.grid(row=1,column=1,sticky='ew',pady=4)
         self.aperture = tk.StringVar(value='10'); self.sky_inner = tk.StringVar(value='15'); self.sky_outer = tk.StringVar(value='25')
         self.aperture_widgets = []
+        self.aperture_labels = []
         for index,(label, variable) in enumerate([('Aperture', self.aperture), ('Sky inner', self.sky_inner), ('Sky outer', self.sky_outer)],2):
             tip = 'Wide binaries only: equal circular apertures and local sky annuli, in output pixels. Annuli must not overlap. Flux errors use measured sky noise; source photon noise is not known.'
-            help_tip(ttk.Label(classification,text=label),tip).grid(row=index,column=0,sticky='w')
+            caption = help_tip(ttk.Label(classification,text=label),tip)
+            caption.grid(row=index,column=0,sticky='w')
+            self.aperture_labels.append(caption)
             widget = help_tip(entry(classification, textvariable=variable, width=5), tip)
             widget.grid(row=index,column=1,sticky='ew',pady=4); self.aperture_widgets.append(widget)
             variable.trace_add('write', self.aperture_changed)
@@ -135,6 +138,22 @@ class BinaryWorkspace(PlotControlsMixin):
         self.smoothing = tk.StringVar(value='10')
         self.search = tk.StringVar(value='4')
         self.fit_width = tk.BooleanVar(value=True)
+        self.automatic = tk.BooleanVar(value=True)
+        self.mode_panel = ttk.Frame(fields)
+        self.mode_panel.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(8, 2))
+        self.auto_button = help_tip(ttk.Radiobutton(self.mode_panel, text='Automatic',
+            variable=self.automatic, value=True, command=self.mode_changed),
+            'Choose radii, search distance and filtering from the selected stars. Check the fit against a simpler model.')
+        self.auto_button.pack(side='left')
+        self.advanced_button = help_tip(ttk.Radiobutton(self.mode_panel, text='Advanced settings',
+            variable=self.automatic, value=False, command=self.mode_changed),
+            'Set PSF fitting parameters manually. After an automatic fit, start from its chosen settings.')
+        self.advanced_button.pack(side='left', padx=(12, 0))
+        self.widgets.extend([self.auto_button, self.advanced_button])
+        self.advanced = ttk.Frame(fields)
+        self.advanced.grid(row=2, column=0, columnspan=2, sticky='ew')
+        self.advanced.columnconfigure(1, weight=1)
+        self.parameter_rows = []
         self.psf_widgets = [reference_button, same_button]
         for index,(label, variable, tip) in enumerate([
             ('Reference radius', self.radius, 'Half-width of the PSF cutout in reference pixels (5–512). Include wings and exclude neighbouring stars.'),
@@ -142,8 +161,10 @@ class BinaryWorkspace(PlotControlsMixin):
             ('PSF / target scale', self.scale_ratio, 'Auto uses calibrated pixel sizes when available. Otherwise enter reference arcsec/pixel divided by target arcsec/pixel. Enter 0.5 for a reference with twice the sampling. This only resamples the PSF.'),
             ('High-pass FWHM', self.smoothing, 'Subtract a Gaussian-smoothed image from both data and model, following the supplied fitting method. FWHM in pixels; 0 disables filtering and fits a constant background. Flux ratios assume a shared PSF.'),
             ('Search radius', self.search, 'Maximum x/y movement from each component click, in output pixels.')],1):
-            help_tip(ttk.Label(fields,text=label),tip).grid(row=index,column=0,sticky='w',padx=(0,8))
-            widget = help_tip(entry(fields, textvariable=variable, width=5), tip)
+            caption = help_tip(ttk.Label(self.advanced,text=label),tip)
+            caption.grid(row=index,column=0,sticky='w',padx=(0,8))
+            widget = help_tip(entry(self.advanced, textvariable=variable, width=5), tip)
+            self.parameter_rows.append((caption, widget))
             widget.grid(row=index,column=1,sticky='ew',pady=4); self.widgets.append(widget)
             if variable is not self.search: self.psf_widgets.append(widget)
             if variable is self.scale_ratio:
@@ -151,16 +172,16 @@ class BinaryWorkspace(PlotControlsMixin):
             variable.trace_add('write', self.invalidate)
         self.radius.trace_add('write', self.refresh_radius)
         clear_button = ttk.Button(fields, text='Clear selections', command=self.clear)
-        width_button = help_tip(ttk.Checkbutton(fields, text='Fit shared PSF width', variable=self.fit_width),
+        self.width_button = width_button = help_tip(ttk.Checkbutton(self.advanced, text='Fit shared PSF width', variable=self.fit_width),
             'Fit one width multiplier shared by all components (0.7–1.5× the reference). Brightness and positions remain independent. Untick to compare with the original fixed-width fit. This cannot correct a wrong filter, pixel scale or strongly different PSF shape.')
         width_button.grid(row=6,column=0,columnspan=2,sticky='w',pady=(6,0))
         self.widgets.append(width_button); self.psf_widgets.append(width_button)
         self.fit_width.trace_add('write', self.invalidate)
         centering = help_tip(ttk.Checkbutton(fields, text='Automatic centering', variable=self.auto_center),
             'Refine clicks locally when a reliable centre is found. Turn off to place markers exactly where you click, including faint companions. Arrow keys always move by 0.2 output pixel without recentering.')
-        centering.grid(row=7,column=0,columnspan=2,sticky='w',pady=(6,0))
+        centering.grid(row=3,column=0,columnspan=2,sticky='w',pady=(6,0))
         self.widgets.append(centering)
-        clear_button.grid(row=8,column=0,columnspan=2,sticky='ew',pady=(6,0))
+        clear_button.grid(row=4,column=0,columnspan=2,sticky='ew',pady=(6,0))
         actions = ttk.Frame(controls); actions.grid(row=6,column=0,columnspan=2,sticky='ew')
         actions.columnconfigure((0,1),weight=1)
         self.fit_button = ttk.Button(actions, text='Measure system', style='Primary.TButton',command=self.fit, state='disabled')
@@ -235,11 +256,17 @@ class BinaryWorkspace(PlotControlsMixin):
         self.statistics_panel = Card(parent, padding=8)
         self.statistics_panel.grid(row=1, column=0, sticky='ew', pady=(24,0))
         self.statistics_panel.columnconfigure(0, weight=1)
+        self.quality = tk.StringVar()
+        self.quality_label = help_tip(ttk.Label(self.statistics_panel, textvariable=self.quality,
+            style='Section.TLabel', wraplength=980),
+            'Empirical checks of residuals, stability and companion evidence. A Good rating cannot confirm a detection or calibrate sky coordinates.')
+        self.quality_label.grid(row=0, column=0, sticky='w', padx=6, pady=(0, 5))
+        self.quality_label.grid_remove()
         self.measurements = ttk.Treeview(self.statistics_panel, columns=('pair', 'sep', 'pa', 'ratio'), show='headings', height=1)
         for key, title in [('pair', 'Pair'), ('sep', 'Separation (arcsec)'), ('pa', 'Position angle (deg E of N)'), ('ratio', 'Brightness ratio (second / first)')]:
             self.measurements.heading(key, text=title)
             self.measurements.column(key, width=200, anchor='center')
-        self.measurements.grid(row=0, column=0, sticky='ew')
+        self.measurements.grid(row=1, column=0, sticky='ew')
         self.status = tk.StringVar(value='Produce or open a stack to start.')
         ttk.Label(parent, textvariable=self.status, padding=10, wraplength=1150).grid(row=2, column=0, sticky='w')
         self.app.root.after(150, self.poll)
@@ -275,8 +302,45 @@ class BinaryWorkspace(PlotControlsMixin):
             self.activate_plot('selection')
         super().select_mode()
 
+    def mode_changed(self):
+        if self.result is not None and self.automatic.get() == ('fit_quality' in self.result.metadata):
+            return
+        fit = self.result
+        if not self.automatic.get() and fit and 'fit_quality' in fit.metadata:
+            # Populate the manual controls with a reproducible starting point.
+            self.radius.set(str(fit.radius))
+            self.fit_radius.set(str(fit.metadata['fit_radius_pixel']))
+            self.scale_ratio.set(str(fit.metadata['psf_scale_ratio']))
+            self.search.set(str(fit.metadata['search_radius_pixel']))
+            self.smoothing.set(str(fit.highpass_fwhm))
+            self.fit_width.set(True)
+        self.invalidate()
+        self.update_modes()
+        self.refresh_radius()
+        self.status.set('Automatic fitting will check the selected components.' if self.automatic.get()
+                        else 'Advanced settings · Edit the parameters and measure again.')
+
+    def reference_radius(self):
+        if self.automatic.get():
+            return self.result.radius if self.result else np.nan
+        return float(self.radius.get())
+
     def update_modes(self):
         wide = self.measurement_type.get() == 'Wide binary'
+        def visible(widget, show):
+            if show:
+                widget.grid()
+            else:
+                widget.grid_remove()
+
+        for widget in self.aperture_widgets + self.aperture_labels:
+            visible(widget, wide)
+        visible(self.mode_panel, not wide)
+        visible(self.advanced, wide or not self.automatic.get())
+        for row in self.parameter_rows[:-1]:
+            for widget in row:
+                visible(widget, not wide)
+        visible(self.width_button, not wide)
         for widget in self.aperture_widgets: widget.configure(state='normal' if wide and not self.busy else 'disabled')
         for widget in self.psf_widgets: widget.configure(state='normal' if not wide and not self.busy else 'disabled')
         self.ratio_entry.configure(state='disabled' if wide or self.busy or self.psf_data is None else 'normal')
@@ -414,11 +478,13 @@ class BinaryWorkspace(PlotControlsMixin):
         xy = marker_position(self.psf_data, xy, automatic=self.auto_center.get())
         self.active_marker = 'PSF reference'
         self.points['PSF reference'] = xy
+        self.advance_marker()
         self.invalidate()
         self.draw()
         try:
             ratio = self.reference_ratio()
-            note = ('Unknown sampling. Verify the PSF / target scale. Auto assumes 1 here.'
+            note = (('Sampling will be estimated from the stellar profiles.' if self.automatic.get()
+                     else 'Unknown sampling. Verify the PSF / target scale. Auto assumes 1 here.')
                     if ratio is None else f'PSF / target scale {ratio:.6g}.')
         except ValueError as exc:
             note = str(exc)
@@ -433,6 +499,10 @@ class BinaryWorkspace(PlotControlsMixin):
             self._display_levels = self._display_levels[:1]
         if hasattr(self, 'export_button'): self.export_button.configure(state='disabled')
         if hasattr(self, 'report'): self.report.set('')
+        if hasattr(self, 'quality_label'):
+            self.quality.set('')
+            self.quality_label.grid_remove()
+            self.status.set('')
         if hasattr(self, 'measurements'): self.measurements.delete(*self.measurements.get_children())
         if hasattr(self, 'surface_ax'):
             self.clear_diagnostics()
@@ -452,6 +522,17 @@ class BinaryWorkspace(PlotControlsMixin):
         self.points = {}; self.active_marker = None; self.role.set('A'); self.invalidate()
         if self.data is not None: self.draw()
         self.pick.set(True); self.select_mode()
+
+    def advance_marker(self):
+        roles = ['A', 'B']
+        if self.measurement_type.get() == 'Real triple':
+            roles.append('C')
+        if self.measurement_type.get() != 'Wide binary':
+            roles.append('PSF reference')
+        for role in roles:
+            if role not in self.points:
+                self.role.set(role)
+                return
 
     def select_star(self, event):
         if self.measuring():
@@ -474,10 +555,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.active_marker = role
         self.points[role] = xy
         if role == 'C': self.measurement_type.set('Real triple'); self.update_modes()
-        if role == 'A': self.role.set('B')
-        elif role == 'B' and self.measurement_type.get() == 'Real triple': self.role.set('C')
-        elif role == 'B' and self.measurement_type.get() != 'Wide binary': self.role.set('PSF reference')
-        elif role == 'C': self.role.set('PSF reference')
+        self.advance_marker()
         self.invalidate(); self.draw()
         self.status.set('Selected: '+', '.join(self.points)+'. Choose a role to edit it; click Measure system when ready.')
 
@@ -522,7 +600,7 @@ class BinaryWorkspace(PlotControlsMixin):
         if self.result is not None or self.preview is not None:
             self.invalidate()
         self.draw_markers()
-        if external: self.reference_picker.mark()
+        if self.psf_data is not None: self.reference_picker.mark()
         self.status.set(f'{role}: x={x:.3f}, y={y:.3f} pixels. Arrow keys move 0.2 pixel.')
 
     def draw_markers(self):
@@ -547,7 +625,10 @@ class BinaryWorkspace(PlotControlsMixin):
             label = ax.annotate(role, xy, xytext=offset, textcoords='offset points', color=color, fontsize=9)
             label.set_in_layout(False)
             if role == 'PSF reference':
-                try: ax.add_patch(Circle(xy, float(self.radius.get()), fill=False, edgecolor=color))
+                try:
+                    radius = self.reference_radius()
+                    if np.isfinite(radius):
+                        ax.add_patch(Circle(xy, radius, fill=False, edgecolor=color))
                 except ValueError: pass
         if self.measurement_type.get() == 'Wide binary':
             ax.set_title('Wide pair: aperture and sky annuli\nClick to select: '+self.role.get(), fontsize=11)
@@ -580,6 +661,8 @@ class BinaryWorkspace(PlotControlsMixin):
                                   path=self.psf_path if external else self.current_path)
         prompt = ('Choose reference in the smaller PSF viewer' if self.psf_data is not None
                   and self.role.get() == 'PSF reference' else 'Click to select: '+self.role.get())
+        if self.role.get() in self.points and all(k in self.points for k in ('A', 'B')):
+            prompt = 'Ready to measure' if self.measurement_type.get() == 'Wide binary' or 'PSF reference' in self.points else prompt
         ax.set_title('Target image\n'+prompt, fontsize=11)
         ax.set_xlabel('x (output pixels)', fontsize=9); ax.set_ylabel('y (output pixels)', fontsize=9)
         ax.tick_params(labelsize=8)
@@ -616,7 +699,8 @@ class BinaryWorkspace(PlotControlsMixin):
     def draw_residual(self, values):
         self.preview = values
         self._fit_artists = []
-        label = 'Fit data (high-pass)' if float(self.smoothing.get()) else 'Fit data (unfiltered)'
+        fwhm = values['highpass_fwhm'] if 'highpass_fwhm' in values else float(self.smoothing.get())
+        label = 'Fit data (high-pass)' if fwhm else 'Fit data (unfiltered)'
         for ax, key, title in [(self.data_ax, 'data', label), (self.model_ax, 'model', 'PSF model'),
                                (self.residual_ax, 'residual', 'Residual: data − model')]:
             previous_view = (ax.get_xlim(), ax.get_ylim()) if ax.images else None
@@ -654,6 +738,11 @@ class BinaryWorkspace(PlotControlsMixin):
         if values.get('psf_width_scale_std', 0.) > 0:
             width_text += f" ± {values['psf_width_scale_std']:.4f}"
         self.report.set(f"Evaluation {values['evaluation']} · RMS {values['rms']:.4g}"+width_text)
+        if self.result and 'fit_quality' in self.result.metadata:
+            fit, meta = self.result, self.result.metadata
+            self.report.set(f"Reference {fit.radius} px · Target {meta['fit_radius_pixel']} px\n"
+                            f"Sampling {meta['psf_scale_ratio']:.4g} · Search {meta['search_radius_pixel']:.2f} px\n"
+                            f"High-pass {fit.highpass_fwhm:g} px"+width_text+f" · RMS {fit.rms:.4g}")
         self.artists = self.artists[:1]+self._fit_artists
         # Live previews only recompute the small fit cutout's percentiles; the
         # large target/reference images retain cached limits and user settings.
@@ -686,7 +775,7 @@ class BinaryWorkspace(PlotControlsMixin):
     def reference_ratio(self):
         if self.psf_data is None or self.measurement_type.get() == 'Wide binary':
             return None
-        value = self.scale_ratio.get().strip()
+        value = 'Auto' if self.automatic.get() else self.scale_ratio.get().strip()
         if value.lower() not in ('', 'auto'):
             try:
                 return float(value)
@@ -706,11 +795,18 @@ class BinaryWorkspace(PlotControlsMixin):
         return psf_sampling(target, self.psf_header, target_scale=scale)
 
     def options(self):
-        return dict(fit_radius=float(self.fit_radius.get()), psf_scale_ratio=self.reference_ratio(),
-                    psf_radius=float(self.radius.get()), highpass_fwhm=float(self.smoothing.get()),
-                    fit_psf_width=self.fit_width.get(),
-                    search_radius=float(self.search.get()), aperture_radius=float(self.aperture.get()),
-                    sky_inner=float(self.sky_inner.get()), sky_outer=float(self.sky_outer.get()))
+        from .measurement_batch import DEFAULTS
+        settings = DEFAULTS.copy()
+        if self.measurement_type.get() == 'Wide binary':
+            settings.update(search_radius=float(self.search.get()), aperture_radius=float(self.aperture.get()),
+                            sky_inner=float(self.sky_inner.get()), sky_outer=float(self.sky_outer.get()))
+        elif self.automatic.get():
+            settings.update(automatic=True, psf_scale_ratio=self.reference_ratio(), fit_psf_width=True)
+        else:
+            settings.update(fit_radius=float(self.fit_radius.get()), psf_scale_ratio=self.reference_ratio(),
+                            psf_radius=float(self.radius.get()), highpass_fwhm=float(self.smoothing.get()),
+                            fit_psf_width=self.fit_width.get(), search_radius=float(self.search.get()))
+        return settings
 
     def fit(self):
         if self.busy or self.data is None: return
@@ -727,7 +823,9 @@ class BinaryWorkspace(PlotControlsMixin):
         reference = self.points.get('PSF reference')
         self.invalidate(); self.draw(); self.cancel_event = threading.Event(); self.set_busy(True)
         self.status.set('Fitting common empirical PSFs… residuals update as the fit improves.')
-        if self.psf_data is not None and kind != 'wide_binary':
+        if options['automatic']:
+            self.status.set('Measuring the reference and target profiles…')
+        elif self.psf_data is not None and kind != 'wide_binary':
             ratio = options['psf_scale_ratio']
             self.status.set('Fitting with unknown sampling. Assuming equal pixel scales.' if ratio is None
                             else f'Fitting with PSF / target pixel scale ratio {ratio:.6g}.')
@@ -750,23 +848,55 @@ class BinaryWorkspace(PlotControlsMixin):
             while True:
                 kind, value = self.events.get_nowait()
                 if self.cancel_event.is_set():
-                    if kind in ('done', 'error'): self.set_busy(False); self.status.set('Cancelled.')
+                    if kind in ('done', 'error'):
+                        self.invalidate()
+                        self.set_busy(False)
+                        self.status.set('Cancelled.')
                     continue
-                if kind == 'preview': preview = value
+                if kind == 'preview':
+                    if 'stage' in value:
+                        self.status.set(value['stage'])
+                    else:
+                        preview = value
                 elif kind == 'wide_progress': self.report.set(f"Measured component {value['component']}/2")
                 elif kind == 'error':
+                    preview = None
+                    self.invalidate()
                     self.set_busy(False); self.status.set(value)
                     messagebox.showerror('PSF fitting', value, parent=self.app.root)
                 else:
                     self.result = value; self.set_busy(False)
                     self.status.set('Fit complete. '+ ' '.join(value.warnings))
                     self.show_measurements()
+                    if 'fit_quality' in value.metadata:
+                        self.show_quality(value)
+                        self.refresh_radius()
                     if value.method == 'wide_aperture':
                         self.clear_diagnostics('Aperture photometry\nNo fitted PSF residual')
                         self.apply_theme()
         except queue.Empty: pass
-        if preview is not None: self.draw_residual(preview)
+        if preview is not None and not self.cancel_event.is_set():
+            self.draw_residual(preview)
         self.app.root.after(150, self.poll)
+
+    def show_quality(self, fit):
+        meta = fit.metadata
+        count = f"{meta['successful_trials']}/{meta['attempted_trials']} trials converged"
+        self.quality.set(f"Fit quality · {meta['fit_quality']}    |    {count}    |    {meta['quality_notes']}")
+        self.quality_label.grid()
+        details = []
+        if meta['successful_trials'] > 1:
+            details.append(f"Separation range {meta['separation_range_pixel']:.3g} px · "
+                           f"Flux ratio range {meta['flux_ratio_range_fraction']:.1%} of median")
+        gain = meta['min_companion_improvement']
+        if np.isfinite(gain):
+            details.append(f"Local squared error reduction vs simpler model {gain:.1%}")
+        if meta['trial_errors']:
+            details.append('Rejected trial · '+meta['trial_errors'][0])
+        details.append('Errors are formal. Inspect residuals before using the measurement.')
+        if any('masked target' in message for message in fit.warnings):
+            details.append('Masked pixels excluded.')
+        self.status.set('   '.join(details))
 
     def show_measurements(self):
         from .binary_psf import pair_measurements, pixel_pair_measurements

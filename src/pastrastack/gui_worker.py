@@ -179,13 +179,16 @@ def run_job(job, progress=None):
         if job.get('psf_path'):
             from .measurement_batch import psf_sampling
             psf_image, psf_header = fits.getdata(job['psf_path'], header=True)
+            if header.get('FILTER') and psf_header.get('FILTER') and str(header['FILTER']).strip().lower() != str(psf_header['FILTER']).strip().lower():
+                raise ValueError('PSF and target filters differ.')
             if options.get('psf_scale_ratio') is None:
                 options['psf_scale_ratio'] = psf_sampling(header, psf_header)
         result = fit_binary(image, job['components'], job['psf_xy'], psf_image=psf_image,
                             **options)
         return {'kind': 'binary_psf', 'positions': result.positions.tolist(),
                 'amplitudes': result.amplitudes.tolist(), 'rms': result.rms,
-                'evaluations': result.evaluations, 'warnings': result.warnings}
+                'evaluations': result.evaluations, 'warnings': result.warnings,
+                'fit_quality': result.metadata.get('fit_quality')}
     if job['action'] == 'astrometry':
         from astropy.io import fits
         from astropy.table import Table

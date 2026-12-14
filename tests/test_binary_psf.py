@@ -217,3 +217,63 @@ def test_reference_radius_independent_of_fitting_pixels():
             fit_binary(image, xy, ref, psf_image=image, **{key: value})
     with pytest.raises(PSFFitError, match='finite pixels'):
         fit_binary(np.full_like(image, np.nan), xy, ref, psf_image=image)
+
+
+@pytest.mark.parametrize('triple', [False, True])
+def test_automatic_selects_and_reports_fit_on_common_grid(triple):
+    image, xy, amps, ref = scene(triple)
+    image[71, 72] = np.nan
+    events = []
+    fit = fit_binary(image, xy+.2, ref, automatic=True, progress=events.append,
+                     radius=500, search_radius=0, fit_radius=500)  # Hidden manual settings.
+    np.testing.assert_allclose(fit.positions, xy, atol=.02)
+    np.testing.assert_allclose(fit.amplitudes / fit.amplitudes[0], amps / amps[0], atol=.005)
+    assert fit.metadata['fit_quality'] == 'Good'
+    assert fit.metadata['sampling_source'] == 'same image'
+    assert fit.metadata['min_companion_improvement'] > .95
+    assert fit.metadata['successful_trials'] == fit.metadata['attempted_trials'] == 3
+    assert len([e for e in events if e.get('stage', '').startswith('Checking component')]) == len(xy)-1
+    assert len({e['highpass_fwhm'] for e in events if 'data' in e}) == 3
+    assert all(e['data'].shape == fit.data.shape for e in events if 'data' in e)
+    np.testing.assert_equal(events[-1]['residual'], fit.residual)
+    assert events[-1]['highpass_fwhm'] == fit.highpass_fwhm
+
+
+@pytest.mark.parametrize('contrast', [0., .013])
+def test_automatic_checks_faint_marker_against_single_star(contrast):
+    y, x = np.indices((120, 130))
+    a, b, ref = np.array([[40.2, 40.4], [46.2, 36.4], [64.1, 69.3]])
+    rng = np.random.default_rng(0)
+    sigma = rng.uniform(1.3, 2.)
+
+    def star(point):
+        return np.exp(-((x-point[0])**2+(y-point[1])**2)/(2*sigma**2))
+
+    image = 10 + 900*(star(a) + contrast*star(b)) + rng.normal(0, .5, x.shape)
+    reference = 10 + 4000*star(ref) + rng.normal(0, .5, x.shape)
+    try:
+        fit = fit_binary(image, [a+.2, b+.2], ref, automatic=True,
+                         psf_image=reference, psf_scale_ratio=1.)
+    except PSFFitError as exc:
+        assert not contrast and 'No trial converged' in str(exc)
+    else:
+        if contrast:
+            assert fit.metadata['fit_quality'] == 'Good'
+            assert fit.amplitudes[1]/fit.amplitudes[0] == pytest.approx(contrast, abs=.002)
+            np.testing.assert_allclose(fit.positions[1], b, atol=.15)
+        else:
+            assert fit.metadata['fit_quality'] == 'Unreliable'
+
+
+def test_automatic_checks_edges_and_cancels_between_trials():
+    image, xy, _, ref = scene()
+    with pytest.raises(PSFFitError, match='isolated'):
+        fit_binary(image, xy, [2, 2], automatic=True)
+    cancel = threading.Event()
+
+    def report(event):
+        if event.get('stage', '').startswith('Trial 2'):
+            cancel.set()
+
+    with pytest.raises(PSFFitError, match='cancelled'):
+        fit_binary(image, xy, ref, automatic=True, progress=report, cancel=cancel)

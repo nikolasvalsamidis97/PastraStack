@@ -189,7 +189,12 @@ def main():
                          'options': {'radius': 16}})
         np.testing.assert_allclose(binary['positions'], points, atol=.005)
         assert abs(binary['amplitudes'][1]/binary['amplitudes'][0]-1/3) < .001
-        print('Bundled empirical binary PSF fitting: passed', flush=True)
+        auto_fit = worker({'action': 'binary_psf', 'path': str(binary_path),
+                           'components': (points+.3).tolist(), 'psf_xy': reference,
+                           'options': {'automatic': True}})
+        np.testing.assert_allclose(auto_fit['positions'], points, atol=.01)
+        assert auto_fit['fit_quality'] == 'Good', auto_fit
+        print('Bundled manual and automatic binary PSF fitting passed', flush=True)
 
         # A mixed classified batch must export one combined pair of CSVs.
         fits.setval(binary_path, 'CTYPE1', value='RA---TAN')

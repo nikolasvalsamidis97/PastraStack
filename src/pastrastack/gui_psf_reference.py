@@ -185,7 +185,7 @@ class ReferencePicker:
             if self.workspace.active_marker == 'PSF reference':
                 self.ax.plot(*xy, 'o', mfc='none', mec='#cf25bd', ms=15, scalex=False, scaley=False)
             try:
-                radius = float(self.workspace.radius.get())
+                radius = self.workspace.reference_radius()
                 if np.isfinite(radius) and radius > 0:
                     self.ax.add_patch(Circle(xy, radius, fill=False, edgecolor='#cf25bd'))
             except ValueError:

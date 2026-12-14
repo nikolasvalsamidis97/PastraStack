@@ -205,3 +205,26 @@ def test_sampling_requires_explicit_metadata_and_consistent_axes():
     wcs['CDELT2'] = .04/3600
     with pytest.raises(PSFFitError, match='x and y'):
         psf_sampling(wcs, reference)
+
+
+def test_automatic_batch_preserves_estimate_warning_and_review_status(tmp_path):
+    _, xy, job = image_fixture(tmp_path, wide=False)
+    y, x = np.indices((210, 210))
+    reference = tmp_path/'ref.fits'
+    fits.writeto(reference, 2000*np.exp(-((x-100.)**2+(y-101.)**2)/32))
+    job.update(psf_source_file=str(reference), psf_x=100., psf_y=101., automatic=True)
+    save_jobs(tmp_path/'auto.csv', [job])
+    jobs = read_jobs(tmp_path/'auto.csv')
+    assert jobs[0]['automatic'] is True
+    result = run_measurements(jobs)
+    assert result.statuses[0]['status'] == 'review', result.statuses
+    folder = result.save(tmp_path/'out')
+    table = Table.read(folder/'binary_measurements.csv', format='ascii.csv')
+    assert len(table) == 1
+    row = table[0]
+    assert row['status'] == 'review' and row['fit_quality'] == 'Uncertain'
+    assert 'estimated' in row['quality_notes']
+    assert row['sampling_source'] == 'profile estimate'
+    assert row['psf_scale_ratio'] == pytest.approx(.5)
+    assert row['separation_pixel'] == pytest.approx(np.linalg.norm(xy[0]-xy[1]), abs=.02)
+    assert row['brightness_ratio'] == pytest.approx(1/3, abs=.004)

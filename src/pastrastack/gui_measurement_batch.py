@@ -112,6 +112,7 @@ class MeasurementBatchWindow:
         b.fit_radius.set(str(job.get('fit_radius', 20)))
         b.measurement_type.set(next(k for k, v in TYPES.items() if v == kind))
         b.system_id.set(job['system_id'])
+        b.automatic.set(job.get('automatic', False))
         b.fit_width.set(job.get('fit_psf_width', False))
         for key, var in [('psf_radius', b.radius), ('highpass_fwhm', b.smoothing), ('search_radius', b.search),
                          ('aperture_radius', b.aperture), ('sky_inner', b.sky_inner), ('sky_outer', b.sky_outer)]:
@@ -185,8 +186,9 @@ class MeasurementBatchWindow:
                     if kind == 'error': self.status.set(value)
                     else:
                         self.result = value
-                        count = sum(r['status'] == 'ok' for r in value.statuses)
-                        self.status.set(f'{count}/{len(value.statuses)} systems measured. Errors and unprocessed systems remain flagged in the combined CSV. Select a row for details.')
+                        count = sum(r['status'] in ('ok', 'review') for r in value.statuses)
+                        review = sum(r['status'] == 'review' for r in value.statuses)
+                        self.status.set(f'{count}/{len(value.statuses)} systems measured. {review} require review. Select a row for details.')
                         self.export_button.configure(state='normal')
         except queue.Empty: pass
         if preview is not None: self.draw_preview(preview)
@@ -194,12 +196,16 @@ class MeasurementBatchWindow:
 
     def draw_preview(self, event):
         value = event['preview']
+        if 'stage' in value:
+            if self.busy:
+                self.status.set(f"{event['system_id']} · {value['stage']}")
+            return
         self.data_ax.clear(); self.residual_ax.clear()
         if 'residual' in value:
-            low, high = np.percentile(value['data'], [1, 99.8])
+            low, high = np.nanpercentile(value['data'], [1, 99.8])
             self.data_ax.imshow(value['data'], origin='lower', cmap='gray', vmin=low, vmax=max(low+1e-8, high))
             z = value['residual']; yy, xx = np.indices(z.shape)
-            step = max(1, int(np.ceil(max(z.shape)/45))); limit = max(float(np.max(abs(z))), 1e-8)
+            step = max(1, int(np.ceil(max(z.shape)/45))); limit = max(float(np.nanmax(abs(z))), 1e-8)
             self.residual_ax.plot_surface(xx[::step, ::step], yy[::step, ::step], z[::step, ::step], cmap='RdBu_r', vmin=-limit, vmax=limit)
             self.residual_ax.set_title(f"Residual · RMS {value['rms']:.4g}")
         else:

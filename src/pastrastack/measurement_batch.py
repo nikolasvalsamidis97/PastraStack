@@ -23,7 +23,7 @@ ALIASES = {'C2': 'close_binary', 'W2': 'wide_binary', 'I2': 'wide_binary',
            'R3': 'real_triple', 'R3AB': 'real_triple', 'R3AC': 'real_triple', 'R3BC': 'real_triple'}
 FAKE = {'fake_triple', 'C3', 'W3', 'I3'}
 DEFAULTS = dict(psf_radius=20., fit_radius=20., psf_scale_ratio=None, highpass_fwhm=10., search_radius=4., aperture_radius=10., sky_inner=15., sky_outer=25.,
-                fit_psf_width=False)
+                fit_psf_width=False, automatic=False)
 FIELDS = ['system_id', 'source_file', 'system_type', 'pixel_origin', 'x1', 'y1', 'x2', 'y2', 'x3', 'y3',
           'psf_source_file', 'psf_x', 'psf_y', *DEFAULTS, 'calibration_header', 'calibration_references', 'source_stamp']
 
@@ -97,9 +97,9 @@ def read_jobs(path):
                     if job[key] != '': job[key] = float(job[key])-origin
                 job['pixel_origin'] = 0
                 for key, default in DEFAULTS.items():
-                    if key == 'fit_psf_width':
+                    if key in ('fit_psf_width', 'automatic'):
                         if job[key].lower() not in ('', 'true', 'false', '1', '0'):
-                            raise ValueError('fit_psf_width must be true/false or 1/0')
+                            raise ValueError(f'{key} must be true/false or 1/0')
                         job[key] = job[key].lower() in ('true', '1')
                     else:
                         job[key] = float(job[key]) if job[key] != '' else default
@@ -184,7 +184,7 @@ def fit_system(image, kind, components, psf_xy=None, *, psf_image=None, options=
         return measure_wide(image, components, **{k: settings[k] for k in ('aperture_radius', 'sky_inner', 'sky_outer', 'search_radius')},
                             progress=progress, cancel=cancel)
     return fit_binary(image, components, psf_xy, psf_image=psf_image,
-                      radius=settings['psf_radius'], fit_radius=settings['fit_radius'],
+                      automatic=settings['automatic'], radius=settings['psf_radius'], fit_radius=settings['fit_radius'],
                       psf_scale_ratio=settings['psf_scale_ratio'], highpass_fwhm=settings['highpass_fwhm'],
                       search_radius=settings['search_radius'], fit_psf_width=settings['fit_psf_width'],
                       progress=progress, cancel=cancel)
@@ -245,14 +245,16 @@ def run_measurements(jobs, *, cancel=None, progress=None):
                 for k, v in identity.items(): pairs[k] = v
                 pairs['psf_source_file'] = psf_source or source if kind != 'wide_binary' else ''
                 pairs['psf_x_pixel'], pairs['psf_y_pixel'] = result.psf_position
-                pairs['status'] = 'ok'; pairs['message'] = ' '.join(result.warnings)
+                grade = result.metadata.get('fit_quality')
+                outcome = 'review' if grade in ('Uncertain', 'Unreliable') else 'ok'
+                pairs['status'] = outcome; pairs['message'] = ' '.join(result.warnings)
                 tables.append(pairs)
                 refs = result_references(result, source, psf_source, refs)
                 refs['system_id'] = str(job['system_id']); references.append(refs)
-                status.update(status='ok', message=' '.join(result.warnings))
+                status.update(status=outcome, message=' '.join(result.warnings))
             except Exception as exc:
                 status.update(status='cancelled' if cancel is not None and cancel.is_set() else 'error', message=str(exc))
-        if status['status'] != 'ok': tables.append(Table(rows=[status]))
+        if status['status'] not in ('ok', 'review'): tables.append(Table(rows=[status]))
         statuses.append(status)
         if progress: progress(dict(index=index, total=len(jobs), **status))
     empty = reference_stars([dict(x=np.nan, y=np.nan)])[:0]

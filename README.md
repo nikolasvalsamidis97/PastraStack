@@ -198,9 +198,9 @@ share limits for comparison. Residual maps and the 3D surface retain a signed
 colour scale centred on zero. Display choices persist during fit updates and
 do not change measurements. With **Select stars** enabled, clicking near a stellar
 core refines its centre locally. Click an existing marker to highlight it, then use
-the arrow keys to move it exactly one output pixel per press (one reference-image
-pixel in the external PSF viewer). Manual nudges are not re-centred; changing a
-position clears the previous fit so measurements must be recalculated.
+the arrow keys to move it 0.2 pixels per press in its own image. For a faint
+companion, untick **Automatic centering** for precise manual placement. Moving
+a marker clears the previous measurement.
 
 1. Select the same saved stack/group calibrated in the astrometry tab, or use
    **Open stacked FITS** to reopen a previously calibrated image. Calibration
@@ -214,6 +214,28 @@ position clears the previous fit so measurements must be recalculated.
    **Choose PSF file…** opens a separate stacked reference-star image in the inset;
    click the star there. Use the same filter and similar observing conditions.
    PastraStack checks FILTER when available. Check the filter yourself if it is missing.
+   Leave **Automatic** selected and click **Measure system**. You can also
+   select the reference first and then mark A and B. For triples, also mark C.
+
+   Automatic fitting estimates the reference and target radii and search distance
+   from the stellar profiles, spacing and usable pixels. It uses known pixel sizes
+   when available. For unknown external sampling, the ratio estimated from the
+   profiles is provisional. Seeing and blending can change apparent widths.
+   An estimated ratio always requires review and cannot calibrate the sky.
+
+   The fitter tries two high-pass widths and an unfiltered fit, each with a
+   shared PSF width. It compares all surviving models with one common filter
+   and the same pixels around each marker. It also refits without each fainter
+   star to check how much the companion improves the model.
+
+   - **Good** means all three trials passed the stability and residual checks.
+     This rating alone cannot confirm a detection.
+   - **Uncertain** calls for checking the reported warnings, sampling and residuals.
+   - **Unreliable** means the measurement should be withheld pending further checks.
+     If no trial passes the solver checks, the app returns no measurement.
+
+   **Advanced settings** opens the selected parameters after a successful
+   automatic fit. You can adjust them and measure again.
    - **Reference radius** sets the half-width of the square PSF cutout in reference
      pixels. Include wings while excluding other stars. The complete reference
      cutout must be finite and fit on the reference image.
@@ -225,7 +247,7 @@ position clears the previous fit so measurements must be recalculated.
      the diagnostics, filtering, RMS, fit and formal errors.
    - **PSF / target scale** accepts **Auto** or the reference angular pixel
      size divided by the target angular pixel size. For example, 0.015 and
-     0.030 arcsec/pixel give **0.5**. Auto uses calibration or explicit FITS
+     0.030 arcsec/pixel give **0.5**. In Advanced settings, Auto uses calibration or explicit FITS
      scale metadata. If either is missing, it assumes equal sampling and warns.
      Verify the scale independently. File dimensions alone cannot establish it.
      This changes only the template sampling. It does not calibrate the sky
@@ -285,7 +307,21 @@ Use the residuals and repeat with suitable independent PSF references.
 
 Python access: `from pastrastack import fit_binary`; the returned `BinaryFit`
 contains positions, amplitudes, covariance, fitted data/model and residual.
-Use `radius` for the reference stamp (`psf_radius` in batch CSVs), `fit_radius`
+
+```python
+fit = fit_binary(image, [(ax, ay), (bx, by)], (rx, ry), automatic=True)
+print(fit.metadata["fit_quality"], fit.metadata["quality_notes"])
+```
+
+For a separate reference, pass `psf_image=reference` and, if known,
+`psf_scale_ratio=reference_pixel_size / target_pixel_size`. The Python API and
+batch CSVs without an `automatic` column retain manual settings by default.
+Set `automatic=true` on a close binary or triple job to select settings for that
+system. Automatic results include the chosen parameters, trial counts and
+diagnostics in the measurement CSV. Both Uncertain and Unreliable measurements
+carry `status=review`. Wide binaries keep their aperture measurements.
+
+For manual fitting, use `radius` for the reference stamp (`psf_radius` in batch CSVs), `fit_radius`
 for the target margin and `psf_scale_ratio` for sampling. With plain arrays,
 supply the ratio explicitly for different pixel sizes. Output measurements
 record `fit_radius_pixel`, `psf_scale_ratio`, `psf_scale_assumed` and `valid_pixel_count`.

@@ -56,6 +56,9 @@ def main():
         assert b.toolbar.mode and not b.pick.get()
         b.pick.set(True); b.select_mode()
         assert not b.toolbar.mode
+        assert b.automatic.get() and b.options()['automatic']
+        b.advanced_button.invoke()
+        assert not b.automatic.get()
         b.radius.set('16')
         assert b.fit_width.get() and b.options()['fit_psf_width']
         for role, point in [('A', xy[0]+.3), ('B', xy[1]+.3), ('PSF reference', ref)]:
@@ -157,6 +160,8 @@ def main():
         assert len(b.selection_ax.lines) == 4 and b.psf_data is None
         b.toolbar.home()
         np.testing.assert_allclose(b.selection_ax.get_xlim(), [-.5, image.shape[1]-.5])
+        b.auto_button.invoke()
+        assert b.options()['automatic']
         b.fit()
         assert b.busy and b.selector.instate(['disabled'])
         def finish():
@@ -254,6 +259,10 @@ def main():
             assert list(refs['role']) == ['astrometric_reference', 'empirical_psf']
             assert '6000000000000000001' in (saved/'reference_stars.csv').read_text()
             b.figure.savefig(folder/'binary-workbench.png', dpi=140)
+            assert b.result.metadata['fit_quality'] == 'Good' and 'Good' in b.quality.get()
+            assert pairs['fit_quality'][0] == 'Good'
+            b.advanced_button.invoke()
+            assert int(b.radius.get()) == result.radius and not b.quality.get()
             b.fit_width.set(False); assert b.result is None
             assert not b.options()['fit_psf_width']
             b.smoothing.set('0')

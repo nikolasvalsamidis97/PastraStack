@@ -1,5 +1,6 @@
 """Test desktop selection state without creating native windows."""
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 matplotlib = pytest.importorskip('matplotlib')
@@ -33,6 +34,7 @@ def viewer():
     app.figure = Figure()
     app.figure.add_subplot()
     app.canvas = SimpleNamespace(draw_idle=lambda: None)
+    app.psf_views = Mock(spec=['reset'])
     app.toolbar = SimpleNamespace(mode='')
     app.theme = SimpleNamespace(figure=lambda _: None)
     app.pick_anchors = Value(True)
@@ -59,6 +61,7 @@ def test_manual_anchor_clicks_pin_frame_snap_and_toggle():
     assert all(not artist.get_visible() for artist in app.overlay_artists)
     click(app, 30, 30)
     assert app.selections['target']['anchors'] == [[70.,80.]]
+    app.psf_views.reset.assert_called_with([70.,80.])
     app.toolbar.mode = 'pan/zoom'
     click(app,30,30)
     assert app.selections['target']['anchors'] == [[70.,80.]]

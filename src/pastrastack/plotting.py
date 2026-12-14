@@ -140,7 +140,8 @@ def plot_images(image, *images, ax=None, show=True, controls=None, titles=None,
             panel.set_title(titles[index])
         elif isinstance(item, StackImage):
             lo, hi = item.percentage_range
-            panel.set_title(f'{lo:g}–{hi:g}% · {len(item.frame_indices)} exposures · {item.method}')
+            label = f'Auto · top {hi:.4g}%' if item.auto_selection else f'{lo:g}–{hi:g}%'
+            panel.set_title(f'{label} · {len(item.frame_indices)} exposures · {item.method}')
     if controls:
         # Keep widgets/callbacks alive even if the caller only keeps an Axes.
         fig._pastrastack_controls = _DisplayControls(fig, artists, (low, high))

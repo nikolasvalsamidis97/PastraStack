@@ -289,7 +289,8 @@ class BinaryWorkspace(PlotControlsMixin):
             self.images[path] = f'{Path(path).parent.parent.name} · {info["title"]}'
         for folder in result['jobs'].values():
             for path in sorted((Path(folder)/'data').glob('stack_*.fits')):
-                self.images.setdefault(str(path.resolve()), f'{Path(folder).name} · {path.stem}')
+                label = 'Auto' if path.stem == 'stack_auto' else path.stem
+                self.images.setdefault(str(path.resolve()), f'{Path(folder).name} · {label}')
         self.update_selector()
         if self.current_path is None and self.images:
             self.selected.set(next(iter(self.labels)))

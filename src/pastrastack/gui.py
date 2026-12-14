@@ -384,9 +384,12 @@ class PastraStackApp(PlotControlsMixin):
             'Choose an input observation to preview, or a saved observation to display. Switching saved observations only loads existing images.')
         self.observation_selector.grid(row=0, column=1, columnspan=2, sticky='ew')
         self.observation_selector.bind('<<ComboboxSelected>>', self.choose_observation)
-        help_tip(ttk.Label(row, text='Groups (%)'), 'Percentage selections, separated by commas. For example: 5, 30, 100 or 10-20. Top 5% is the lucky image.').grid(row=1, column=0, padx=(0, 4), pady=(8, 0))
+        groups_help = ('Try 5, auto, 100 or a range like 10-20. Auto checks for a quality drop '
+                       'and compares the stacked core with the top 5% before choosing how many frames to keep.')
+        help_tip(ttk.Label(row, text='Groups (% or auto)'), groups_help).grid(row=1, column=0, padx=(0, 4), pady=(8, 0))
         self.groups = tk.StringVar(value='5, 30, 100')
         self.groups_entry = entry(row, textvariable=self.groups, width=12)
+        help_tip(self.groups_entry, groups_help)
         self.groups_entry.grid(row=1, column=1, sticky='ew', pady=(8, 0), padx=(0, 8))
         self.show_button = help_tip(ttk.Button(row, text='Show / create groups', command=self.show_groups, state='disabled'),
             'Load saved percentages or calculate missing ones using this result’s original method and rejection settings. Compact results resample originals for new groups. Open result only reads saved images.')
@@ -1110,6 +1113,11 @@ class PastraStackApp(PlotControlsMixin):
                                f"Storage: {result.get('storage', 'cached').title()}\n\n"
                                'Show / create groups uses these saved settings.\n\n'
                                'Saved images open directly. Missing percentages are calculated from the exposures.')
+        for info in result['images']:
+            if 'auto_summary' in info:
+                self.saved_details.set(self.saved_details.get() +
+                    f"\n\nAuto · {info['frames']} of {result['accepted']} accepted frames\n{info['auto_summary']}")
+                break
         self.show_settings_panel(True)
         self.saved_settings.set(f"Saved: {result['method']} · " +
                                 ('no alignment · ' if result.get('alignment') == 'none' else '') + 'outlier rejection ' +
@@ -1154,7 +1162,7 @@ class PastraStackApp(PlotControlsMixin):
         self.psf_views.reset(self.result_anchors[0] if self.result_anchors else None)
         missing = result.get('missing_groups', [])
         self.status.set('Opened saved images. Not saved: '+', '.join(missing)+
-                        '%. Enter those percentages and use Show / create groups to calculate them.' if missing else 'Ready')
+                        '. Enter those groups and use Show / create groups to calculate them.' if missing else 'Ready')
         self.astrometry.add_result(result)
         self.workspaces.tab(self.astrometry_workspace, state='normal')
         self.binary.add_result(result)

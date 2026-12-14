@@ -15,6 +15,7 @@ from astropy.io import fits
 from astropy.table import Table
 
 from .alignment import AlignmentConfig, align, _align_frames
+from .auto_selection import AutoSelection, select_auto
 from .calibration import _load_calibration
 from .observation import _observation_header
 from .psf import _automatic_psf, _save_psf
@@ -37,6 +38,7 @@ class StackImage(AlignedStack):
     """A saved equal-exposure-weight mean and its coverage maps."""
     path: Path
     percentage_range: tuple[float, float]
+    auto_selection: AutoSelection | None = None
 
 
 class PercentileGroups:
@@ -46,6 +48,8 @@ class PercentileGroups:
         self.result = result
 
     def __getitem__(self, key):
+        if isinstance(key, str) and key.strip().lower() == 'auto':
+            return self.result.auto_image
         if isinstance(key, str) and key.lower() in ('luckyimage', 'lucky_image'):
             return self.result.lucky_image
         try:
@@ -155,8 +159,33 @@ class StackResult:
         return self.group['100']
 
     @property
+    def saved_auto(self):
+        """Read the saved Auto decision without loading pixels or creating a stack."""
+        path = self.output_dir/'data/stack_auto.fits'
+        return AutoSelection.from_header(fits.getheader(path)) if path.is_file() else None
+
+    @property
+    def auto_image(self):
+        """Load or calculate the automatic selection. See image.auto_selection for details."""
+        return self._auto_group(create=True)
+
+    def _auto_group(self, *, create):
+        if self._closed:
+            raise ValueError('StackResult is closed; reopen the saved run')
+        decision = self.saved_auto
+        if decision is None:
+            if not create:
+                raise FileNotFoundError('Auto has not been saved for this observation.')
+            with _progress_scope(group='Auto', auto_stage='preview'):
+                decision = select_auto(self)
+        high = 100*decision.count/len(self.ranked_indices)
+        with _progress_scope(group=f'Auto · {decision.count}/{len(self.ranked_indices)} frames',
+                             auto_stage='combine'):
+            return self._group_impl(0., high, create=create, auto=decision)
+
+    @property
     def saved_groups(self):
-        """Percentage ranges already on disk; never read or resample originals."""
+        """Explicit percentage ranges on disk. Check saved_auto for the Auto group."""
         ranges = []
         for path in (self.output_dir/'data').glob('stack_*.fits'):
             try:
@@ -172,14 +201,16 @@ class StackResult:
         with _progress_scope(group=f'{low:g}–{high:g}%'):
             return self._group_impl(low, high, create=create)
 
-    def _group_impl(self, low, high, *, create=True):
+    def _group_impl(self, low, high, *, create=True, auto=None):
         if self._closed:
             raise ValueError('StackResult is closed; reopen the saved run')
         n = len(self.ranked_indices)
-        start, stop = int(np.ceil(n*low/100)), int(np.ceil(n*high/100))
+        # A fractional percentage can round up to one extra frame. Auto has
+        # already selected an exact rank, including for non-divisible counts.
+        start, stop = (0, auto.count) if auto else (math.ceil(n*low/100), math.ceil(n*high/100))
         if start == stop:
             raise ValueError(f'No exposures in {low:g}–{high:g}% of {n} accepted frames')
-        label = f'{low:.17g}_{high:.17g}'
+        label = 'auto' if auto else f'{low:.17g}_{high:.17g}'
         path = self.output_dir / 'data' / f'stack_{label}.fits'
         if not path.exists():
             if not create:
@@ -224,6 +255,8 @@ class StackResult:
             }.items():
                 header[name] = value
             header['OUTSCALE'] = (self.output_scale, 'Output pixel size in reference/input pixels')
+            if auto:
+                auto.write_header(header)
             header['KERNEL'] = 'square' if self.method == 'drizzle' else 'bilinear'
             header['FLXSCALE'] = (self.output_scale**2, 'Input counts scaled by output/input pixel area')
             calibration = self.calibration
@@ -307,7 +340,7 @@ class StackResult:
             return StackImage(
                 hdus[0].data.copy(), hdus['COVERAGE'].data.copy(), hdus['WEIGHT'].data.copy(),
                 tuple(self._metadata['origin_xy']), self.ranked_indices[start:stop].copy(),
-                path, (low, high),
+                path, (low, high), auto_selection=auto,
                 pixel_scale=self.output_scale, method=self.method, pixfrac=self.pixfrac,
             )
 
@@ -397,6 +430,8 @@ def _requested_groups(groups):
         key = str(value).strip()
         if key.lower() in ('lucky', 'lucky_image', 'luckyimage'):
             canonical = 'lucky'
+        elif key.lower() == 'auto':
+            canonical = 'auto'
         else:
             try:
                 parts = key.split('-')
@@ -404,7 +439,7 @@ def _requested_groups(groups):
                 if not (np.isfinite([low, high]).all() and 0 <= low < high <= 100):
                     raise ValueError
             except (TypeError, ValueError):
-                raise ValueError(f'Invalid group {value!r}. Use 5, 30, 100 or 10-20.') from None
+                raise ValueError(f'Invalid group {value!r}. Use 5, auto, 100 or 10-20.') from None
             canonical = f'{low:.17g}-{high:.17g}'
         if canonical not in result:
             result.append(canonical)
@@ -456,7 +491,9 @@ def stack(source, *, output_dir=None, method: str | tuple[str, float, float] = '
         Print stage progress and the saved output location. False silences these
         messages, including later group creation. Scientific warnings remain.
     groups : sequence or comma-separated str, optional
-        Groups to combine and save now, e.g. [1, 5] or '1,5,10-20'.
+        Groups to combine and save now, e.g. [5, 'auto', 100] or '1,5,10-20'.
+        Auto selects a ranked prefix using quality gaps and core concentration.
+        See result.auto_image.auto_selection for its measured preview changes.
         None prepares the ranked result without creating any stacked groups.
         Later .group[...] / .lucky_image / .all_image requests create and save
         just that selection. No 5% or 100% stack is created implicitly.

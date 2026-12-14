@@ -64,6 +64,12 @@ def quality_summary(result, groups):
     thresholds = []
     from .gui_worker import parse_groups
     for group in parse_groups(groups):
+        if group.lower() == 'auto':
+            decision = result.saved_auto
+            if decision and decision.count <= len(ranked):
+                thresholds.append({'label': 'Auto', 'count': decision.count,
+                                   'minimum': float(ranked[decision.count-1]), 'maximum': float(ranked[0])})
+            continue
         if group.lower().startswith('lucky'):
             lo, hi = 0., 5.
         else:

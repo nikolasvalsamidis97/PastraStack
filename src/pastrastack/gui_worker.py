@@ -55,6 +55,10 @@ class JobProgress:
                 fraction = .95*(detail['row_start'] + .7*(detail['row_stop']-detail['row_start'])*fraction)/detail['rows']
             else:
                 fraction *= .95
+            if detail.get('auto_stage') == 'preview':
+                fraction *= .25
+            elif detail.get('auto_stage') == 'combine':
+                fraction = .25 + .75*fraction
             group_index = detail.get('group_index', self.display_index+1)
             group_count = detail.get('group_count', self.display_total)
             units = (group_index-1+fraction)/max(group_count, 1)
@@ -112,7 +116,7 @@ def parse_groups(text):
     if not groups or len(groups) > 9:
         raise ValueError('Enter between one and nine groups, separated by commas.')
     for group in groups:
-        if group.lower() in ('lucky', 'lucky_image', 'luckyimage'):
+        if group.lower() in ('auto', 'lucky', 'lucky_image', 'luckyimage'):
             continue
         try:
             parts = group.split('-')
@@ -125,7 +129,7 @@ def parse_groups(text):
             if not 0 <= low < high <= 100:
                 raise ValueError
         except ValueError:
-            raise ValueError(f'Invalid group {group!r}. Use 5, 30, 100 or a range such as 10-20.') from None
+            raise ValueError(f'Invalid group {group!r}. Use 5, auto, 100 or a range such as 10-20.') from None
     return groups
 
 
@@ -261,14 +265,22 @@ def run_job(job, progress=None):
     missing_groups = []
     if not create_groups:
         available = set(result.saved_groups)
+        has_auto = result.saved_auto is not None
+        # Include an existing Auto image when opening with the default view.
+        # Switching observations must preserve the user's current selection.
+        if has_auto and not job.get('keep_batch') and groups == ['5', '30', '100']:
+            groups.insert(2, 'auto')
         def limits(group):
             if group.lower().startswith('lucky'): return (0., 5.)
             parts = group.split('-')
             return (0., float(parts[0])) if len(parts) == 1 else tuple(map(float, parts))
-        missing_groups = [group for group in groups if limits(group) not in available]
-        groups = [group for group in groups if limits(group) in available]
+        def saved(group):
+            return has_auto if group.lower() == 'auto' else limits(group) in available
+        missing_groups = [group for group in groups if not saved(group)]
+        groups = [group for group in groups if saved(group)]
         if not groups:
-            groups = [f'{lo:.17g}-{hi:.17g}' for lo, hi in sorted(available)[:9]]
+            groups = (['auto'] if has_auto else []) + [
+                f'{lo:.17g}-{hi:.17g}' for lo, hi in sorted(available)[:9-int(has_auto)]]
         if not groups:
             result.close()
             raise ValueError('This result contains no completed saved images. Finish the stack or request a new percentage with the Python API.')
@@ -278,7 +290,9 @@ def run_job(job, progress=None):
     from ._progress import _progress_scope
     for index, group in enumerate(groups):
         with _progress_scope(group_index=index+1, group_count=len(groups)):
-            if create_groups:
+            if group.lower() == 'auto':
+                selected = result._auto_group(create=create_groups)
+            elif create_groups:
                 selected = result.lucky_image if group.lower().startswith('lucky') else result.group[group]
             else:
                 selected = result._group(*limits(group), create=False)
@@ -295,8 +309,11 @@ def run_job(job, progress=None):
                 title = 'All usable exposures · no alignment'
             elif unranked:
                 title = f'Selection {lo:g}–{hi:g}% · includes {unranked} unranked'
-        images.append({'path': str(selected.path), 'title': title,
-                       'frames': len(selected.frame_indices)})
+        info = {'path': str(selected.path), 'title': title, 'frames': len(selected.frame_indices)}
+        if selected.auto_selection:
+            info['title'] = f'Auto · top {hi:.4g}%'
+            info['auto_summary'] = selected.auto_selection.summary
+        images.append(info)
         if progress and index+1 < len(groups):
             progress.display(index+1, len(groups))
     metadata = result._metadata

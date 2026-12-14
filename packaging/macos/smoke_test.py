@@ -59,8 +59,11 @@ def main():
                                         'processing':{'bad_pixels':False}}})
         assert ser_result['accepted']==10 and ser_result['images'][0]['frames']==1
         reopened = worker({'action':'open', 'path':str(folder/'ser_result'),
-                           'groups':'50', 'create_groups':True})
+                           'groups':'50, auto', 'create_groups':True})
         assert reopened['images'][0]['frames']==5
+        automatic = reopened['images'][1]
+        assert automatic['auto_summary'] and 1 <= automatic['frames'] <= 10
+        assert fits.getheader(automatic['path'])['NCOMBINE'] == automatic['frames']
         assert not list((folder/'ser_result/data').glob('*.npy'))
         print('Bundled SER preview, direct stacking and compact group replay: passed', flush=True)
         empty_calibration = folder/'empty_calibration'

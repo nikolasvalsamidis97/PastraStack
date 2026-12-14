@@ -206,7 +206,8 @@ class AstrometryWorkspace(PlotControlsMixin):
             folder = Path(folder).resolve()
             for path in sorted((folder/'data').glob('stack_*.fits')):
                 path = str(path)
-                title = preferred.get(path, Path(path).stem.replace('stack_', '').replace('_', '–')+'%')
+                fallback = 'Auto' if Path(path).stem == 'stack_auto' else Path(path).stem.replace('stack_', '').replace('_', '–')+'%'
+                title = preferred.get(path, fallback)
                 self.images[path] = f'{folder.name} · {title}'
         for path, title in preferred.items():
             self.images[path] = f'{Path(path).parent.parent.name} · {title}'

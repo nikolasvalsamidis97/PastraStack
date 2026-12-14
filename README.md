@@ -152,8 +152,11 @@ The scale assumes unchanged optics; formal errors do not include night-to-night 
 field distortion systematics. **Save FITS** preserves the target pixels and stores
 the scale and reference-star provenance for later PSF measurements and batch exports.
 
-**Requested stacks and progress:** The desktop saves exactly the percentages in
+**Requested stacks and progress** — The desktop saves exactly the groups in
 Groups for every selected observation. Choosing `1, 5` creates only top 1% and 5%.
+Enter `auto` to choose a depth separately for each observation, or `5, auto, 100`
+to compare it with the lucky image and all accepted frames. On a saved result,
+press **Show / create groups** to calculate a missing group.
 All exposures still need alignment and quality measurement to identify the best
 ones. In Python, `stack(..., groups=[1, 5])` saves those groups immediately;
 without `groups`, `stack()` prepares a ranked result and later `result.group[...]`
@@ -682,6 +685,39 @@ frame, adjacent ranges never overlap, and an empty range raises `ValueError`.
 An all-frame result includes every **accepted** exposure; it does not force
 uncertain alignments into the mean. Original zero-based indices are preserved.
 
+**Automatic stack depth**
+
+Use Auto when many frames may be nearly as sharp as the best few. Each observation
+gets its own selection. The desktop shows the chosen frame count and estimated
+core changes in the opened result.
+
+```python
+from pastrastack import stack, pastraPlot
+
+result = stack("observation.fits", groups=[5, "auto", 100])
+image = result.group["auto"]  # also result.auto_image
+print(image.auto_selection.count, image.auto_selection.summary)
+pastraPlot(image)
+```
+
+Auto checks scored exposures in ranked order. It stops at the largest adjacent
+score drop of at least 12% of the top 5% mean score, leaving at least 5% on
+each side. Without a clear drop it considers all scored frames. It compares
+small aligned previews in 5% steps and at that limit, keeping the largest group
+that retains at least 95% of the top 5% core concentration. Concentration is the
+background-subtracted flux within 3 input pixels divided by that within 10.
+
+The width estimate is a separate diagnostic. It can change by more than 5%,
+especially for blended stars. Both measurements use previews before outlier
+rejection. The final stack uses the same combination and rejection settings
+as an explicit group. If the core cannot be measured or alignment is off,
+Auto uses the largest group within the limit averaging at least 90% of the
+top 5% mean score. With no ranked frames, choose an explicit percentage.
+
+Requesting `groups="auto"` alone saves only the Auto stack. Inspect
+`result.saved_auto` to read the decision without computing a new stack.
+See the [selection trials](validation/AUTOMATIC_SELECTION.md) for examples.
+
 Before reference selection or alignment, exposures with at least 99% exact zeros
 among their finite pixels are rejected as nearly blank. This catches zero-filled
 camera frames whose remaining bright pixels could otherwise receive an inflated
@@ -1175,6 +1211,10 @@ The `data/` subfolder contains:
 - `stack_<low>_<high>.fits` only for requested groups; no implicit 5% or 100% stack.
   Each contains the mean, `COVERAGE`, `WEIGHT`, and a `FRAMES` table with indices,
   scores, confidence measurements and forward transformation matrices.
+- `stack_auto.fits` only when requested, with the same planes and frame table.
+  The header records the selected count (`NCOMBINE`), scored count (`AUTON`),
+  gap rank (`AUTOGAP`, zero when absent) and available percentage changes
+  in concentration (`AUTOCONC`) and estimated width (`AUTOFWHM`).
 - `ranking.fits`: diagnostics for every processed exposure, including rejections.
 - `processing.json` and `source_header.txt`: settings and original metadata.
 - `observation_header.txt`: supplemented metadata (always saved in Compact mode).

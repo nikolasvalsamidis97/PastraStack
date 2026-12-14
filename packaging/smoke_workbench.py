@@ -199,6 +199,7 @@ def main():
                     assert style.configure('.') == normal_defaults
                 app.theme_switch.invoke()  # New plots and worker results must remain red.
                 app.method.set('Mean')
+                app.groups.set('5, auto, 100')
                 app.output.set(str(folder/'result'))
                 app.start_stack()
                 state = 1
@@ -209,6 +210,9 @@ def main():
                 assert not app.new_settings_panel.winfo_manager()
                 assert app.plot_settings.winfo_manager() == 'grid'
                 assert 'Outlier rejection: Off' in app.saved_details.get()
+                assert 'Auto · ' in app.saved_details.get()
+                assert 'Auto' in app.figure.axes[1].get_title()
+                app.groups.set('5, 30, 100')
                 app.show_settings_panel(False)
                 assert app.new_settings_panel.winfo_manager() == 'grid'
                 assert not app.saved_settings_panel.winfo_manager()

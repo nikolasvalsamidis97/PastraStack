@@ -97,7 +97,9 @@ class MeasurementBatchWindow:
             kind = system_type(job['system_type'])
             data, header = b.read_image(job['source_file'])
             psf_path = job.get('psf_source_file')
-            psf = b.read_image(psf_path)[0] if psf_path else None
+            if psf_path and Path(psf_path).resolve() == Path(job['source_file']).resolve():
+                psf_path = None
+            psf, psf_header = b.read_image(psf_path) if psf_path else (None, None)
             if job.get('source_stamp') and list(job['source_stamp']) != file_stamp(job['source_file']):
                 raise ValueError('This source changed on disk. Open it again and create a fresh job.')
         except (ValueError, OSError) as exc:
@@ -105,7 +107,9 @@ class MeasurementBatchWindow:
         b.current_path = job['source_file']; b.data, b.header = data, header
         b.images[b.current_path] = Path(b.current_path).name; b.update_selector()
         b.selected.set(next(k for k, v in b.labels.items() if v == b.current_path))
-        b.psf_path, b.psf_data = psf_path, psf
+        b.psf_path, b.psf_data, b.psf_header = psf_path, psf, psf_header
+        b.scale_ratio.set('Auto' if job.get('psf_scale_ratio') is None else str(job['psf_scale_ratio']))
+        b.fit_radius.set(str(job.get('fit_radius', 20)))
         b.measurement_type.set(next(k for k, v in TYPES.items() if v == kind))
         b.system_id.set(job['system_id'])
         b.fit_width.set(job.get('fit_psf_width', False))

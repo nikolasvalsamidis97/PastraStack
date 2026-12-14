@@ -84,10 +84,16 @@ def main():
         external = folder/'reference.fits'
         y2, x2 = np.indices((100, 110))
         reference_image = 80+4000*np.exp(-((x2-42.3)**2/5+(y2-51.2)**2/8))
-        fits.writeto(external, reference_image, header)
+        reference_header = header.copy()
+        reference_header['ASTSCALE'] = .025
+        fits.writeto(external, reference_image, reference_header)
         with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=str(external)):
             b.open_psf()
         root.update()
+        assert np.isclose(b.options()['psf_scale_ratio'], .5)
+        b.scale_ratio.set('0.4')
+        b.fit_radius.set('14')
+        assert b.options()['psf_scale_ratio'] == .4 and b.options()['fit_radius'] == 14
         picker = b.reference_picker
         assert picker.panel.winfo_ismapped() and not picker.collapsed
         assert all(c.winfo_ismapped() for c in picker._corners)
@@ -146,6 +152,7 @@ def main():
         b.same_psf()
         root.update()
         assert not picker.panel.winfo_ismapped()
+        assert b.options()['psf_scale_ratio'] is None and b.ratio_entry.cget('state') == 'disabled'
         b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax, xdata=ref[0], ydata=ref[1]))
         assert len(b.selection_ax.lines) == 4 and b.psf_data is None
         b.toolbar.home()

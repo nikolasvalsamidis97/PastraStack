@@ -212,10 +212,24 @@ position clears the previous fit so measurements must be recalculated.
 3. For close binaries/real triples, choose **PSF reference** in the role selector
    and click an isolated star in the same preview. Alternatively,
    **Choose PSF file…** opens a separate stacked reference-star image in the inset;
-   click the star there. Use the same
-   output pixel scale, filter and similar observing conditions. Known mismatched
-   scales/filters are rejected; missing metadata must be checked by the user.
-   Include wings in the PSF radius and exclude neighbours, saturation and edges.
+   click the star there. Use the same filter and similar observing conditions.
+   PastraStack checks FILTER when available. Check the filter yourself if it is missing.
+   - **Reference radius** sets the half-width of the square PSF cutout in reference
+     pixels. Include wings while excluding other stars. The complete reference
+     cutout must be finite and fit on the reference image.
+   - **Target fit radius** independently sets the margin around the selected
+     components in output pixels. The solver adds the search radius and two guard
+     pixels. Both radii default to 20 px and accept whole numbers from 5 to 512.
+     A 100 px reference can therefore be used with a 20 px target margin.
+     The model can extend outside the target. Missing pixels are masked in
+     the diagnostics, filtering, RMS, fit and formal errors.
+   - **PSF / target scale** accepts **Auto** or the reference angular pixel
+     size divided by the target angular pixel size. For example, 0.015 and
+     0.030 arcsec/pixel give **0.5**. Auto uses calibration or explicit FITS
+     scale metadata. If either is missing, it assumes equal sampling and warns.
+     Verify the scale independently. File dimensions alone cannot establish it.
+     This changes only the template sampling. It does not calibrate the sky
+     position, rotate the PSF, or recover detail lost to undersampling.
 4. Click **Measure system**. For close binaries/triples the app fits two/three shifted copies of that empirical
    PSF with positive amplitudes. **Fit shared PSF width** is enabled in the app:
    one multiplier adjusts the reference width for every component, bounded to
@@ -271,6 +285,10 @@ Use the residuals and repeat with suitable independent PSF references.
 
 Python access: `from pastrastack import fit_binary`; the returned `BinaryFit`
 contains positions, amplitudes, covariance, fitted data/model and residual.
+Use `radius` for the reference stamp (`psf_radius` in batch CSVs), `fit_radius`
+for the target margin and `psf_scale_ratio` for sampling. With plain arrays,
+supply the ratio explicitly for different pixel sizes. Output measurements
+record `fit_radius_pixel`, `psf_scale_ratio`, `psf_scale_assumed` and `valid_pixel_count`.
 Pass `fit_psf_width=True` to enable the common width adjustment in Python;
 the API and older batch CSVs default to the original fixed width for reproducibility.
 New batch jobs capture the app checkbox, stored as `fit_psf_width` (true/false).

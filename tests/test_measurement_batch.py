@@ -167,3 +167,41 @@ def test_real_triple_all_pairs_and_legacy_pair_selection(tmp_path):
     assert len(result.measurements) == 4
     assert (result.measurements[-1]['component_1'], result.measurements[-1]['component_2']) == ('A', 'C')
 
+
+
+def test_external_sampling_and_independent_fit_radius(tmp_path):
+    _, xy, job = image_fixture(tmp_path, wide=False)
+    y, x = np.indices((210, 210))
+    psf = 2000*np.exp(-((x-100.)**2+(y-101.)**2)/32)
+    header = fits.Header({'ASTSCALE': .025})
+    path = tmp_path/'ref.fits'
+    fits.writeto(path, psf, header)
+    job.update(psf_x=100., psf_y=101., psf_radius=90, fit_radius=12,
+               psf_source_file=str(path), fit_psf_width=True)
+    save_jobs(tmp_path/'sample.csv', [job])
+    jobs = read_jobs(tmp_path/'sample.csv')
+    result = run_measurements(jobs)
+    assert result.statuses[0]['status'] == 'ok', result.statuses
+    row = result.measurements[0]
+    assert row['psf_scale_ratio'] == pytest.approx(.5)
+    assert row['fit_radius_pixel'] == 12
+    assert row['psf_radius_pixel'] == 90
+    assert row['separation_pixel'] == pytest.approx(np.linalg.norm(xy[0]-xy[1]), abs=.02)
+    assert row['brightness_ratio'] == pytest.approx(1/3, abs=.004)
+    assert jobs[0]['psf_scale_ratio'] is None
+    job['psf_scale_ratio'] = .49
+    save_jobs(tmp_path/'manual.csv', [job])
+    assert read_jobs(tmp_path/'manual.csv')[0]['psf_scale_ratio'] == .49
+
+
+def test_sampling_requires_explicit_metadata_and_consistent_axes():
+    from pastrastack.measurement_batch import psf_sampling
+    reference = fits.Header({'PIXSCALE': .015})
+    assert psf_sampling(fits.Header(), reference) is None
+    assert psf_sampling(fits.Header(), reference, target_scale=.03) == pytest.approx(.5)
+    wcs = fits.Header(dict(CTYPE1='RA---TAN', CTYPE2='DEC--TAN',
+                           CDELT1=-.03/3600, CDELT2=.03/3600, PIXSCALE=.05))
+    assert psf_sampling(wcs, reference) == pytest.approx(.5)
+    wcs['CDELT2'] = .04/3600
+    with pytest.raises(PSFFitError, match='x and y'):
+        psf_sampling(wcs, reference)

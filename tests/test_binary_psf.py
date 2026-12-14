@@ -107,6 +107,10 @@ def test_guards_cancellation_and_no_false_success():
     with pytest.raises(PSFFitError, match='edge'):
         fit_binary(image, xy, (2, 2), radius=16)
     image[73, 65] = np.nan
+    result = fit_binary(image, xy, ref, radius=16)
+    np.testing.assert_allclose(result.positions, xy, atol=.01)
+    assert np.isnan(result.residual).sum() == 1
+    image[150, 156] = np.nan
     with pytest.raises(PSFFitError, match='nonfinite'):
         fit_binary(image, xy, ref, radius=16)
 
@@ -168,3 +172,48 @@ def test_width_bounds_validation_and_cancel():
     def progress(_): cancel.set()
     with pytest.raises(PSFFitError,match='cancelled'):
         fit_binary(image,xy,ref,radius=18,fit_psf_width=True,progress=progress,cancel=cancel)
+
+
+@pytest.mark.parametrize('smoothing', [0., 10.])
+@pytest.mark.parametrize('ratio', [.5, 1., 1.5])
+def test_large_reference_clipped_masked_target_and_sampling(ratio, smoothing):
+    # Independent Gaussian stars on the two grids. Both outer wings leave
+    # the target, and a masked column crosses the fit near the primary.
+    xy = np.array([[2.3, 5.2], [15.8, 12.4]])
+    ref = np.array([114.1, 120.3])
+    def star(shape, centre, scale):
+        y, x = np.indices(shape)
+        return np.exp(-((x-centre[0])**2+(y-centre[1])**2)*scale**2/12.)
+    template = 300 + 1000*star((240, 230), ref, ratio)
+    image = 21 + 1000*star((29, 32), xy[0], 1.) + 100*star((29, 32), xy[1], 1.)
+    image[0:2] = np.nan
+    image[4:12, 4] = np.inf
+    events = []
+    result = fit_binary(image, xy+.2, ref, psf_image=template, radius=100,
+                        fit_radius=20, psf_scale_ratio=ratio, highpass_fwhm=smoothing,
+                        fit_psf_width=True, progress=events.append)
+    np.testing.assert_allclose(result.positions, xy, atol=.025)
+    assert result.amplitudes[1]/result.amplitudes[0] == pytest.approx(.1, abs=.002)
+    valid = np.isfinite(image)
+    assert result.origin == (0, 0)
+    assert result.metadata['valid_pixel_count'] == valid.sum()
+    assert result.metadata['psf_scale_ratio'] == ratio
+    assert np.isfinite(result.covariance).all()
+    assert result.rms == pytest.approx(np.sqrt(np.mean(result.residual[valid]**2)))
+    for event in events:
+        for key in ('data', 'model', 'residual'):
+            np.testing.assert_array_equal(np.isfinite(event[key]), valid)
+
+
+def test_reference_radius_independent_of_fitting_pixels():
+    image, xy, _, ref = scene()
+    results = [fit_binary(image, xy, ref, psf_image=image, radius=r, fit_radius=10)
+               for r in (16, 36)]
+    assert results[0].origin == results[1].origin
+    np.testing.assert_array_equal(results[0].data, results[1].data)
+    assert 'Unknown PSF sampling' in results[0].warnings[0]
+    for key, value in [('fit_radius', 0), ('psf_scale_ratio', np.nan), ('psf_scale_ratio', -1)]:
+        with pytest.raises(PSFFitError):
+            fit_binary(image, xy, ref, psf_image=image, **{key: value})
+    with pytest.raises(PSFFitError, match='finite pixels'):
+        fit_binary(np.full_like(image, np.nan), xy, ref, psf_image=image)

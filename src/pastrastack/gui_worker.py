@@ -173,10 +173,16 @@ def run_job(job, progress=None):
     if job['action'] == 'binary_psf':
         from astropy.io import fits
         from .binary_psf import fit_binary
-        image = fits.getdata(job['path'])
-        psf_image = fits.getdata(job['psf_path']) if job.get('psf_path') else None
+        image, header = fits.getdata(job['path'], header=True)
+        options = dict(job.get('options', {}))
+        psf_image = None
+        if job.get('psf_path'):
+            from .measurement_batch import psf_sampling
+            psf_image, psf_header = fits.getdata(job['psf_path'], header=True)
+            if options.get('psf_scale_ratio') is None:
+                options['psf_scale_ratio'] = psf_sampling(header, psf_header)
         result = fit_binary(image, job['components'], job['psf_xy'], psf_image=psf_image,
-                            **job.get('options', {}))
+                            **options)
         return {'kind': 'binary_psf', 'positions': result.positions.tolist(),
                 'amplitudes': result.amplitudes.tolist(), 'rms': result.rms,
                 'evaluations': result.evaluations, 'warnings': result.warnings}

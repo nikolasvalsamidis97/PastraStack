@@ -22,10 +22,35 @@ TYPES = {'Close binary': 'close_binary', 'Real triple': 'real_triple',
 ALIASES = {'C2': 'close_binary', 'W2': 'wide_binary', 'I2': 'wide_binary',
            'R3': 'real_triple', 'R3AB': 'real_triple', 'R3AC': 'real_triple', 'R3BC': 'real_triple'}
 FAKE = {'fake_triple', 'C3', 'W3', 'I3'}
-DEFAULTS = dict(psf_radius=20., highpass_fwhm=10., search_radius=4., aperture_radius=10., sky_inner=15., sky_outer=25.,
+DEFAULTS = dict(psf_radius=20., fit_radius=20., psf_scale_ratio=None, highpass_fwhm=10., search_radius=4., aperture_radius=10., sky_inner=15., sky_outer=25.,
                 fit_psf_width=False)
 FIELDS = ['system_id', 'source_file', 'system_type', 'pixel_origin', 'x1', 'y1', 'x2', 'y2', 'x3', 'y3',
           'psf_source_file', 'psf_x', 'psf_y', *DEFAULTS, 'calibration_header', 'calibration_references', 'source_stamp']
+
+
+def psf_sampling(target_header, reference_header, *, target_scale=None):
+    """Angular width of one reference pixel in output pixels, if known."""
+    from .single_image import header_pixel_scale
+
+    def scalar(header, key):
+        try:
+            value = float(header.get(key))
+        except (TypeError, ValueError):
+            return None
+        return (value, value) if np.isfinite(value) and value > 0 else None
+
+    def scales(header):
+        return (scalar(header, 'ASTSCALE') or header_pixel_scale(header)
+                or scalar(header, 'PIXSCALE'))
+
+    target = scales(target_header) if target_scale is None else np.repeat(target_scale, 2)
+    reference = scales(reference_header)
+    if target is None or reference is None:
+        return None
+    ratio = np.array(reference)/target
+    if not np.isclose(*ratio, rtol=.01, atol=0):
+        raise PSFFitError('Pixel scale ratios differ along x and y. Resample the PSF to square target pixels first.')
+    return 1. if np.allclose(ratio, 1., rtol=1e-10, atol=0.) else float(np.sqrt(np.prod(ratio)))
 
 
 def system_type(value):
@@ -159,7 +184,8 @@ def fit_system(image, kind, components, psf_xy=None, *, psf_image=None, options=
         return measure_wide(image, components, **{k: settings[k] for k in ('aperture_radius', 'sky_inner', 'sky_outer', 'search_radius')},
                             progress=progress, cancel=cancel)
     return fit_binary(image, components, psf_xy, psf_image=psf_image,
-                      radius=settings['psf_radius'], highpass_fwhm=settings['highpass_fwhm'],
+                      radius=settings['psf_radius'], fit_radius=settings['fit_radius'],
+                      psf_scale_ratio=settings['psf_scale_ratio'], highpass_fwhm=settings['highpass_fwhm'],
                       search_radius=settings['search_radius'], fit_psf_width=settings['fit_psf_width'],
                       progress=progress, cancel=cancel)
 
@@ -195,20 +221,22 @@ def run_measurements(jobs, *, cancel=None, progress=None):
                 wcs, refs, errors = calibration_for(source, header, snapshot=job.get('calibration_header'),
                                                     references=job.get('calibration_references'))
                 if not wcs.has_celestial: raise PSFFitError('No celestial WCS for this stack. Calibrate it before batch measurements.')
+                options = {k: job.get(k, v) for k, v in DEFAULTS.items()}
                 psf = None
                 psf_source = job.get('psf_source_file', '')
                 if kind != 'wide_binary' and psf_source and Path(psf_source).resolve() != Path(source).resolve():
                     psf, psf_header = fits.getdata(psf_source, header=True, memmap=False)
-                    from .single_image import header_pixel_scale
-                    a, b = header_pixel_scale(header), header_pixel_scale(psf_header)
-                    if a and b and not np.isclose(a, b, rtol=.02): raise PSFFitError('PSF and target pixel scales differ.')
+                    if options['psf_scale_ratio'] is None:
+                        target = (fits.Header.fromstring(job['calibration_header'], sep='\n')
+                                  if job.get('calibration_header') else header)
+                        options['psf_scale_ratio'] = psf_sampling(target, psf_header)
                     a, b = header.get('FILTER'), psf_header.get('FILTER')
                     if a and b and str(a).strip().lower() != str(b).strip().lower(): raise PSFFitError('PSF and target filters differ.')
                 def report(value):
                     if progress: progress(dict(index=index, total=len(jobs), **identity, status='running', preview=value))
                 psf_xy = None if kind == 'wide_binary' else (job['psf_x'], job['psf_y'])
                 result = fit_system(data, kind, coords, psf_xy, psf_image=psf,
-                                    options={k: job.get(k, v) for k, v in DEFAULTS.items()}, cancel=cancel, progress=report)
+                                    options=options, cancel=cancel, progress=report)
                 if cancel is not None and cancel.is_set(): raise PSFFitError('Measurement cancelled.')
                 pairs = pair_measurements(result, wcs, **errors)
                 if job['system_type'] in ('R3AB', 'R3AC', 'R3BC'):

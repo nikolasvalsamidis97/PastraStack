@@ -33,7 +33,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self._selection_source = None
         self.images = {}
         self.current_path = None
-        self.data = self.header = self.psf_data = self.psf_path = None
+        self.data = self.header = self.psf_header = self.psf_data = self.psf_path = None
         self.reference_picker = None
         self.points = {}
         self.active_marker = None
@@ -130,30 +130,37 @@ class BinaryWorkspace(PlotControlsMixin):
         self.role_selector.grid(row=0,column=1,sticky='ew',pady=4)
         self.role_selector.bind('<<ComboboxSelected>>', self.role_changed)
         self.radius = tk.StringVar(value='20')
+        self.fit_radius = tk.StringVar(value='20')
+        self.scale_ratio = tk.StringVar(value='Auto')
         self.smoothing = tk.StringVar(value='10')
         self.search = tk.StringVar(value='4')
         self.fit_width = tk.BooleanVar(value=True)
         self.psf_widgets = [reference_button, same_button]
         for index,(label, variable, tip) in enumerate([
-            ('PSF radius', self.radius, 'Radius of the empirical PSF stamp, in output pixels. Include the stellar wings but exclude nearby sources.'),
+            ('Reference radius', self.radius, 'Half-width of the PSF cutout in reference pixels (5–512). Include wings and exclude neighbouring stars.'),
+            ('Target fit radius', self.fit_radius, 'Margin around the components in output pixels (5–512), plus search padding. Only valid pixels inside the image are fitted.'),
+            ('PSF / target scale', self.scale_ratio, 'Auto uses calibrated pixel sizes when available. Otherwise enter reference arcsec/pixel divided by target arcsec/pixel. Enter 0.5 for a reference with twice the sampling. This only resamples the PSF.'),
             ('High-pass FWHM', self.smoothing, 'Subtract a Gaussian-smoothed image from both data and model, following the supplied fitting method. FWHM in pixels; 0 disables filtering and fits a constant background. Flux ratios assume a shared PSF.'),
             ('Search radius', self.search, 'Maximum x/y movement from each component click, in output pixels.')],1):
             help_tip(ttk.Label(fields,text=label),tip).grid(row=index,column=0,sticky='w',padx=(0,8))
             widget = help_tip(entry(fields, textvariable=variable, width=5), tip)
             widget.grid(row=index,column=1,sticky='ew',pady=4); self.widgets.append(widget)
             if variable is not self.search: self.psf_widgets.append(widget)
+            if variable is self.scale_ratio:
+                self.ratio_entry = widget
             variable.trace_add('write', self.invalidate)
+        self.radius.trace_add('write', self.refresh_radius)
         clear_button = ttk.Button(fields, text='Clear selections', command=self.clear)
         width_button = help_tip(ttk.Checkbutton(fields, text='Fit shared PSF width', variable=self.fit_width),
             'Fit one width multiplier shared by all components (0.7–1.5× the reference). Brightness and positions remain independent. Untick to compare with the original fixed-width fit. This cannot correct a wrong filter, pixel scale or strongly different PSF shape.')
-        width_button.grid(row=4,column=0,columnspan=2,sticky='w',pady=(6,0))
+        width_button.grid(row=6,column=0,columnspan=2,sticky='w',pady=(6,0))
         self.widgets.append(width_button); self.psf_widgets.append(width_button)
         self.fit_width.trace_add('write', self.invalidate)
         centering = help_tip(ttk.Checkbutton(fields, text='Automatic centering', variable=self.auto_center),
             'Refine clicks locally when a reliable centre is found. Turn off to place markers exactly where you click, including faint companions. Arrow keys always move by 0.2 output pixel without recentering.')
-        centering.grid(row=5,column=0,columnspan=2,sticky='w',pady=(6,0))
+        centering.grid(row=7,column=0,columnspan=2,sticky='w',pady=(6,0))
         self.widgets.append(centering)
-        clear_button.grid(row=6,column=0,columnspan=2,sticky='ew',pady=(6,0))
+        clear_button.grid(row=8,column=0,columnspan=2,sticky='ew',pady=(6,0))
         actions = ttk.Frame(controls); actions.grid(row=6,column=0,columnspan=2,sticky='ew')
         actions.columnconfigure((0,1),weight=1)
         self.fit_button = ttk.Button(actions, text='Measure system', style='Primary.TButton',command=self.fit, state='disabled')
@@ -272,6 +279,7 @@ class BinaryWorkspace(PlotControlsMixin):
         wide = self.measurement_type.get() == 'Wide binary'
         for widget in self.aperture_widgets: widget.configure(state='normal' if wide and not self.busy else 'disabled')
         for widget in self.psf_widgets: widget.configure(state='normal' if not wide and not self.busy else 'disabled')
+        self.ratio_entry.configure(state='disabled' if wide or self.busy or self.psf_data is None else 'normal')
         self.role_selector.configure(values=('A', 'B') if wide else ('A', 'B', 'C', 'PSF reference'))
         if wide and self.role.get() not in ('A', 'B'): self.role.set('A')
 
@@ -330,7 +338,9 @@ class BinaryWorkspace(PlotControlsMixin):
         self.data, self.header = data, header
         self._selection_views = {}
         self._selection_source = None
-        self.psf_data = self.psf_path = None
+        self.psf_data = self.psf_path = self.psf_header = None
+        self.scale_ratio.set('Auto')
+        self.update_modes()
         self.clear()
         self.fit_button.configure(state='normal')
 
@@ -354,16 +364,14 @@ class BinaryWorkspace(PlotControlsMixin):
             return
         try:
             data, header = self.read_image(path)
-            from .single_image import header_pixel_scale
-            a, b = header_pixel_scale(self.header), header_pixel_scale(header)
-            if a is not None and b is not None and not np.allclose(a, b, rtol=.02, atol=0):
-                raise ValueError('The reference and target have different pixel scales. Supply a PSF with matching sampling.')
             f1, f2 = self.header.get('FILTER'), header.get('FILTER')
             if f1 and f2 and str(f1).strip().lower() != str(f2).strip().lower():
                 raise ValueError('Reference and target FILTER values differ; use the same filter.')
         except (OSError, ValueError) as exc:
             messagebox.showerror('Cannot load PSF', str(exc), parent=self.app.root); return
-        self.psf_data, self.psf_path = data, str(Path(path).resolve())
+        self.psf_data, self.psf_path, self.psf_header = data, str(Path(path).resolve()), header
+        self.scale_ratio.set('Auto')
+        self.update_modes()
         self.points.pop('PSF reference', None)
         self.role.set('PSF reference'); self.invalidate(); self.draw()
         self.app.history.remember('psf', Path(path).parent)
@@ -371,9 +379,18 @@ class BinaryWorkspace(PlotControlsMixin):
         self.reference_picker.show(self.psf_path, self.psf_data, expand=True)
         self.status.set('Click the reference star in the upper-right PSF viewer. Minimize it to uncover the target.')
 
+    def refresh_radius(self, *_):
+        if 'PSF reference' in self.points:
+            if self.psf_data is not None:
+                self.reference_picker.mark()
+            else:
+                self.draw_markers()
+
     def same_psf(self):
         if self.busy or self.data is None: return
-        self.psf_data = self.psf_path = None
+        self.psf_data = self.psf_path = self.psf_header = None
+        self.scale_ratio.set('Auto')
+        self.update_modes()
         self.points.pop('PSF reference', None)
         self.role.set('PSF reference'); self.invalidate(); self.draw()
         self.pick.set(True); self.select_mode()
@@ -399,7 +416,13 @@ class BinaryWorkspace(PlotControlsMixin):
         self.points['PSF reference'] = xy
         self.invalidate()
         self.draw()
-        self.status.set('Reference PSF selected from '+Path(self.psf_path).name+'. Minimize the viewer to uncover the target.')
+        try:
+            ratio = self.reference_ratio()
+            note = ('Unknown sampling. Verify the PSF / target scale. Auto assumes 1 here.'
+                    if ratio is None else f'PSF / target scale {ratio:.6g}.')
+        except ValueError as exc:
+            note = str(exc)
+        self.status.set('Reference PSF selected from '+Path(self.psf_path).name+'. '+note)
 
     def invalidate(self, *_):
         self.result = None
@@ -599,7 +622,7 @@ class BinaryWorkspace(PlotControlsMixin):
             previous_view = (ax.get_xlim(), ax.get_ylim()) if ax.images else None
             ax.clear(); ax.set_axis_on()
             if key == 'residual':
-                limit = max(float(np.max(abs(values[key]))), 1e-8)
+                limit = max(float(np.nanmax(abs(values[key]))), 1e-8)
                 ax.imshow(values[key], origin='lower', cmap='RdBu_r', vmin=-limit, vmax=limit)
             else: self._fit_artists.append(ax.imshow(values[key], origin='lower', interpolation='nearest'))
             self.register_measurement(ax.images[-1], header=self.header, path=self.current_path,
@@ -660,8 +683,31 @@ class BinaryWorkspace(PlotControlsMixin):
         self.export_button.configure(state='normal' if not busy and self.result is not None else 'disabled')
         self.update_modes()
 
+    def reference_ratio(self):
+        if self.psf_data is None or self.measurement_type.get() == 'Wide binary':
+            return None
+        value = self.scale_ratio.get().strip()
+        if value.lower() not in ('', 'auto'):
+            try:
+                return float(value)
+            except ValueError:
+                raise ValueError('Enter Auto or a positive PSF / target pixel scale ratio.') from None
+        from .measurement_batch import psf_sampling
+        from astropy.io import fits
+        target, scale = self.header, None
+        a = self.app.astrometry
+        if a.current_path == self.current_path and a.solution is not None:
+            scale = a.solution.scale_arcsec
+        elif self.current_path in a.cluster.applied:
+            scale = a.cluster.applied[self.current_path][1]['calibration_scale']
+        elif (self.captured_calibration and self.captured_calibration['source'] == self.current_path
+              and self.captured_calibration.get('header')):
+            target = fits.Header.fromstring(self.captured_calibration['header'], sep='\n')
+        return psf_sampling(target, self.psf_header, target_scale=scale)
+
     def options(self):
-        return dict(psf_radius=float(self.radius.get()), highpass_fwhm=float(self.smoothing.get()),
+        return dict(fit_radius=float(self.fit_radius.get()), psf_scale_ratio=self.reference_ratio(),
+                    psf_radius=float(self.radius.get()), highpass_fwhm=float(self.smoothing.get()),
                     fit_psf_width=self.fit_width.get(),
                     search_radius=float(self.search.get()), aperture_radius=float(self.aperture.get()),
                     sky_inner=float(self.sky_inner.get()), sky_outer=float(self.sky_outer.get()))
@@ -681,6 +727,10 @@ class BinaryWorkspace(PlotControlsMixin):
         reference = self.points.get('PSF reference')
         self.invalidate(); self.draw(); self.cancel_event = threading.Event(); self.set_busy(True)
         self.status.set('Fitting common empirical PSFs… residuals update as the fit improves.')
+        if self.psf_data is not None and kind != 'wide_binary':
+            ratio = options['psf_scale_ratio']
+            self.status.set('Fitting with unknown sampling. Assuming equal pixel scales.' if ratio is None
+                            else f'Fitting with PSF / target pixel scale ratio {ratio:.6g}.')
         def work():
             from .measurement_batch import fit_system
             try:

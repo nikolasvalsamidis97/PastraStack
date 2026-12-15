@@ -645,6 +645,8 @@ def write_measurement_csv(path, pairs, *, append=False):
                 raise PSFFitError(f'Invalid measurement CSV at line {reader.line_num}.') from exc
 
     def cell(value):
+        if np.ma.is_masked(value):
+            return ''
         if isinstance(value, (float, np.floating)) and not np.isfinite(value):
             return ''
         return str(value)

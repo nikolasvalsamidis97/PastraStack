@@ -10,7 +10,7 @@ import numpy as np
 from .gui_tooltips import help_tip
 from .gui_worker import stack_display_label
 from .gui_plot_controls import plot_residual_surface
-from .measurement_batch import read_jobs, save_jobs, run_measurements, TYPES
+from .measurement_batch import read_jobs, save_jobs, run_measurements, update_queue, TYPES
 
 
 class MeasurementBatchWindow:
@@ -31,16 +31,18 @@ class MeasurementBatchWindow:
         self.buttons = []
         controls = ttk.Frame(self.window, padding=8); controls.grid(row=0, column=0, sticky='ew')
         for label, fn, tip in [
-            ('Add/update current', self.add_current, 'Capture the current image, classification, star guesses, settings and calibration. An existing row with the same system ID is replaced.'),
+            ('Add/update current', self.add_current, 'Add the completed measurement or queue the current inputs if you have not measured yet. An existing row with the same system ID is replaced.'),
             ('Edit selected', self.edit, 'Load the selected system into the main fitting tab. After editing, Add/update current replaces this system.'),
             ('Remove selected', self.remove, 'Remove selected jobs from this session queue.'),
-            ('Load batch CSV', self.load, 'Replace the queue with a saved headered batch CSV. Relative image paths are resolved beside that CSV.'),
-            ('Save batch CSV', self.save, 'Save this classification/input list for another session, including captured same-image calibration. This is separate from the two result CSVs.')]:
+            ('Load jobs CSV', self.load, 'Replace the queue with a saved headered batch CSV. Relative image paths are resolved beside that CSV.'),
+            ('Save inputs only…', self.save, 'Save jobs for another session. Use Export results CSV for separation and brightness ratio.')]:
             button = help_tip(ttk.Button(controls, text=label, command=fn), tip)
             button.pack(side='left', padx=3); self.buttons.append(button)
         frame = ttk.Frame(self.window, padding=(8, 0)); frame.grid(row=1, column=0, sticky='ew')
-        self.tree = ttk.Treeview(frame, columns=('id', 'type', 'image', 'status'), show='headings', height=6, selectmode='extended')
-        for key, title, width in [('id', 'System', 140), ('type', 'Classification', 140), ('image', 'Stacked FITS', 450), ('status', 'Status', 100)]:
+        self.tree = ttk.Treeview(frame, columns=('id', 'type', 'image', 'sep', 'ratio', 'status'), show='headings', height=6, selectmode='extended')
+        for key, title, width in [('id', 'System', 266), ('type', 'Classification', 122),
+                                  ('image', 'Stacked FITS', 190), ('sep', 'Separation (px)', 125),
+                                  ('ratio', 'Brightness ratio', 130), ('status', 'Status', 90)]:
             self.tree.heading(key, text=title); self.tree.column(key, width=width)
         self.tree.pack(side='left', fill='both', expand=True)
         scroll = ttk.Scrollbar(frame, orient='vertical', command=self.tree.yview)
@@ -56,11 +58,16 @@ class MeasurementBatchWindow:
         self.run_button.pack(side='left'); self.buttons.append(self.run_button)
         self.cancel_button = ttk.Button(actions, text='Cancel batch', command=owner.cancel, state='disabled')
         self.cancel_button.pack(side='left', padx=5)
-        self.export_button = ttk.Button(actions, text='Export combined CSVs', command=self.export, state='disabled')
+        self.csv_button = help_tip(ttk.Button(actions, text='Export results CSV', command=self.export_csv,
+                                              state='disabled'),
+            'Save separation, brightness ratio, uncertainties and fit quality. Queued or failed systems have status only.')
+        self.csv_button.pack(side='left', padx=5)
+        self.export_button = help_tip(ttk.Button(actions, text='Export both CSVs', command=self.export, state='disabled'),
+            'Save measurements and reference stars together in a new folder.')
         self.export_button.pack(side='left', padx=5)
         self.bar = ttk.Progressbar(actions, maximum=100)
         self.bar.pack(side='left', fill='x', expand=True, padx=10)
-        self.status = tk.StringVar(value='Add classified systems from the fitting tab, or load a batch CSV.')
+        self.status = tk.StringVar(value='Add a completed fit to export results immediately, or load jobs and run all systems.')
         ttk.Label(self.window, textvariable=self.status, wraplength=950, padding=8).grid(row=4, column=0, sticky='ew')
         self.window.after(150, self.poll)
         self.apply_theme()
@@ -71,24 +78,53 @@ class MeasurementBatchWindow:
 
     def refresh(self):
         self.tree.delete(*self.tree.get_children())
+        measured = 0
+        by_system = {}
+        if self.result is not None:
+            for row in self.result.measurements:
+                if row['status'] in ('ok', 'review'):
+                    by_system.setdefault(row['system_id'], []).append(row)
         for i, job in enumerate(self.jobs):
-            self.tree.insert('', 'end', iid=str(i), values=(job['system_id'], job['system_type'], Path(job['source_file']).name, 'queued'))
-        self.result = None; self.export_button.configure(state='disabled'); self.bar['value'] = 0
+            key = job['system_id']
+            status = self.result.statuses[i]['status'] if self.result is not None else 'queued'
+            pairs = by_system.get(key, [])
+            sep = ratio = '—'
+            if pairs:
+                measured += 1
+                if len(pairs) == 1:
+                    sep = f"{pairs[0]['separation_pixel']:.4f}"
+                    ratio = f"{pairs[0]['brightness_ratio']:.4f}"
+                else:
+                    sep = ratio = f'{len(pairs)} pairs'
+            self.tree.insert('', 'end', iid=str(i), values=(
+                key, job['system_type'], Path(job['source_file']).name, sep, ratio, status))
+        self.csv_button.configure(state='normal' if measured else 'disabled')
+        self.export_button.configure(state='normal' if self.result is not None else 'disabled')
+        self.bar['value'] = 0
+        self.status.set(f'{measured}/{len(self.jobs)} measured. Use Export results CSV for separation and '
+                        'brightness ratio. Run all systems to recalculate the entire list.')
 
     def add_current(self):
         if self.owner.busy: return
-        try: job = self.owner.capture_job()
+        try:
+            job, measured = self.owner.capture_job(include_result=True)
+            jobs = list(self.jobs)
+            index = next((i for i, j in enumerate(jobs) if j['system_id'] == job['system_id']), None)
+            if index is None: jobs.append(job)
+            else: jobs[index] = job
+            self.result = update_queue(jobs, self.result, changed_id=job['system_id'], measured=measured)
         except (ValueError, KeyError, OSError, TypeError) as exc:
             messagebox.showerror('Cannot add system', str(exc), parent=self.window); return
-        index = next((i for i, j in enumerate(self.jobs) if j['system_id'] == job['system_id']), None)
-        if index is None: self.jobs.append(job)
-        else: self.jobs[index] = job
-        self.refresh(); self.status.set(f'{len(self.jobs)} systems queued. Calibration and settings captured independently for each system.')
+        self.jobs = jobs
+        self.refresh()
+        self.tree.see(str(index if index is not None else len(jobs)-1))
 
     def remove(self):
         if self.owner.busy: return
         selected = {int(i) for i in self.tree.selection()}
-        self.jobs = [job for i, job in enumerate(self.jobs) if i not in selected]; self.refresh()
+        self.jobs = [job for i, job in enumerate(self.jobs) if i not in selected]
+        self.result = update_queue(self.jobs, self.result)
+        self.refresh()
 
     def edit(self):
         if self.owner.busy or not self.tree.selection(): return
@@ -139,7 +175,9 @@ class MeasurementBatchWindow:
         try: jobs = read_jobs(path)
         except (OSError, ValueError) as exc:
             messagebox.showerror('Cannot load batch', str(exc), parent=self.window); return
-        self.jobs = jobs; self.refresh()
+        self.jobs = jobs
+        self.result = None
+        self.refresh()
         self.owner.app.history.remember('measurements', Path(path).parent)
 
     def save(self):
@@ -147,12 +185,22 @@ class MeasurementBatchWindow:
         path = filedialog.asksaveasfilename(parent=self.window, title='Save classification/input CSV',
             initialdir=self.owner.app.history.start('measurements'), initialfile='measurement_jobs.csv', defaultextension='.csv')
         if not path: return
-        try: save_jobs(path, self.jobs)
+        try:
+            save_jobs(path, self.jobs)
+            self.status.set('Saved inputs only. Use Export results CSV to save measurements.')
+            self.owner.app.history.remember('measurements', Path(path).parent)
         except (OSError, ValueError) as exc: messagebox.showerror('Cannot save batch', str(exc), parent=self.window)
 
     def run(self):
         if self.owner.busy or not self.jobs: return
-        self.refresh(); self.busy = True
+        self.busy = True
+        self.csv_button.configure(state='disabled')
+        self.export_button.configure(state='disabled')
+        self.bar['value'] = 0
+        for item in self.tree.get_children():
+            self.tree.set(item, 'status', 'queued')
+            for column in ('sep', 'ratio'):
+                self.tree.set(item, column, '—')
         self.owner.cancel_event = threading.Event(); self.owner.set_busy(True)
         for button in self.buttons: button.configure(state='disabled')
         self.cancel_button.configure(state='normal')
@@ -170,7 +218,7 @@ class MeasurementBatchWindow:
         threading.Thread(target=work, daemon=True).start()
 
     def show_status(self, _=None):
-        if self.result is not None and self.tree.selection():
+        if not self.busy and self.result is not None and self.tree.selection():
             row = self.result.statuses[int(self.tree.selection()[0])]
             self.status.set(f"{row['system_id']}: {row['status']} — {row['message']}")
 
@@ -190,13 +238,16 @@ class MeasurementBatchWindow:
                     self.busy = False; self.owner.set_busy(False)
                     for button in self.buttons: button.configure(state='normal')
                     self.cancel_button.configure(state='disabled')
-                    if kind == 'error': self.status.set(value)
+                    if kind == 'error':
+                        self.refresh()
+                        self.status.set(value)
                     else:
                         self.result = value
+                        self.refresh()
+                        self.bar['value'] = 100
                         count = sum(r['status'] in ('ok', 'review') for r in value.statuses)
                         review = sum(r['status'] == 'review' for r in value.statuses)
                         self.status.set(f'{count}/{len(value.statuses)} systems measured. {review} require review. Select a row for details.')
-                        self.export_button.configure(state='normal')
         except queue.Empty: pass
         if preview is not None: self.draw_preview(preview)
         self.window.after(150, self.poll)
@@ -219,6 +270,20 @@ class MeasurementBatchWindow:
             self.residual_ax.set_title('No PSF residual for aperture photometry')
         self.data_ax.set_title(event['system_id'])
         self.apply_theme()
+
+    def export_csv(self):
+        if self.busy or self.result is None: return
+        from .binary_psf import write_measurement_csv
+        path = filedialog.asksaveasfilename(parent=self.window, title='Export results CSV',
+            initialdir=self.owner.app.history.start('measurements'), initialfile='binary_measurements.csv',
+            defaultextension='.csv', filetypes=[('CSV files', '*.csv')])
+        if not path: return
+        try:
+            write_measurement_csv(path, self.result.measurements)
+            self.status.set(f'Saved measurements and system statuses in {path}')
+            self.owner.app.history.remember('measurements', Path(path).parent)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('Cannot export results', str(exc), parent=self.window)
 
     def export(self):
         if self.busy or self.result is None: return

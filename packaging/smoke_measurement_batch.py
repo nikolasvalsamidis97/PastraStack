@@ -16,7 +16,7 @@ from astropy.table import Table
 from pastrastack.astrometry import _wcs
 from pastrastack.gui import PastraStackApp
 from pastrastack.gui_preferences import DialogHistory
-from pastrastack.measurement_batch import save_jobs, read_jobs
+from pastrastack.measurement_batch import save_jobs
 
 
 def main():
@@ -31,7 +31,7 @@ def main():
             data = np.full(xx.shape, 80.)
             for (x, y), amplitude in zip([*xy, ref], [2400, 800, 4000]):
                 data += amplitude*np.exp(-((xx-x)**2+(yy-y)**2)/8)
-            source = folder/f'system_{index}.fits'; fits.writeto(source, data, w.to_header()); paths.append(source)
+            source = folder/f'system_{index}.fits'; fits.writeto(source, data, w.to_header() if index == 0 else None); paths.append(source)
         import pastrastack.gui as gui
         gui.DialogHistory = lambda: DialogHistory(folder/'history.json')
         root = tk.Tk(); app = PastraStackApp(root); b = app.binary
@@ -57,14 +57,35 @@ def main():
             batch.add_current()
         assert len(batch.jobs) == 2, errors
         list_path = folder/'queue.csv'; save_jobs(list_path, batch.jobs)
-        batch.jobs = read_jobs(list_path); batch.refresh(); batch.run()
-        assert b.busy and batch.busy
-        phase = 0
+        # Exercise the interactive Measure → Add → Export path without a batch rerun.
+        b.fit()
+        assert b.busy
+        phase = -1
         def step():
             nonlocal phase
-            if batch.busy:
+            if batch.busy or b.busy:
                 root.after(100, step); return
-            if phase == 0:
+            if phase == -1:
+                assert b.result is not None, errors
+                batch.add_current()
+                assert batch.tree.set('1', 'status') == 'ok'
+                assert abs(float(batch.tree.set('1', 'ratio')) - 1/3) < .001
+                assert str(batch.csv_button.cget('state')) == 'normal'
+                export = folder/'measured.csv'
+                with patch('pastrastack.gui_measurement_batch.filedialog.asksaveasfilename', return_value=str(export)):
+                    batch.export_csv()
+                rows = Table.read(export, format='ascii.csv')
+                assert list(rows['status']) == ['queued', 'ok']
+                assert abs(rows[1]['separation_pixel'] - np.linalg.norm(points[1][1]-points[1][0])) < .01
+                assert rows[1]['calibration_mode'] == 'pixel_only'
+                assert abs(rows[1]['brightness_ratio'] - 1/3) < .001
+                with patch('pastrastack.gui_measurement_batch.filedialog.askopenfilename', return_value=str(list_path)):
+                    batch.load()
+                assert batch.result is None and str(batch.csv_button.cget('state')) == 'disabled'
+                batch.run()
+                assert b.busy and batch.busy
+                phase = 0
+            elif phase == 0:
                 assert batch.result is not None, errors
                 assert [r['status'] for r in batch.result.statuses] == ['ok', 'ok'], batch.result.statuses
                 assert len(batch.result.measurements) == 2

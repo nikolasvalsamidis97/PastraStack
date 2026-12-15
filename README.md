@@ -402,30 +402,34 @@ floor. Useful background:
 
 To process multiple classified systems:
 
-1. Select an image, class, ID, positions and settings in the PSF fitting tab.
-2. Open **Batch measurements…** and click **Add/update current**. Repeat for
-   each system. Reusing an ID replaces that queued system. Several systems can
-   share one FITS image by using different IDs. Each job captures its own
-   calibration; changing the main tab does not change already queued jobs.
-3. **Run all systems** processes the queue sequentially. The window shows row
-   statuses, overall progress and the latest PSF residual surface. **Cancel
-   batch** keeps completed measurements and marks unprocessed rows explicitly.
-4. **Export combined CSVs** creates a new folder containing exactly
-   `reference_stars.csv` and `binary_measurements.csv`, with **system_id** and
-   source paths joining the tables. Failed/cancelled/unprocessed jobs have
-   status/message rows and blank scientific fields; they are not silently dropped.
-5. **Edit selected** restores a job to the main fitting tab. After editing,
-   **Add/update current** replaces it. Editing the queue invalidates the old
-   combined results; rerun before exporting. Individual source images are untouched.
+1. Choose an image, classification, unique system ID and positions in **PSF fitting**.
+   Click **Measure system** to inspect the fit first, or skip it to queue the inputs.
+2. Open **Batch measurements…** and click **Add/update current**. A completed
+   fit appears immediately with its status, pixel separation and brightness ratio.
+   Repeat for each system. **Edit selected** restores a job to the main tab.
+   Adding the same ID again replaces only that system, including its previous fit.
+3. **Run all systems** recalculates the entire list, including any queued inputs.
+   Skip this step if you already measured each system. **Cancel batch** keeps
+   fits completed during this run and marks unprocessed rows explicitly.
+4. **Export results CSV** saves one alphabetically sorted file with a row for each
+   measured pair. Check `status`, `fit_quality` and `quality_notes` before using
+   the values. Queued, cancelled and failed systems have status rows with blank
+   measurements. **Export both CSVs** creates a new folder containing
+   `binary_measurements.csv` and `reference_stars.csv`, joined by `system_id`.
 
-**Save batch CSV / Load batch CSV** optionally persist the input list separately
-from the two output CSVs. Input columns are documented by
+Pixel separation and brightness ratio are available without sky calibration.
+A cluster scale adds angular separation. A full celestial WCS also supplies
+position angle where the system allows it.
+
+**Save inputs only…** saves the jobs in `measurement_jobs.csv` for another
+session. **Load jobs CSV** replaces the queue with these inputs. Use **Run all
+systems** to obtain their measurements again. Input columns are documented by
 [`examples/measurement_jobs.csv`](examples/measurement_jobs.csv). Paths are
 relative to that CSV (or absolute). `pixel_origin` is required: **0** for Python,
 **1** for DS9/FITS coordinates, converted exactly once on import. File-based
-lists should point to calibrated stacked FITS. Saved GUI lists also preserve
-captured WCS/reference metadata and the input file's size/modification stamp;
-changed source files require a fresh job rather than reusing a stale calibration.
+lists should point to stacked FITS images. Saved GUI lists also preserve
+captured WCS/reference metadata and the input file's size/modification stamp.
+Changed source files require a fresh job.
 The reserved `calibration_*` and `source_stamp` columns are written by the GUI.
 Original C2/C3/W2/I2/R3 classifications are accepted aliases; R3AB/R3AC/R3BC fit all
 three components but export only the named pair. Headerless legacy multlist.csv

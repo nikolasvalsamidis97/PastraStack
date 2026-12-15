@@ -999,7 +999,7 @@ class BinaryWorkspace(PlotControlsMixin):
         if self.batch is None: self.batch = MeasurementBatchWindow(self)
         self.batch.window.deiconify(); self.batch.window.lift()
 
-    def capture_job(self):
+    def capture_job(self, *, include_result=False):
         from .measurement_batch import validate_job, file_stamp
         if self.current_path is None: raise ValueError('Open a stacked image first.')
         job = dict(system_id=self.system_id.get().strip(), source_file=self.current_path,
@@ -1021,6 +1021,10 @@ class BinaryWorkspace(PlotControlsMixin):
             {key: (row[key].item() if hasattr(row[key], 'item') else row[key]) for key in refs.colnames}
             for row in refs if row['role'] == 'astrometric_reference']
         job['source_stamp'] = file_stamp(self.current_path)
+        if include_result:
+            from .measurement_batch import measured_tables
+            tables = None if self.result is None else measured_tables(job, self.result, wcs, refs, errors)
+            return job, tables
         return job
 
     def export_csv(self, *, append=False):

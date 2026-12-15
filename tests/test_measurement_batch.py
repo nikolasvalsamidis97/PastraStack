@@ -133,11 +133,60 @@ def test_batch_preserves_shared_width_setting_and_rejects_invalid_values(tmp_pat
         read_jobs(path)
 
 
-def test_missing_calibration_and_fake_types_are_explicit(tmp_path):
+def test_batch_pixel_only_and_scale_only_fit_and_export(tmp_path):
+    from pastrastack.binary_psf import write_measurement_csv
+    _, xy, job = image_fixture(tmp_path, wide=False, calibrated=False)
+    header = fits.getheader(job['source_file'])
+    job['calibration_header'] = header.tostring(sep='\n')
+    header['ASTMODE'], header['ASTSCALE'] = 'SCALE', .05
+    scaled = dict(job, system_id='scaled', calibration_header=header.tostring(sep='\n'))
+    missing = dict(job, system_id='missing', source_file=str(tmp_path/'missing.fits'))
+    outcome = run_measurements([scaled, job, missing])
+    assert [s['status'] for s in outcome.statuses] == ['ok', 'ok', 'error']
+    path = tmp_path/'log.csv'
+    write_measurement_csv(path, outcome.measurements)
+    with path.open() as stream:
+        pixel, failure, scale = csv.DictReader(stream)
+    assert pixel['calibration_mode'] == 'pixel_only'
+    assert pixel['separation_arcsec'] == pixel['position_angle_deg'] == ''
+    for row in (pixel, scale):
+        assert float(row['separation_pixel']) == pytest.approx(np.linalg.norm(xy[1]-xy[0]), abs=.01)
+        assert float(row['brightness_ratio']) == pytest.approx(1/3, abs=.002)
+        assert float(row['separation_std_pixel']) > 0
+        assert float(row['brightness_ratio_std']) > 0
+    assert scale['calibration_mode'] == 'cluster_scale_only'
+    assert float(scale['separation_arcsec']) == pytest.approx(.05*float(scale['separation_pixel']))
+    assert scale['position_angle_deg'] == ''
+    assert failure['status'] == 'error' and failure['separation_pixel'] == failure['brightness_ratio'] == ''
+
+
+def test_queue_edits_preserve_completed_rows_and_clear_replaced_values(tmp_path):
+    from pastrastack.measurement_batch import update_queue
     _, _, job = image_fixture(tmp_path, calibrated=False)
-    outcome = run_measurements([job])
+    second = dict(job, system_id='other')
+    result = run_measurements([job])
+    added = update_queue([job, second], result, changed_id='other')
+    assert [s['status'] for s in added.statuses] == ['ok', 'queued']
+    assert added.measurements[0]['separation_pixel'] == result.measurements[0]['separation_pixel']
+    assert np.ma.is_masked(added.measurements[1]['brightness_ratio'])
+    completed = run_measurements([second])
+    updated = update_queue([job, second], added, changed_id='other',
+                           measured=(completed.measurements, completed.references))
+    assert list(updated.measurements['system_id']) == ['wide', 'other']
+    assert len(updated.references) == 4
+    edited = update_queue([job, second], updated, changed_id='wide')
+    assert list(edited.references['system_id']) == ['other', 'other']
+    assert np.ma.is_masked(edited.measurements[0]['separation_pixel'])
+    removed = update_queue([second], edited)
+    assert list(removed.measurements['system_id']) == ['other']
+    assert update_queue([second], removed, changed_id='other') is None
+    assert update_queue([], removed) is None
+
+
+def test_unsupported_systems_are_explicit(tmp_path):
+    _, _, job = image_fixture(tmp_path, calibrated=False)
+    outcome = run_measurements([dict(job, system_type='W3')])
     assert outcome.statuses[0]['status'] == 'error'
-    assert 'WCS' in outcome.statuses[0]['message']
     assert len(outcome.references) == 0
     outcome.save(tmp_path/'all_failed')
     for kind in ('W3', 'I3'):

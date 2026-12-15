@@ -13,7 +13,7 @@ from astropy.io import fits
 from astropy.table import Table, vstack
 from astropy.wcs import WCS
 
-from .binary_psf import (PSFFitError, fit_binary, pair_measurements,
+from .binary_psf import (PSFFitError, fit_binary, measurement_table,
                          reference_stars, write_measurement_tables)
 from .wide_pairs import measure_wide
 
@@ -282,6 +282,22 @@ def _correct_fake_triple(fit):
                    covariance=jac @ fit.covariance @ jac.T, metadata=meta, warnings=[note, *warnings])
 
 
+def measured_tables(job, result, wcs, refs, errors):
+    """Snapshot a finished fit with its references, including pixel-only targets."""
+    from .gui_worker import observation_folder
+
+    source = job['source_file']
+    pairs = measurement_table(result, wcs, source=source, psf_source=job.get('psf_source_file'),
+                              system_id=job['system_id'], system_type=job['system_type'],
+                              observation_folder=observation_folder(Path(source).parent), **errors)
+    if job['system_type'] in ('R3AB', 'R3AC', 'R3BC'):
+        selected = job['system_type'][2:]
+        pairs = pairs[(pairs['component_1'] == selected[0]) & (pairs['component_2'] == selected[1])]
+    refs = refs.copy()
+    refs['system_id'] = str(job['system_id'])
+    return pairs, refs
+
+
 @dataclass
 class BatchMeasurements:
     references: Table
@@ -292,13 +308,52 @@ class BatchMeasurements:
         return write_measurement_tables(directory, self.references, self.measurements)
 
 
+def _identity(job):
+    return {key: str(job[key]) for key in ('system_id', 'source_file', 'system_type')}
+
+
+def _combine(tables, references, statuses):
+    if references:
+        refs = vstack(references)
+    else:
+        refs = reference_stars([dict(x=np.nan, y=np.nan)])[:0]
+        refs['system_id'] = np.array([], dtype='U1')
+    return BatchMeasurements(refs, vstack(tables), statuses)
+
+
+def update_queue(jobs, previous=None, *, changed_id=None, measured=None):
+    """Keep completed rows on queue edits, replacing all pairs of the edited system."""
+    existing = {row['system_id']: row for row in previous.statuses} if previous else {}
+    tables, references, statuses = [], [], []
+    for job in jobs:
+        key = job['system_id']
+        if key == changed_id and measured is not None:
+            pairs, refs = measured
+            status = dict(_identity(job), status=str(pairs['status'][0]), message=str(pairs['message'][0]))
+            tables.append(pairs)
+            references.append(refs)
+        elif key != changed_id and key in existing:
+            status = existing[key]
+            if status['status'] in ('ok', 'review'):
+                tables.append(previous.measurements[previous.measurements['system_id'] == key])
+                references.append(previous.references[previous.references['system_id'] == key])
+        else:
+            status = dict(_identity(job), status='queued', message='Run all systems to measure this job.')
+        if status['status'] not in ('ok', 'review'):
+            tables.append(Table(rows=[status]))
+        statuses.append(status)
+    if not any(row['status'] != 'queued' for row in statuses):
+        return None
+    return _combine(tables, references, statuses)
+
+
 def run_measurements(jobs, *, cancel=None, progress=None):
     """Sequential, bounded-memory batch. Errors/cancellation get explicit rows."""
     if not jobs or any(not str(j.get('system_id', '')).strip() for j in jobs) or len({j['system_id'] for j in jobs}) != len(jobs):
         raise PSFFitError('Provide at least one system; system IDs must be unique.')
     tables, references, statuses = [], [], []
     for index, job in enumerate(jobs):
-        identity = dict(system_id=str(job['system_id']), source_file=str(job['source_file']), system_type=str(job['system_type']))
+        identity = _identity(job)
         status = {**identity, 'status': 'not_run', 'message': ''}
         if cancel is not None and cancel.is_set():
             status['message'] = 'Batch cancelled before this system.'
@@ -312,7 +367,6 @@ def run_measurements(jobs, *, cancel=None, progress=None):
                 data, header = fits.getdata(source, header=True, memmap=False)
                 wcs, refs, errors = calibration_for(source, header, snapshot=job.get('calibration_header'),
                                                     references=job.get('calibration_references'))
-                if not wcs.has_celestial: raise PSFFitError('No celestial WCS for this stack. Calibrate it before batch measurements.')
                 options = {k: job.get(k, v) for k, v in DEFAULTS.items()}
                 psf = None
                 psf_source = job.get('psf_source_file', '')
@@ -329,25 +383,14 @@ def run_measurements(jobs, *, cancel=None, progress=None):
                 result = fit_system(data, kind, coords, psf_xy, psf_image=psf,
                                     options=options, cancel=cancel, progress=report)
                 if cancel is not None and cancel.is_set(): raise PSFFitError('Measurement cancelled.')
-                pairs = pair_measurements(result, wcs, **errors)
-                if job['system_type'] in ('R3AB', 'R3AC', 'R3BC'):
-                    selected = job['system_type'][2:]
-                    pairs = pairs[(pairs['component_1'] == selected[0]) & (pairs['component_2'] == selected[1])]
-                for k, v in identity.items(): pairs[k] = v
-                pairs['psf_source_file'] = psf_source or source if kind != 'wide_binary' else ''
-                pairs['psf_x_pixel'], pairs['psf_y_pixel'] = result.psf_position
-                grade = result.metadata.get('fit_quality')
-                outcome = 'review' if kind == 'fake_triple' or grade in ('Uncertain', 'Unreliable') else 'ok'
-                pairs['status'] = outcome; pairs['message'] = ' '.join(result.warnings)
-                tables.append(pairs)
                 refs = result_references(result, source, psf_source, refs)
-                refs['system_id'] = str(job['system_id']); references.append(refs)
-                status.update(status=outcome, message=' '.join(result.warnings))
+                pairs, refs = measured_tables(job, result, wcs, refs, errors)
+                status.update(status=str(pairs['status'][0]), message=str(pairs['message'][0]))
+                tables.append(pairs)
+                references.append(refs)
             except Exception as exc:
                 status.update(status='cancelled' if cancel is not None and cancel.is_set() else 'error', message=str(exc))
         if status['status'] not in ('ok', 'review'): tables.append(Table(rows=[status]))
         statuses.append(status)
         if progress: progress(dict(index=index, total=len(jobs), **status))
-    empty = reference_stars([dict(x=np.nan, y=np.nan)])[:0]
-    empty['system_id'] = np.array([], dtype='U1')
-    return BatchMeasurements(vstack(references) if references else empty, vstack(tables), statuses)
+    return _combine(tables, references, statuses)

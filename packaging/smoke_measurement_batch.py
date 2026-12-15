@@ -73,8 +73,10 @@ def main():
                 assert str(batch.csv_button.cget('state')) == 'normal'
                 export = folder/'measured.csv'
                 with patch('pastrastack.gui_measurement_batch.filedialog.asksaveasfilename', return_value=str(export)):
-                    batch.export_csv()
+                    batch.csv_button.invoke()
                 rows = Table.read(export, format='ascii.csv')
+                assert rows.colnames[:5] == ['system_id', 'separation_pixel', 'separation_std_pixel',
+                                            'brightness_ratio', 'brightness_ratio_std']
                 assert list(rows['status']) == ['queued', 'ok']
                 assert abs(rows[1]['separation_pixel'] - np.linalg.norm(points[1][1]-points[1][0])) < .01
                 assert rows[1]['calibration_mode'] == 'pixel_only'

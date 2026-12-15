@@ -318,7 +318,14 @@ def _combine(tables, references, statuses):
     else:
         refs = reference_stars([dict(x=np.nan, y=np.nan)])[:0]
         refs['system_id'] = np.array([], dtype='U1')
-    return BatchMeasurements(refs, vstack(tables), statuses)
+    # Keep the measurements visible before long file paths, even when a
+    # status-only row precedes the first successful fit.
+    pairs = vstack(tables)
+    summary = ['system_id', 'separation_pixel', 'separation_std_pixel',
+               'brightness_ratio', 'brightness_ratio_std', 'fit_quality', 'status']
+    columns = [key for key in summary if key in pairs.colnames]
+    columns.extend(key for key in pairs.colnames if key not in summary)
+    return BatchMeasurements(refs, pairs[columns], statuses)
 
 
 def update_queue(jobs, previous=None, *, changed_id=None, measured=None):

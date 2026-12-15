@@ -30,12 +30,18 @@ class MeasurementBatchWindow:
         self.busy = False
         self.buttons = []
         controls = ttk.Frame(self.window, padding=8); controls.grid(row=0, column=0, sticky='ew')
+        add_button = help_tip(ttk.Button(controls, text='Add/update current', command=self.add_current),
+            'Add a completed measurement or queue inputs. Replaces the row with the same system ID.')
+        add_button.pack(side='left', padx=3)
+        self.buttons.append(add_button)
+        self.csv_button = help_tip(ttk.Button(controls, style='Primary.TButton', text='Export results CSV', command=self.export_csv,
+                                              state='disabled'),
+            'Save separation, brightness ratio, uncertainties and fit quality. Queued or failed systems have status only.')
+        self.csv_button.pack(side='left', padx=5)
         for label, fn, tip in [
-            ('Add/update current', self.add_current, 'Add the completed measurement or queue the current inputs if you have not measured yet. An existing row with the same system ID is replaced.'),
             ('Edit selected', self.edit, 'Load the selected system into the main fitting tab. After editing, Add/update current replaces this system.'),
             ('Remove selected', self.remove, 'Remove selected jobs from this session queue.'),
-            ('Load jobs CSV', self.load, 'Replace the queue with a saved headered batch CSV. Relative image paths are resolved beside that CSV.'),
-            ('Save inputs only…', self.save, 'Save jobs for another session. Use Export results CSV for separation and brightness ratio.')]:
+            ('Load jobs CSV', self.load, 'Replace the queue with a saved headered batch CSV. Relative image paths are resolved beside that CSV.')]:
             button = help_tip(ttk.Button(controls, text=label, command=fn), tip)
             button.pack(side='left', padx=3); self.buttons.append(button)
         frame = ttk.Frame(self.window, padding=(8, 0)); frame.grid(row=1, column=0, sticky='ew')
@@ -58,10 +64,10 @@ class MeasurementBatchWindow:
         self.run_button.pack(side='left'); self.buttons.append(self.run_button)
         self.cancel_button = ttk.Button(actions, text='Cancel batch', command=owner.cancel, state='disabled')
         self.cancel_button.pack(side='left', padx=5)
-        self.csv_button = help_tip(ttk.Button(actions, text='Export results CSV', command=self.export_csv,
-                                              state='disabled'),
-            'Save separation, brightness ratio, uncertainties and fit quality. Queued or failed systems have status only.')
-        self.csv_button.pack(side='left', padx=5)
+        self.inputs_button = help_tip(ttk.Button(actions, text='Save inputs only…', command=self.save),
+            'Save jobs for another session. Use Export results CSV for separation and brightness ratio.')
+        self.inputs_button.pack(side='left', padx=5)
+        self.buttons.append(self.inputs_button)
         self.export_button = help_tip(ttk.Button(actions, text='Export both CSVs', command=self.export, state='disabled'),
             'Save measurements and reference stars together in a new folder.')
         self.export_button.pack(side='left', padx=5)

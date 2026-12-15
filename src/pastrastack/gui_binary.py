@@ -10,7 +10,7 @@ import numpy as np
 from .gui_tooltips import help_tip
 from .gui_shell import Card
 from .gui_plot_controls import PlotControlsMixin, plot_residual_surface
-from .gui_worker import saved_stack_label
+from .gui_worker import observation_folder, stack_display_label
 
 
 # Tk 8.6's macOS chooser can abort the process when a compound extension
@@ -83,6 +83,7 @@ class BinaryWorkspace(PlotControlsMixin):
         ttk.Label(controls, text='System settings',style='Section.TLabel').grid(row=0,column=0,columnspan=2,sticky='w',pady=(0,8))
         self.selected = tk.StringVar()
         self.selector = ttk.Combobox(controls, textvariable=self.selected, state='readonly',width=22)
+        help_tip(self.selector, lambda: f'{self.selected.get()}\n{self.current_path}' if self.current_path else 'Choose a stacked image.')
         self.selector.grid(row=1,column=0,columnspan=2,sticky='ew',pady=(0,8))
         self.selector.bind('<<ComboboxSelected>>', self.show_selected)
         open_button = ttk.Button(controls, text='Open stacked FITS', command=self.open_image)
@@ -193,11 +194,19 @@ class BinaryWorkspace(PlotControlsMixin):
         self.fit_button.grid(row=0,column=0,sticky='ew',padx=(0,3))
         self.cancel_button = ttk.Button(actions, text='Cancel fit', command=self.cancel, state='disabled')
         self.cancel_button.grid(row=0,column=1,sticky='ew',padx=(3,0))
+        self.csv_button = help_tip(ttk.Button(actions, text='Export to CSV', command=self.export_csv, state='disabled'),
+            'Save the current measurements in one file. Uncalibrated sky values are left blank.')
+        self.csv_button.grid(row=1,column=0,sticky='ew',padx=(0,3),pady=6)
+        self.append_button = help_tip(ttk.Button(actions, text='Add to existing CSV',
+            command=lambda: self.export_csv(append=True), state='disabled'),
+            'Add all pairs to a measurement CSV and sort by System ID. Repeated measurements are kept.')
+        self.append_button.grid(row=1,column=1,sticky='ew',padx=(3,0),pady=6)
         self.export_button = help_tip(ttk.Button(actions, text='Export two CSVs', command=self.export, state='disabled'),
-            'Creates a new folder containing reference_stars.csv and binary_measurements.csv. Requires celestial calibration for this exact stack. Pixel coordinates are zero-based; position angle is east of north; brightness ratio is second component / first.')
-        self.export_button.grid(row=1,column=0,columnspan=2,sticky='ew',pady=6)
+            'Create a folder with reference_stars.csv and binary_measurements.csv. Requires calibration for this stack.')
+        self.export_button.grid(row=2,column=0,sticky='ew',padx=(0,3))
+        self.export_buttons = (self.csv_button, self.append_button, self.export_button)
         batch_button = ttk.Button(actions, text='Batch measurements…', command=self.open_batch)
-        batch_button.grid(row=2,column=0,columnspan=2,sticky='ew')
+        batch_button.grid(row=2,column=1,sticky='ew',padx=(3,0))
         self.report = tk.StringVar()
         ttk.Label(actions,textvariable=self.report,wraplength=300).grid(row=3,column=0,columnspan=2,sticky='w',pady=(8,0))
         self.widgets += [self.selector, self.role_selector, self.pick_button, open_button, reference_button,
@@ -371,11 +380,10 @@ class BinaryWorkspace(PlotControlsMixin):
     def add_result(self, result):
         for info in result['images']:
             path = str(Path(info['path']).resolve())
-            self.images[path] = f'{Path(path).parent.parent.name} · {info["title"]}'
+            self.images[path] = stack_display_label(path, info['title'])
         for folder in result['jobs'].values():
             for path in sorted((Path(folder)/'data').glob('stack_*.fits')):
-                label = saved_stack_label(path, path.stem)
-                self.images.setdefault(str(path.resolve()), f'{Path(folder).name} · {label}')
+                self.images.setdefault(str(path.resolve()), stack_display_label(path))
         self.update_selector()
         if self.current_path is None and self.images:
             self.selected.set(next(iter(self.labels)))
@@ -384,6 +392,8 @@ class BinaryWorkspace(PlotControlsMixin):
     def update_selector(self):
         self.labels = {f'{i}. {label}': path for i, (path, label) in enumerate(self.images.items(), 1)}
         self.selector.configure(values=list(self.labels))
+        if self.current_path in self.images:
+            self.selected.set(next(k for k, v in self.labels.items() if v == self.current_path))
 
     def show_selected(self, _=None):
         if not self.busy:
@@ -433,7 +443,7 @@ class BinaryWorkspace(PlotControlsMixin):
             initialdir=self.app.history.start('result'), filetypes=_FITS_FILETYPES)
         if path:
             self.app.history.remember('result', Path(path).parent)
-            self.images[str(Path(path).resolve())] = Path(path).name
+            self.images.setdefault(str(Path(path).resolve()), stack_display_label(path))
             self.update_selector()
             self.selected.set(next(k for k, v in self.labels.items() if v == str(Path(path).resolve())))
             self.load(path)
@@ -517,7 +527,8 @@ class BinaryWorkspace(PlotControlsMixin):
         self.arrays, self.artists = self.arrays[:1], self.artists[:1]
         if hasattr(self, '_display_levels'):
             self._display_levels = self._display_levels[:1]
-        if hasattr(self, 'export_button'): self.export_button.configure(state='disabled')
+        for button in getattr(self, 'export_buttons', ()):
+            button.configure(state='disabled')
         if hasattr(self, 'report'): self.report.set('')
         if hasattr(self, 'quality_label'):
             self.quality.set('')
@@ -791,7 +802,8 @@ class BinaryWorkspace(PlotControlsMixin):
         for widget in self.widgets:
             widget.configure(state='disabled' if busy else ('readonly' if widget in (self.selector, self.role_selector, self.type_selector) else 'normal'))
         self.cancel_button.configure(state='normal' if busy else 'disabled')
-        self.export_button.configure(state='normal' if not busy and self.result is not None else 'disabled')
+        for button in self.export_buttons:
+            button.configure(state='normal' if not busy and self.result is not None else 'disabled')
         self.update_modes()
 
     def reference_ratio(self):
@@ -1010,6 +1022,36 @@ class BinaryWorkspace(PlotControlsMixin):
             for row in refs if row['role'] == 'astrometric_reference']
         job['source_stamp'] = file_stamp(self.current_path)
         return job
+
+    def export_csv(self, *, append=False):
+        if self.busy or self.result is None:
+            return
+        from .binary_psf import measurement_table, write_measurement_csv
+        try:
+            wcs, _, errors = self.calibration()
+        except (OSError, ValueError):
+            wcs, errors = None, {}
+        try:
+            pairs = measurement_table(self.result, wcs, source=self.current_path,
+                psf_source=self.psf_path, system_id=self.system_id.get(),
+                system_type=self.measurement_type.get(),
+                observation_folder=observation_folder(Path(self.current_path).parent), **errors)
+            dialog = dict(parent=self.app.root, initialdir=self.app.history.start('measurements'),
+                          filetypes=[('CSV files', '*.csv')])
+            if append:
+                target = filedialog.askopenfilename(title='Add to existing CSV', **dialog)
+            else:
+                target = filedialog.asksaveasfilename(title='Export to CSV', defaultextension='.csv',
+                    initialfile='binary_measurements.csv', **dialog)
+            if not target:
+                return
+            write_measurement_csv(target, pairs, append=append)
+            self.app.history.remember('measurements', Path(target).parent)
+            action = 'Added' if append else 'Saved'
+            unit = 'pair' if len(pairs) == 1 else 'pairs'
+            self.status.set(f'{action} {len(pairs)} {unit} for {pairs["system_id"][0]} in {target}')
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('Cannot export measurements', str(exc), parent=self.app.root)
 
     def export(self):
         if self.busy or self.result is None: return

@@ -297,3 +297,18 @@ def test_only_requested_groups_saved_for_every_observation(tmp_path):
     assert {p['group'] for p in group_events} == {'0–1%', '0–5%'}
     assert any('Group 2/2' in p['label'] and '0–5%' in p['label'] for p in group_events)
     assert not any('100% comparison' in p['label'] for p in progress)
+
+
+def test_folder_labels_follow_source_even_when_results_move(tmp_path):
+    from pastrastack.gui_worker import stack_display_label
+    path = tmp_path/'night_1'/'PastraStack_results'/'HIP_28719_SDSSz_a491d066_002'/'data'/'stack_0_5.fits'
+    path.parent.mkdir(parents=True)
+    metadata = path.parent/'processing.json'
+    metadata.write_text(json.dumps({'source': r'D:\test\raw data 3\target.fits'}))
+    assert stack_display_label(path, 'Top 5%') == 'raw data 3 / HIP_28719_SDSSz_002 · Top 5%'
+    metadata.write_text(json.dumps({'source': '<array>', 'source_manifest': {
+        'files': [{'path': '/observations/night_2/science/one.fits'}]}}))
+    assert stack_display_label(path).startswith('night_2 / HIP_28719')
+    metadata.write_text('broken')
+    assert stack_display_label(path).startswith('night_1 / HIP_28719')
+    assert stack_display_label(tmp_path/'other'/'a.fits') == 'other / a.fits'

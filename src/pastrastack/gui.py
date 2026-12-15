@@ -13,7 +13,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import numpy as np
 
-from .gui_worker import ERROR_PREFIX, RESULT_PREFIX, PROGRESS_PREFIX, SOURCE_PREFIX, parse_groups
+from .gui_worker import ERROR_PREFIX, RESULT_PREFIX, PROGRESS_PREFIX, SOURCE_PREFIX, parse_groups, observation_folder
 from .gui_preferences import DialogHistory
 from .desktop import worker_command
 from .gui_tooltips import help_tip
@@ -929,14 +929,20 @@ class PastraStackApp(PlotControlsMixin):
     def refresh_observation_selector(self):
         preview = self.view_mode == 'preview'
         jobs = self.preview_jobs if preview else self.jobs
-        self.observation_selector.configure(values=list(jobs),
+        self.observation_labels = {
+            name: name if preview else f"{observation_folder(Path(folder)/'data')} / {name}"
+            for name, folder in jobs.items()
+        }
+        self.observation_selector.configure(values=list(self.observation_labels.values()),
             state='readonly' if jobs and not self.busy else 'disabled')
-        self.observation_selection.set(self.preview_selected.get() if preview else self.selected.get())
+        selected = self.preview_selected.get() if preview else self.selected.get()
+        self.observation_selection.set(self.observation_labels.get(selected, selected))
 
     def choose_observation(self, event=None):
         if self.busy:
             return
-        name = self.observation_selection.get()
+        label = self.observation_selection.get()
+        name = next((key for key, text in self.observation_labels.items() if text == label), label)
         if self.view_mode == 'preview' and name in self.preview_jobs:
             self.preview_selected.set(name)
             self.load_preview(0)

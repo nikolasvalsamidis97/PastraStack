@@ -1,5 +1,7 @@
 """Isolated jobs for the desktop prototype; stdin/stdout use a small JSON protocol."""
 
+from functools import lru_cache
+import re
 import json
 from pathlib import Path
 import sys
@@ -115,6 +117,61 @@ def saved_stack_label(path, fallback):
     if path.stem == 'stack_auto' and path.with_name('stack_auto_v2.fits').is_file():
         return 'Auto (5% steps)'
     return 'Auto' if path.stem.startswith('stack_auto') else fallback
+
+
+@lru_cache(maxsize=256)
+def _source_folder(metadata, mtime_ns):
+    """Read each job once across tabs and groups, even if its raw files moved."""
+    info = json.loads(metadata.read_text(encoding='utf-8'))
+    if not isinstance(info, dict):
+        return None
+    source = info.get('source')
+    if not source or source == '<array>':
+        manifest = info.get('source_manifest')
+        if not isinstance(manifest, dict) or manifest.get('kind') == 'array':
+            return None
+        files = manifest.get('files')
+        if not isinstance(files, list) or not files or not isinstance(files[0], dict):
+            return None
+        source = files[0].get('path')
+    if isinstance(source, str) and source:
+        parent = Path(source.replace('\\', '/')).parent
+        if parent.name.casefold() == 'science' and parent.parent.name:
+            parent = parent.parent
+        return parent.name or None
+
+
+def observation_folder(directory):
+    """Return the input folder for a stack, falling back to its saved location."""
+    directory = Path(directory)
+    if directory.name == 'data':
+        metadata = directory/'processing.json'
+        try:
+            name = _source_folder(metadata, metadata.stat().st_mtime_ns)
+            if name:
+                return name
+        except (OSError, ValueError):
+            pass
+        collection = directory.parent.parent
+        if collection.name == 'PastraStack_results' or (collection/'batch.json').is_file():
+            return collection.parent.name or collection.name
+        if metadata.is_file():
+            return collection.name or directory.parent.name
+    return directory.name
+
+
+def stack_display_label(path, title=None):
+    """Show the observation before the object so narrow selectors retain context."""
+    path = Path(path)
+    folder = observation_folder(path.parent)
+    if path.parent.name == 'data' and path.stem.startswith('stack_'):
+        # Drop the generated digest but keep repeat-run suffixes such as _002.
+        name = re.sub(r'_[0-9a-f]{8}(?=(_[0-9]{3,})?$)', '', path.parent.parent.name)
+        if title is None:
+            fallback = path.stem.removeprefix('stack_').replace('_', '–')+'%'
+            title = saved_stack_label(path, fallback)
+        return f'{folder} / {name} · {title}'
+    return f'{folder} / {path.name}' + (f' · {title}' if title else '')
 
 
 def parse_groups(text):

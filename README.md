@@ -283,8 +283,17 @@ a marker clears the previous measurement.
    background. The residual panels show the actual fitting domain (filtered
    data when smoothing is enabled), not the raw stack. Changing display panels
    does not change the stored stack.
-5. Inspect the residuals and the measurement table. **Export two CSVs** asks for
-   a new measurement-folder name and writes exactly:
+5. Inspect the residuals and the measurement table. The image selector shows
+   the original observation folder before each object when available. Hover
+   over the selector to see the full stack path.
+6. Use **Export to CSV** to save one measurement file, or **Add to existing CSV**
+   to add the current fit to a PastraStack measurement file, including an
+   existing `binary_measurements.csv`. The app sorts the file alphabetically
+   by **System ID**, ignoring case. It keeps previous measurements of the same
+   object and includes every fitted pair. Without sky calibration, pixel
+   separations and brightness ratios are saved and sky columns stay blank.
+7. For a calibrated fit, **Export two CSVs** creates a new folder containing
+   both measurements and reference stars.
    - `reference_stars.csv`: selected astrometric references, matched/unmatched
      flags, Gaia IDs and residuals where available, plus the empirical PSF
      reference. Includes source paths and **zero-based output x/y pixels**.

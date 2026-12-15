@@ -50,6 +50,7 @@ def main():
         root.report_callback_exception = fail
         messagebox.showerror = lambda *args, **kw: errors.append(str(args))
         b.add_result({'images': [{'path': str(source), 'title': '100%'}], 'jobs': {}})
+        assert folder.name in b.selected.get()
         app.workspaces.tab(app.binary_workspace, state='normal')
         app.workspaces.select(app.binary_workspace)
         assert list(b.navigation_buttons) == list(app.navigation_buttons) == list(app.astrometry.navigation_buttons)
@@ -268,6 +269,18 @@ def main():
             assert b.surface_ax.collections[0].get_cmap().name == 'RdBu_r'
             from matplotlib.colors import to_rgba
             assert to_rgba(b.selection_ax.lines[0].get_markeredgecolor()) == to_rgba('#00a6c8')
+            log = folder/'log.csv'
+            b.system_id.set('Zeta')
+            with patch('pastrastack.gui_binary.filedialog.asksaveasfilename', return_value=str(log)):
+                b.csv_button.invoke()
+            b.system_id.set('alpha')
+            with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=str(log)), \
+                    patch.object(b, 'calibration', return_value=(None, None, {})):
+                b.append_button.invoke()
+            log_pairs = Table.read(log, format='ascii.csv')
+            assert list(log_pairs['system_id']) == ['alpha', 'Zeta']
+            assert list(log_pairs['calibration_mode']) == ['pixel_only', 'celestial_wcs']
+            assert log_pairs['observation_folder'][0] == folder.name
             saved = folder/'measurements'
             with patch('pastrastack.gui_binary.filedialog.asksaveasfilename', return_value=str(saved)):
                 b.export()
@@ -285,7 +298,7 @@ def main():
             b.fit_width.set(False); assert b.result is None
             assert not b.options()['fit_psf_width']
             b.smoothing.set('0')
-            assert b.export_button.instate(['disabled'])
+            assert all(btn.instate(['disabled']) for btn in b.export_buttons)
             b.fit(); b.cancel()
             root.after(150, cancelled)
         def cancelled():

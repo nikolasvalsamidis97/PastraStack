@@ -498,34 +498,40 @@ def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_sc
         errors = np.sqrt(errors2)
         if scale_only or result.metadata.get('fake_triple'):
             values[1] = errors[1] = np.nan
-        rows.append(dict(component_1=chr(65+i), component_2=chr(65+j),
-                         x1_pixel=result.positions[i, 0], y1_pixel=result.positions[i, 1],
-                         x2_pixel=result.positions[j, 0], y2_pixel=result.positions[j, 1],
-                         separation_pixel=sep_px, separation_arcsec=values[0],
-                         separation_std_arcsec=errors[0], position_angle_deg=values[1],
-                         position_angle_std_deg=errors[1], brightness_ratio=values[2],
-                         brightness_ratio_std=errors[2], delta_mag=-2.5*np.log10(values[2]),
-                         delta_mag_std=2.5/np.log(10)*errors[2]/values[2],
-                         residual_rms=result.rms, pixel_origin=0,
-                         highpass_fwhm_pixel=result.highpass_fwhm, psf_radius_pixel=result.radius,
-                         measurement_method='fake_triple_psf' if result.metadata.get('fake_triple') else result.method,
-                         position_angle_ambiguous=bool(result.metadata.get('fake_triple')),
-                         psf_scale_assumed=result.metadata.get('psf_scale_assumed', False),
-                         psf_width_fitted=result.metadata.get('fit_psf_width', False),
-                         psf_width_scale=result.psf_width_scale if result.method == 'psf' else np.nan,
-                         psf_width_scale_std=result.psf_width_scale_std if result.method == 'psf' else np.nan,
-                         uncertainty_model=result.metadata.get('uncertainty_model', 'formal; independent residuals; exact PSF'),
-                         calibration_uncertainties_included=bool(scale_std or north_std),
-                         calibration_mode='cluster_scale_only' if scale_only else 'celestial_wcs'))
-        for key in ('fit_quality', 'quality_notes', 'sampling_source'):
-            rows[-1][key] = result.metadata.get(key, '')
-        for key in ('search_radius_pixel', 'successful_trials', 'attempted_trials',
-                    'separation_range_pixel', 'flux_ratio_range_fraction', 'min_companion_improvement',
-                    'comparison_fwhm_pixel', 'core_residual_fraction', 'fit_radius_pixel',
-                    'psf_scale_ratio', 'valid_pixel_count', 'aperture_radius_pixel',
-                    'sky_inner_pixel', 'sky_outer_pixel'):
-            rows[-1][key] = result.metadata.get(key, np.nan)
+        mode = 'cluster_scale_only' if scale_only else 'celestial_wcs'
+        rows.append(_pair_record(result, i, j, sep_px, values, errors, mode, bool(scale_std or north_std)))
     return Table(rows=rows)
+
+
+def _pair_record(result, i, j, sep_px, values, errors, mode, calibration_errors):
+    row = dict(component_1=chr(65+i), component_2=chr(65+j),
+               x1_pixel=result.positions[i, 0], y1_pixel=result.positions[i, 1],
+               x2_pixel=result.positions[j, 0], y2_pixel=result.positions[j, 1],
+               separation_pixel=sep_px, separation_arcsec=values[0],
+               separation_std_arcsec=errors[0], position_angle_deg=values[1],
+               position_angle_std_deg=errors[1], brightness_ratio=values[2],
+               brightness_ratio_std=errors[2], delta_mag=-2.5*np.log10(values[2]),
+               delta_mag_std=2.5/np.log(10)*errors[2]/values[2],
+               residual_rms=result.rms, pixel_origin=0,
+               highpass_fwhm_pixel=result.highpass_fwhm, psf_radius_pixel=result.radius,
+               measurement_method='fake_triple_psf' if result.metadata.get('fake_triple') else result.method,
+               position_angle_ambiguous=bool(result.metadata.get('fake_triple')),
+               psf_scale_assumed=result.metadata.get('psf_scale_assumed', False),
+               psf_width_fitted=result.metadata.get('fit_psf_width', False),
+               psf_width_scale=result.psf_width_scale if result.method == 'psf' else np.nan,
+               psf_width_scale_std=result.psf_width_scale_std if result.method == 'psf' else np.nan,
+               uncertainty_model=result.metadata.get('uncertainty_model', 'formal; independent residuals; exact PSF'),
+               calibration_uncertainties_included=calibration_errors,
+               calibration_mode=mode)
+    for key in ('fit_quality', 'quality_notes', 'sampling_source'):
+        row[key] = result.metadata.get(key, '')
+    for key in ('search_radius_pixel', 'successful_trials', 'attempted_trials',
+                'separation_range_pixel', 'flux_ratio_range_fraction', 'min_companion_improvement',
+                'comparison_fwhm_pixel', 'core_residual_fraction', 'fit_radius_pixel',
+                'psf_scale_ratio', 'valid_pixel_count', 'aperture_radius_pixel',
+                'sky_inner_pixel', 'sky_outer_pixel'):
+        row[key] = result.metadata.get(key, np.nan)
+    return row
 
 
 def reference_stars(points, *, source='', matches=None):
@@ -546,14 +552,43 @@ def reference_stars(points, *, source='', matches=None):
     return Table(rows=rows)
 
 
-def export_measurements(directory, result, wcs, references, *, source='', psf_source='', system_id='', system_type='', **errors):
-    """Write exactly two CSVs in a new measurement folder; never overwrite."""
-    pairs = pair_measurements(result, wcs, **errors)
+def _identify_pairs(pairs, result, source, psf_source, system_id, system_type):
     pairs['source_file'] = str(source)
     pairs['psf_source_file'] = str(psf_source or source) if result.method == 'psf' else ''
     pairs['system_id'], pairs['system_type'] = str(system_id), str(system_type)
     pairs['status'] = 'review' if result.metadata.get('fake_triple') or result.metadata.get('fit_quality') in ('Uncertain', 'Unreliable') else 'ok'
     pairs['psf_x_pixel'], pairs['psf_y_pixel'] = result.psf_position
+
+
+def measurement_table(result, wcs=None, *, source, system_id, system_type, psf_source='',
+                      observation_folder='', **errors):
+    """Single-file measurements retain pixel uncertainties at every calibration level."""
+    system_id = system_id.strip()
+    if not system_id:
+        raise PSFFitError('Enter a System ID before exporting.')
+    pixels = pixel_pair_measurements(result)
+    if (wcs is not None and wcs.has_celestial) or errors.get('scale_only'):
+        pairs = pair_measurements(result, wcs, **errors)
+    else:
+        pairs = Table(rows=[
+            _pair_record(result, i, j, p['separation_pixel'],
+                         (np.nan, np.nan, p['brightness_ratio']),
+                         (np.nan, np.nan, p['brightness_ratio_std']), 'pixel_only', False)
+            for (i, j), p in zip(combinations(range(len(result.positions)), 2), pixels)
+        ])
+    _identify_pairs(pairs, result, source, psf_source, system_id, system_type)
+    pairs['observation_folder'] = observation_folder
+    pairs['separation_std_pixel'] = pixels['separation_std_pixel']
+    pairs['message'] = ' '.join(result.warnings)
+    first = ['system_id', 'observation_folder', 'system_type', 'component_1', 'component_2',
+             'separation_pixel', 'separation_std_pixel']
+    return pairs[first + [key for key in pairs.colnames if key not in first]]
+
+
+def export_measurements(directory, result, wcs, references, *, source='', psf_source='', system_id='', system_type='', **errors):
+    """Write exactly two CSVs in a new measurement folder; never overwrite."""
+    pairs = pair_measurements(result, wcs, **errors)
+    _identify_pairs(pairs, result, source, psf_source, system_id, system_type)
     refs = references.copy()
     refs['system_id'] = str(system_id)
     if not len(refs):
@@ -574,3 +609,62 @@ def write_measurement_tables(directory, refs, pairs):
         directory.rmdir()
         raise
     return directory
+
+
+def write_measurement_csv(path, pairs, *, append=False):
+    """Merge a fit into a measurement log without re-parsing previous numbers."""
+    import csv
+    import tempfile
+
+    path = Path(path)
+    fields = list(pairs.colnames)
+    rows = []
+    encoding = 'utf-8'
+    if append:
+        original = path.stat()
+        with path.open(encoding=encoding, newline='') as stream:
+            if stream.read(1) == '\ufeff':
+                encoding = 'utf-8-sig'
+            else:
+                stream.seek(0)
+            reader = csv.reader(stream, strict=True)
+            required = {'system_id', 'source_file', 'component_1', 'component_2',
+                        'separation_pixel', 'brightness_ratio'}
+            try:
+                header = next(reader, [])
+                if not required.issubset(header) or len(set(header)) != len(header) or '' in header:
+                    raise PSFFitError('Choose a PastraStack measurement CSV created with Export to CSV or binary_measurements.csv.')
+                fields = header + [key for key in fields if key not in header]
+                for row in reader:
+                    if not row:
+                        continue
+                    if len(row) != len(header):
+                        raise PSFFitError(f'Unexpected column count at line {reader.line_num}. The CSV is unchanged.')
+                    rows.append(dict(zip(header, row)))
+            except csv.Error as exc:
+                raise PSFFitError(f'Invalid measurement CSV at line {reader.line_num}.') from exc
+
+    def cell(value):
+        if isinstance(value, (float, np.floating)) and not np.isfinite(value):
+            return ''
+        return str(value)
+
+    rows.extend({key: cell(row[key]) for key in pairs.colnames} for row in pairs)
+    rows.sort(key=lambda row: row['system_id'].strip().casefold())
+    stream = tempfile.NamedTemporaryFile(mode='w', dir=path.parent, encoding=encoding,
+                                         newline='', delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            writer = csv.DictWriter(stream, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(rows)
+        if append:
+            current = path.stat()
+            if (current.st_ino, current.st_mtime_ns, current.st_size) != (
+                    original.st_ino, original.st_mtime_ns, original.st_size):
+                raise PSFFitError('The CSV changed during export. Please try adding the measurement again.')
+            temporary.chmod(original.st_mode & 0o777)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)

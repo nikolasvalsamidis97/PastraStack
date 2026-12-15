@@ -284,7 +284,7 @@ def main():
                 state = 12
             elif state == 12:
                 assert set(app.jobs) == set(app.selected_observations())
-                assert tuple(app.observation_selector['values']) == tuple(app.jobs)
+                assert tuple(app.observation_selector['values']) == tuple(f'batch / {name}' for name in app.jobs)
                 # Choosing saved observations must not compute absent groups.
                 from unittest.mock import patch
                 with patch.object(app, 'start_job') as open_job:

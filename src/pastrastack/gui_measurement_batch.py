@@ -8,6 +8,7 @@ from tkinter import ttk, filedialog, messagebox
 import numpy as np
 
 from .gui_tooltips import help_tip
+from .gui_worker import stack_display_label
 from .gui_plot_controls import plot_residual_surface
 from .measurement_batch import read_jobs, save_jobs, run_measurements, TYPES
 
@@ -110,7 +111,8 @@ class MeasurementBatchWindow:
             messagebox.showerror('Cannot edit job', str(exc), parent=self.window); return
         b.current_path = job['source_file']; b.data, b.header = data, header
         b.set_target_filter(band)
-        b.images[b.current_path] = Path(b.current_path).name; b.update_selector()
+        b.images.setdefault(b.current_path, stack_display_label(b.current_path))
+        b.update_selector()
         b.selected.set(next(k for k, v in b.labels.items() if v == b.current_path))
         b.psf_path, b.psf_data, b.psf_header = psf_path, psf, psf_header
         b.scale_ratio.set('Auto' if job.get('psf_scale_ratio') is None else str(job['psf_scale_ratio']))

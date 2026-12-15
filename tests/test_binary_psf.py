@@ -352,3 +352,49 @@ def test_automatic_seeds_offset_clicks_with_rescaled_psf_and_mask():
     assert fit.metadata['initial_psf_width'] == pytest.approx(1.4)
     np.testing.assert_allclose(fit.positions, xy, atol=.02)
     assert fit.amplitudes[1]/fit.amplitudes[0] == pytest.approx(.08, abs=.001)
+
+
+def test_measurement_log_preserves_repeats_and_sorts_whole_fits(tmp_path):
+    import csv
+    from astropy.wcs import WCS
+    from pastrastack.binary_psf import measurement_table, write_measurement_csv
+    image, xy, _, ref = scene(True)
+    result = fit_binary(image, xy+.1, ref, radius=16)
+    result.metadata['fit_quality'] = 'Uncertain'
+    options = dict(system_id='Zeta', system_type='Real triple', source='a,b.fits', observation_folder='Natt ö')
+    pixels = measurement_table(result, WCS(naxis=2), **options)
+    path = tmp_path/'stars.csv'
+    write_measurement_csv(path, pixels)
+    options['system_id'] = 'alpha'
+    scaled = measurement_table(result, calibration_scale=.02, scale_only=True, **options)
+    write_measurement_csv(path, scaled, append=True)
+    write_measurement_csv(path, pixels, append=True)
+    with path.open(newline='') as stream:
+        rows = list(csv.DictReader(stream))
+    assert [r['system_id'] for r in rows] == ['alpha']*3 + ['Zeta']*6
+    assert [r['component_1']+r['component_2'] for r in rows] == ['AB', 'AC', 'BC']*3
+    assert float(rows[0]['separation_arcsec']) == pytest.approx(.02 * pixels['separation_pixel'][0])
+    assert rows[-1]['separation_arcsec'] == rows[0]['position_angle_deg'] == ''
+    assert rows[-1]['source_file'] == 'a,b.fits' and rows[0]['observation_folder'] == 'Natt ö'
+    assert all(r['status'] == 'review' and float(r['separation_std_pixel']) > 0 for r in rows)
+
+
+def test_append_existing_measurements_and_reject_invalid_files(tmp_path):
+    import csv
+    from pastrastack.binary_psf import measurement_table, write_measurement_csv
+    image, xy, _, ref = scene()
+    result = fit_binary(image, xy+.1, ref, radius=16)
+    table = measurement_table(result, system_id='alpha', system_type='Close binary', source='stack.fits')
+    path = tmp_path/'existing.csv'
+    header = 'system_id,source_file,component_1,component_2,separation_pixel,brightness_ratio,notes\n'
+    for text in ('', 'reference,x,y\n1,2,3\n', header+'broken,row\n', header+'"oops'):
+        path.write_text(text)
+        with pytest.raises(PSFFitError):
+            write_measurement_csv(path, table, append=True)
+        assert path.read_text() == text
+    path.write_text(header+'Beta,file.fits,A,B,10.0000,0.5,"test, note"\n', encoding='utf-8-sig')
+    write_measurement_csv(path, table, append=True)
+    with path.open(encoding='utf-8-sig', newline='') as stream:
+        first, second = csv.DictReader(stream)
+    assert first['system_id'] == 'alpha' and first['notes'] == ''
+    assert second['notes'] == 'test, note' and second['separation_pixel'] == '10.0000'

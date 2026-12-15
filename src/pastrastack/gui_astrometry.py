@@ -12,7 +12,7 @@ from .gui_tooltips import help_tip
 from .gui_shell import Card
 from .gui_plot_controls import PlotControlsMixin
 from .gui_theme import set_button_active
-from .gui_worker import saved_stack_label
+from .gui_worker import stack_display_label
 
 
 class AstrometryWorkspace(PlotControlsMixin):
@@ -206,11 +206,9 @@ class AstrometryWorkspace(PlotControlsMixin):
         for folder in result['jobs'].values():
             folder = Path(folder).resolve()
             for path in sorted((folder/'data').glob('stack_*.fits')):
-                fallback = path.stem.replace('stack_', '').replace('_', '–')+'%'
-                title = preferred.get(str(path), saved_stack_label(path, fallback))
-                self.images[str(path)] = f'{folder.name} · {title}'
+                self.images[str(path)] = stack_display_label(path, preferred.get(str(path)))
         for path, title in preferred.items():
-            self.images[path] = f'{Path(path).parent.parent.name} · {title}'
+            self.images[path] = stack_display_label(path, title)
         # Stable numbering disambiguates duplicate result names; full paths are in hover help.
         self.labels = {f'{index}. {label}': path for index, (path, label) in enumerate(self.images.items(), 1)}
         self.selector.configure(values=list(self.labels))

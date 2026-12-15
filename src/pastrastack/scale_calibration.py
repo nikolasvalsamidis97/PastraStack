@@ -53,6 +53,7 @@ def create_profile(solution, header, source, points):
     refs = refs[refs['matched']]
     rows = [{key: (row[key].item() if hasattr(row[key], 'item') else row[key]) for key in refs.colnames} for row in refs]
     return dict(schema=SCHEMA, context=ctx, source=str(Path(source).resolve()),
+                relaxed_matches=getattr(solution, 'catalogue_info', {}).get('relaxed_matches', 0),
                 detector_scale=solution.scale_arcsec/ctx['pixel_factor'],
                 detector_scale_std=solution.scale_std/ctx['pixel_factor'],
                 reference_stars=rows, mode='scale-only')
@@ -92,6 +93,8 @@ def compatibility(profile, header):
     validate(profile)
     target, origin = context(header), profile['context']
     issues = []
+    if profile.get('relaxed_matches'):
+        issues.append('The cluster used a relaxed Gaia RUWE filter. Verify the scale independently.')
     if not origin.get('binning_known') or not target['binning_known']:
         issues.append('Missing detector binning is treated as 1; verify the images are unbinned.')
     if not origin.get('output_scale_known') or not target['output_scale_known']:
@@ -143,6 +146,8 @@ def save_scaled_fits(source, profile, header, destination):
     h['ASTSCALE'] = (errors['calibration_scale'], 'Measured arcsec per output pixel')
     h['ASTSERR'] = (errors['scale_std'], 'Formal scale standard deviation')
     h['SCLFILE'] = profile['source']
+    if profile.get('relaxed_matches'):
+        h.add_history('Cluster used a relaxed Gaia RUWE filter. Verify scale independently.')
     h.add_history('Cluster scale transferred; no cluster sky coordinates or north copied.')
     hdus.append(fits.BinTableHDU(Table(rows=profile['reference_stars']), name='SCALECAL'))
     hdus.writeto(destination, checksum=True, overwrite=False)

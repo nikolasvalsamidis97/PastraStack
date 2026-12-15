@@ -82,3 +82,14 @@ def test_marker_does_not_jump_to_bright_primary_and_manual_is_exact():
     assert marker_position(image, click, automatic=False) == click
     isolated = 20+1000*np.exp(-((x-40.3)**2+(y-40.1)**2)/5)
     np.testing.assert_allclose(marker_position(isolated, (40.7, 40.5)), [40.3, 40.1], atol=.02)
+
+
+def test_relaxed_cluster_warning_survives_transfer(tmp_path):
+    p = profile()
+    p['relaxed_matches'] = 2
+    source = tmp_path / 'target.fits'
+    fits.writeto(source, np.zeros((10, 10)))
+    loaded = sc.load_profile(sc.save_profile(p, tmp_path / 'cluster.json'))
+    assert 'RUWE' in sc.compatibility(loaded, header())[0]
+    output = sc.save_scaled_fits(source, loaded, header(), tmp_path / 'scaled.fits')
+    assert 'RUWE' in str(fits.getheader(output)['HISTORY'])

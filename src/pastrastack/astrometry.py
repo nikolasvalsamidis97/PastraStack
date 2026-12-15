@@ -21,12 +21,24 @@ from scipy.optimize import least_squares
 from scipy.spatial import cKDTree
 
 
+STRICT_RUWE = 1.4
+RELAXED_RUWE = 1.8
+
+
 class CalibrationError(ValueError):
     pass
 
 
 class CatalogueCoverageError(CalibrationError):
     """The catalogue responded, but this cone cannot support calibration."""
+
+
+class InsufficientSources(CatalogueCoverageError):
+    """The cone has too few usable sources for a match."""
+
+
+class NoPatternMatch(CalibrationError):
+    """No candidate passed verification, as distinct from ambiguous matches."""
 
 
 def search_hints(header, shape, source_header=None):
@@ -242,7 +254,7 @@ def _tangent(center):
     return w
 
 
-def catalogue_at_epoch(table, date, center):
+def catalogue_at_epoch(table, date, center, *, relaxed=False):
     """Propagate 5-parameter covariance, linear angular motion and annual parallax.
 
 Geocentric annual parallax uses Astropy's built-in solar-system ephemeris.
@@ -268,11 +280,13 @@ Perspective acceleration, topocentric parallax and refraction are not modelled.
             if key is None:
                 raise CalibrationError(f'Catalogue is missing correlation {a}/{b}.')
             good &= np.isfinite(values(key)) & (np.abs(values(key)) <= 1)
+    if relaxed and 'ruwe' not in table.colnames:
+        raise CalibrationError('Relaxed Gaia filtering requires a RUWE column.')
     if 'ruwe' in table.colnames:
-        good &= np.isfinite(values('ruwe')) & (values('ruwe') < 1.4)
+        good &= np.isfinite(values('ruwe')) & (values('ruwe') < (RELAXED_RUWE if relaxed else STRICT_RUWE))
     table = table[good].copy()
     if len(table) < 2:
-        raise CalibrationError('Fewer than two Gaia stars with usable astrometry in this field.')
+        raise InsufficientSources('Fewer than two Gaia stars with usable astrometry in this field.')
     ra, dec = np.deg2rad(values('ra')), np.deg2rad(values('dec'))
     east = np.column_stack((-np.sin(ra),np.cos(ra),np.zeros(len(ra))))
     north = np.column_stack((-np.cos(ra)*np.sin(dec),-np.sin(ra)*np.sin(dec),np.cos(dec)))
@@ -484,7 +498,7 @@ def match_stars(points, plane, scale_hint=None, tolerance_px=2., cancel=None,
     if len(points)>30:
         raise CalibrationError('Select no more than 30 distinct stars for this solver.')
     if len(plane)<min(3, len(points)):
-        raise CalibrationError('Not enough catalogue stars.')
+        raise InsufficientSources('Not enough catalogue stars.')
     if scale_hint is not None and (not np.isfinite(scale_hint) or scale_hint<=0):
         raise CalibrationError('Approximate scale must be positive, in arcsec per output pixel.')
     if cancel and cancel.is_set():
@@ -542,7 +556,7 @@ def match_stars(points, plane, scale_hint=None, tolerance_px=2., cancel=None,
                 key = (parity,tuple(map(tuple,pairs)))
                 solutions[key]=(len(pairs),rms,parity,pairs)
     if not solutions:
-        raise CalibrationError('No consistent Gaia match. The catalogue was retrieved, but no verified star pattern was found. Select more isolated stars spread across the image, or expand the search area.')
+        raise NoPatternMatch('No consistent Gaia match. The catalogue was retrieved, but no verified star pattern was found. Select isolated stars spread across the image. For a small field with a known centre, narrow the radius in Search options.')
     ranked = sorted(solutions.values(),key=lambda s:(-s[0],s[1]))
     best = ranked[0]
     contenders = [best] + [other for other in ranked[1:]
@@ -613,7 +627,7 @@ class AstrometricSolution:
     catalogue_info: dict
 
 
-def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, scale_hint=None, cancel=None, fluxes=None, orientation_hint=None):
+def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, scale_hint=None, cancel=None, fluxes=None, orientation_hint=None, relaxed=False):
     points = np.asarray(points,float)
     if points.ndim!=2 or points.shape[1]!=2 or not np.isfinite(points).all():
         raise CalibrationError('Star coordinates must be finite x/y pairs.')
@@ -623,7 +637,7 @@ def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, s
     sigma = np.full(len(points),.1) if sigma_px is None else np.asarray(sigma_px,float)
     if sigma.shape!=(len(points),) or not np.isfinite(sigma).all() or np.any(sigma<=0):
         raise CalibrationError('Centroid uncertainties must be positive and finite.')
-    table,sky,plane,cat_cov = catalogue_at_epoch(catalogue,date,center)
+    table,sky,plane,cat_cov = catalogue_at_epoch(catalogue,date,center,relaxed=relaxed)
     if fluxes is not None:
         fluxes = np.asarray(fluxes,float)
         if fluxes.shape != (len(points),):
@@ -632,10 +646,10 @@ def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, s
     try:
         pairs,parity = match_stars(points,plane,scale_hint,cancel=cancel,fluxes=fluxes,magnitudes=magnitudes,
                                   orientation_hint=orientation_hint)
-    except CalibrationError as exc:
+    except NoPatternMatch:
         # Header scales are hints, not measurements; an inaccurate hint must not
         # exclude a verified geometric solution. Never retry cancellation/ambiguity.
-        if scale_hint is None or not str(exc).startswith('No consistent'):
+        if scale_hint is None:
             raise
         pairs,parity = match_stars(points,plane,cancel=cancel,fluxes=fluxes,magnitudes=magnitudes)
     origin = np.array([(shape[1]-1)/2,(shape[0]-1)/2])
@@ -696,9 +710,16 @@ def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, s
         warnings.append(f'{len(points)-len(ii)} selected sources were not used.')
     if chi2>4:
         warnings.append('Residuals exceed measurement errors; reported errors were inflated by reduced chi-square.')
+    info = dict(table.meta)
+    if relaxed:
+        count = int(np.count_nonzero(matched['ruwe'] >= STRICT_RUWE))
+        info.update(ruwe_limit=RELAXED_RUWE, relaxed_matches=count)
+        warnings.insert(0, f'Relaxed Gaia filter (RUWE < {RELAXED_RUWE}). '
+                        f'{count} of {len(matched)} matches have RUWE >= {STRICT_RUWE}. '
+                        'Astrometry may be less reliable. Verify the calibration independently.')
     return AstrometricSolution(w,scale,float(scale_std),north,float(north_std),
                                float(np.sqrt(np.mean(np.sum(residual**2,axis=1)))),matched,cov,warnings,
-                               Time(date).utc.isot,parity,chi2,dict(table.meta))
+                               Time(date).utc.isot,parity,chi2,info)
 
 
 def save_solution(source, solution, destination=None):

@@ -116,3 +116,22 @@ def test_compatible_units_are_converted_before_epoch_propagation():
     result = gaia._parse_catalogue(serialize(document), vizier_field=(center,30,18))
     np.testing.assert_allclose(result['ra_error'], expected['ra_error'], rtol=1e-14)
     assert result['ra_error'].unit == u.mas
+
+
+def test_relaxed_query_has_separate_cache_and_vizier_cut(tmp_path, monkeypatch):
+    center, canonical, document = response()
+    document.get_first_table().array['RUWE'][0] = 1.5
+    raw = serialize(document)
+    calls = []
+
+    def download(url):
+        calls.append(urllib.parse.parse_qs(urllib.parse.urlparse(url).query)['RUWE'][0])
+        return raw
+
+    monkeypatch.setattr(gaia, 'ENDPOINTS', (vizier.ENDPOINT,))
+    monkeypatch.setattr(gaia, '_download', download)
+    for relaxed, radius in [(False, 30), (True, 20), (False, 10), (True, 10)]:
+        result = gaia.query_gaia(center, radius, 18, cache_dir=tmp_path, relaxed=relaxed)
+        assert len(result) == len(canonical) - int(not relaxed)
+        assert result.meta['ruwe_limit'] == (1.8 if relaxed else 1.4)
+    assert calls == ['<1.4', '<1.8']

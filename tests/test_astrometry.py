@@ -418,3 +418,40 @@ def test_two_star_pair_in_larger_catalogue_and_source_hint_sampling():
     assert result.scale_arcsec==pytest.approx(.2,rel=1e-5)
     np.testing.assert_array_equal(result.matches['source_id'],t['source_id'])
     assert header_orientation_hint(fits.Header({'RA':202.,'DEC':47.})) is None
+
+
+@pytest.mark.parametrize('strict_count, expected_calls', [(9, [False]), (0, [False, True]), (3, [False, True])])
+def test_gaia_retry_only_after_failed_standard_match(monkeypatch, strict_count, expected_calls):
+    from pastrastack import gaia
+    center, _, points, table = field()
+    table['ruwe'][strict_count:] = 1.5
+    table['ruwe'][-1] = 1.8
+    calls = []
+
+    def query(*args, relaxed, **kwargs):
+        calls.append(relaxed)
+        return table
+
+    monkeypatch.setattr(gaia, 'query_gaia', query)
+    result = gaia.match_gaia(points, center, '2026-03-20', (256, 320), 30, 18)
+    assert calls == expected_calls
+    assert len(result.matches) == 8
+    assert result.scale_arcsec == pytest.approx(.4, abs=.001)
+    assert result.catalogue_info.get('relaxed_matches', 0) == max(0, 8 - strict_count)
+    assert ('RUWE < 1.8' in result.warnings[0]) == expected_calls[-1]
+
+
+@pytest.mark.parametrize('n, error', [(2, 'few'), (6, 'ambiguous'), (6, 'cancelled')])
+def test_gaia_no_relaxation_for_pair_or_other_errors(monkeypatch, n, error):
+    from pastrastack import gaia
+    center, _, points, _ = field(n=n)
+    calls = []
+
+    def query(*args, relaxed, **kwargs):
+        calls.append(relaxed)
+        raise (gaia.InsufficientSources if error == 'few' else CalibrationError)(error)
+
+    monkeypatch.setattr(gaia, 'query_gaia', query)
+    with pytest.raises(CalibrationError, match=error):
+        gaia.match_gaia(points, center, '2026-03-20', (256, 320), 30, 18)
+    assert calls == [False]

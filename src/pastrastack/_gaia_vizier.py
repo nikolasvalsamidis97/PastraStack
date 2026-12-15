@@ -7,7 +7,7 @@ import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 
-from .astrometry import CalibrationError, CatalogueCoverageError
+from .astrometry import CalibrationError, CatalogueCoverageError, STRICT_RUWE
 
 ENDPOINT = 'https://vizier.cfa.harvard.edu/viz-bin/votable'
 COLUMNS = {
@@ -26,13 +26,13 @@ UNITS = {'ra': u.deg, 'dec': u.deg, 'pmra': u.mas/u.yr, 'pmdec': u.mas/u.yr,
          'phot_g_mean_mag': u.mag}
 
 
-def parameters(ra, dec, radius_arcmin, magnitude):
+def parameters(ra, dec, radius_arcmin, magnitude, ruwe_limit=STRICT_RUWE):
     return {'-source': 'I/355/gaiadr3', '-c': f'{ra:.10f} {dec:+.10f}',
             '-c.rm': f'{radius_arcmin:.10f}', '-out': ','.join(COLUMNS), '-out.max': '5001',
-            '-out.form': 'VOTable', '-sort': 'Gmag', 'Gmag': f'<={magnitude:.4f}', 'RUWE': '<1.4'}
+            '-out.form': 'VOTable', '-sort': 'Gmag', 'Gmag': f'<={magnitude:.4f}', 'RUWE': f'<{ruwe_limit}'}
 
 
-def normalize(document, center, radius_arcmin, magnitude):
+def normalize(document, center, radius_arcmin, magnitude, ruwe_limit=STRICT_RUWE):
     source = document.get_first_table()
     if source.name != 'I/355/gaiadr3':
         raise CalibrationError('VizieR returned a different catalogue; Gaia DR3 is required.')
@@ -71,7 +71,7 @@ def normalize(document, center, radius_arcmin, magnitude):
     good = np.ones(len(table), bool)
     for name in ('ra', 'dec', 'pmra', 'pmdec', 'phot_g_mean_mag', 'ruwe'):
         good &= np.isfinite(values(name))
-    good &= (values('phot_g_mean_mag') <= magnitude) & (values('ruwe') < 1.4)
+    good &= (values('phot_g_mean_mag') <= magnitude) & (values('ruwe') < ruwe_limit)
     table = table[good]
     sky = SkyCoord(table['ra'], table['dec'])
     table = table[sky.separation(center).arcmin <= radius_arcmin+1e-8]

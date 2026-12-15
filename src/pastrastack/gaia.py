@@ -21,7 +21,8 @@ from astropy.coordinates import SkyCoord
 from astropy.io.votable import parse
 from astropy.table import Table
 
-from .astrometry import CalibrationError, CatalogueCoverageError
+from .astrometry import (CalibrationError, CatalogueCoverageError, InsufficientSources,
+                         NoPatternMatch, RELAXED_RUWE, STRICT_RUWE, solve_astrometry)
 from . import _gaia_vizier as vizier
 
 # ARI's /tap now serves DR4; DR3 has a separate service. AIP's synchronous
@@ -133,11 +134,11 @@ def _parse_catalogue(raw, *, vizier_field=None):
     if len(table) > 5000:
         raise CatalogueCoverageError('More than 5000 Gaia sources; reduce the search radius or magnitude limit.')
     if len(table) < 2:
-        raise CatalogueCoverageError('Fewer than two usable Gaia DR3 sources in the search area. Check the field centre, radius and magnitude limit. Calibration requires at least two reference stars inside the image; two-star matching also needs FITS orientation.')
+        raise InsufficientSources('Fewer than two usable Gaia DR3 sources in the search area. Check the field centre, radius and magnitude limit. Calibration requires at least two reference stars inside the image; two-star matching also needs FITS orientation.')
     return table
 
 
-def _covering_cache(cache, center, radius_arcmin, magnitude):
+def _covering_cache(cache, center, radius_arcmin, magnitude, ruwe_limit):
     """Reuse a complete, deeper cone only when it fully encloses this request."""
     try:
         paths = sorted(cache.glob('*.ecsv'),key=lambda p:p.stat().st_mtime,reverse=True)[:64]
@@ -148,6 +149,8 @@ def _covering_cache(cache, center, radius_arcmin, magnitude):
             table = Table.read(path,format='ascii.ecsv')
             meta = table.meta
             # Versioned policy ensures identical DR3 quality/proper-motion cuts.
+            if meta.get('ruwe_limit', STRICT_RUWE) != ruwe_limit:
+                continue
             if meta.get('cache_policy') != 1 or meta.get('magnitude_limit',0) < magnitude:
                 continue
             if not all(c in table.colnames for c in COLUMNS.split(',')) or not 2<=len(table)<=5000:
@@ -170,8 +173,9 @@ def _covering_cache(cache, center, radius_arcmin, magnitude):
     return None
 
 
-def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=None,progress=None):
+def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=None,progress=None,relaxed=False):
     _check_cancel(cancel)
+    ruwe_limit = RELAXED_RUWE if relaxed else STRICT_RUWE
     radius_arcmin,magnitude=float(radius_arcmin),float(magnitude)
     if not np.isfinite(radius_arcmin) or not 0<radius_arcmin<=60:
         raise CalibrationError('Search radius must be between 0 and 60 arcminutes.')
@@ -180,7 +184,7 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
     ra,dec=float(center.ra.deg),float(center.dec.deg)
     query=(f'SELECT TOP 5001 {COLUMNS} FROM gaiadr3.gaia_source '
            f"WHERE 1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',{ra:.10f},{dec:.10f},{radius_arcmin/60:.10f})) "
-           f'AND phot_g_mean_mag <= {magnitude:.4f} AND ruwe < 1.4 '
+           f'AND phot_g_mean_mag <= {magnitude:.4f} AND ruwe < {ruwe_limit} '
            'AND pmra IS NOT NULL AND pmdec IS NOT NULL ORDER BY phot_g_mean_mag')
     cache=Path(cache_dir) if cache_dir is not None else _cache_folder()
     key=sha256(query.encode()).hexdigest()
@@ -193,7 +197,7 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
                 return table
         except (ValueError,OSError):
             pass
-    table = _covering_cache(cache,center,radius_arcmin,magnitude)
+    table = _covering_cache(cache,center,radius_arcmin,magnitude,ruwe_limit)
     if table is not None:
         if progress: progress('Using a previously downloaded Gaia DR3 search area')
         return table
@@ -214,9 +218,9 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
         if progress: progress('Querying Gaia DR3: '+host)
         try:
             if endpoint == vizier.ENDPOINT:
-                params = vizier.parameters(ra, dec, radius_arcmin, magnitude)
+                params = vizier.parameters(ra, dec, radius_arcmin, magnitude, ruwe_limit)
                 raw = _download(endpoint+'?'+urllib.parse.urlencode(params))
-                field = (center, radius_arcmin, magnitude)
+                field = (center, radius_arcmin, magnitude, ruwe_limit)
             else:
                 raw = _download(endpoint, payload)
                 field = None
@@ -253,7 +257,7 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
         _COOLDOWNS.pop(endpoint, None)
         table.meta = {'catalogue':'Gaia DR3', 'endpoint':endpoint, 'query':query,
                       'center_ra':ra, 'center_dec':dec, 'radius_arcmin':radius_arcmin,
-                      'magnitude_limit':magnitude, 'cache_policy':1}
+                      'magnitude_limit':magnitude, 'cache_policy':1, 'ruwe_limit':ruwe_limit}
         try:
             cache.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=cache, suffix='.ecsv', delete=False) as handle:
@@ -288,3 +292,28 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
                'Please wait and try Match Gaia again. Your selected stars are retained.' if busy else
                'Gaia lookup failed. Check your connection or retry later.')
     raise CalibrationError(summary+'\n'+'\n'.join(f'{host}: {message}' for host, message in failures.items()))
+
+
+def match_gaia(points, center, date, shape, radius, magnitude, *, cancel=None, progress=None,
+               sigma_px=None, scale_hint=None, fluxes=None, orientation_hint=None):
+    """Retry a failed pattern search once, keeping all geometric checks in place."""
+    def attempt(relaxed):
+        _check_cancel(cancel)
+        catalog = query_gaia(center, radius, magnitude, cancel=cancel, progress=progress,
+                             relaxed=relaxed)
+        _check_cancel(cancel)
+        if progress:
+            progress(f'Matching {len(points)} image stars against {len(catalog)} Gaia DR3 sources…')
+        return solve_astrometry(points, catalog, center, date, shape, sigma_px=sigma_px,
+                                scale_hint=scale_hint, cancel=cancel, fluxes=fluxes,
+                                orientation_hint=orientation_hint, relaxed=relaxed)
+
+    try:
+        return attempt(False)
+    except (InsufficientSources, NoPatternMatch):
+        if len(points) < 3:
+            raise
+    _check_cancel(cancel)
+    if progress:
+        progress(f'No standard match. Retrying with Gaia RUWE < {RELAXED_RUWE}…')
+    return attempt(True)

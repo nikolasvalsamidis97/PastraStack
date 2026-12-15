@@ -106,7 +106,12 @@ left for a later attempt, and Cancel interrupts shorter waits. Cooldowns persist
 within the running app, so repeated clicks do not immediately retry a busy
 endpoint. If every service fails, selected image stars remain available for retry.
 
-Quality filtering requires proper motions, finite uncertainties and RUWE < 1.4. The fit propagates Gaia's
+Quality filtering requires proper motions, finite uncertainties and RUWE < 1.4.
+With at least three selected stars, **Match Gaia** retries once with RUWE < 1.8
+if too few usable sources remain or no pattern passes verification. Ambiguous
+matches and two-star searches do not trigger this retry. A warning flags
+relaxed solutions. Verify the scale independently before using it for science.
+The fit propagates Gaia's
 five-parameter covariance, linear angular proper motion and geocentric annual
 parallax to the observation epoch. Catalogue hypotheses combine wide triangles
 from bright stars with local triangles at several neighbourhood sizes throughout

@@ -708,16 +708,11 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.invalidate()
         self.status.set('Resolving field centre…')
         def action():
-            from .gaia import resolve_field, query_gaia
-            from .astrometry import solve_astrometry
-            center=resolve_field(field)
-            catalog=query_gaia(center,radius,magnitude,cancel=self.cancel_event,
-                               progress=lambda text:self.events.put(('progress',text)))
-            if self.cancel_event.is_set():
-                raise CalibrationError('Calibration cancelled.')
-            self.events.put(('progress',f'Matching {len(points)} image stars against {len(catalog)} Gaia DR3 sources…'))
-            result=solve_astrometry(points,catalog,center,date,shape,sigma_px=sigma,scale_hint=scale,
-                                    cancel=self.cancel_event,fluxes=fluxes,orientation_hint=orientation_hint)
+            from .gaia import resolve_field, match_gaia
+            result = match_gaia(points, resolve_field(field), date, shape, radius, magnitude,
+                                sigma_px=sigma, scale_hint=scale, cancel=self.cancel_event,
+                                fluxes=fluxes, orientation_hint=orientation_hint,
+                                progress=lambda text: self.events.put(('progress', text)))
             return ('solution',result)
         self._run(action)
 

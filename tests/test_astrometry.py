@@ -455,3 +455,53 @@ def test_gaia_no_relaxation_for_pair_or_other_errors(monkeypatch, n, error):
     with pytest.raises(CalibrationError, match=error):
         gaia.match_gaia(points, center, '2026-03-20', (256, 320), 30, 18)
     assert calls == [False]
+
+
+def test_gaia_recovers_small_field_in_crowded_cone(monkeypatch):
+    from pastrastack import gaia
+    center = SkyCoord(83.81875, -5.387222, unit='deg')
+    points = np.array([(468, 697), (511, 403), (500, 560), (787, 405), (962, 243), (829, 891)])
+    w = _wcs(np.array([.015, 0., 8., 0.]), np.array([511.5, 511.5]), -1, center)
+    # Four real counterparts, two extra clicks, and a dense unrelated group
+    # outside the camera footprint that defeats the broad chance-match check.
+    xy = points[[0, 1, 4, 5]].astype(float)
+    xy[0, 0] += .24
+    outer = np.random.default_rng(42).normal(20000., 20., (125, 2))
+    table = catalogue(w.pixel_to_world(*np.vstack([xy, outer]).T))
+    table['ruwe'][:4] = 1.5
+    calls = []
+
+    def query(center, radius, magnitude, *, relaxed, **kwargs):
+        calls.append((radius, relaxed))
+        return table if relaxed else table[4:]
+
+    monkeypatch.setattr(gaia, 'query_gaia', query)
+    result = gaia.match_gaia(points, center, '2013-10-30', (1024, 1024), 30, 18)
+    assert calls == [(30, False), (30, True)]
+    assert result.catalogue_info['match_radius_arcmin'] == 1.
+    assert result.catalogue_info['relaxed_matches'] == 4
+    np.testing.assert_array_equal(result.matches['image_index'], [1, 2, 5, 6])
+    assert result.scale_arcsec == pytest.approx(.015, abs=1e-5)
+    assert any('central 1 arcmin' in note for note in result.warnings)
+
+
+@pytest.mark.parametrize('count, expected', [(3, [136, 136]), (6, [136, 6, 136, 6])])
+def test_gaia_focus_requires_four_clicks_and_full_footprint(monkeypatch, count, expected):
+    from pastrastack import gaia
+    center, w, points, _ = field(n=6, noise=0)
+    # The stars are central, but this camera's corners fall outside 1 arcmin.
+    xy = np.vstack([points, np.full((130, 2), 5000.)])
+    table = catalogue(w.pixel_to_world(*xy.T))
+    calls = []
+
+    def solve(selected, catalog, *args, **kwargs):
+        calls.append(len(catalog))
+        if len(catalog) > 120:
+            raise gaia.NoPatternMatch('wide search failed')
+        return solve_astrometry(selected, catalog, *args, **kwargs)
+
+    monkeypatch.setattr(gaia, 'query_gaia', lambda *args, **kwargs: table)
+    monkeypatch.setattr(gaia, 'solve_astrometry', solve)
+    with pytest.raises(gaia.NoPatternMatch, match='wide search failed'):
+        gaia.match_gaia(points[:count], center, '2026-03-20', (256, 320), 30, 18)
+    assert calls == expected

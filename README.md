@@ -115,7 +115,12 @@ The fit propagates Gaia's
 five-parameter covariance, linear angular proper motion and geocentric annual
 parallax to the observation epoch. Catalogue hypotheses combine wide triangles
 from bright stars with local triangles at several neighbourhood sizes throughout
-all returned sources (maximum 5000). Verification uses the full catalogue.
+all returned sources (maximum 5000). Verification starts with the full catalogue.
+If a crowded search (over 120 sources) finds no pattern and you selected at
+least four stars, PastraStack also checks the central 1 arcminute using the
+same downloaded data. This retry runs only for larger search radii. It requires
+at least four matches and all four image corners inside the smaller circle.
+The calibration warnings record when this smaller field was used.
 Relative fitted stellar flux is compared with Gaia G after fitting a free zero
 point. Strong brightness agreement may resolve an otherwise geometrically tied
 pattern, but cannot rescue bad geometry. Filter differences, saturation and

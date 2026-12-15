@@ -138,6 +138,11 @@ def _parse_catalogue(raw, *, vizier_field=None):
     return table
 
 
+def _inside_cone(table, center, radius_arcmin):
+    sky = SkyCoord(np.asarray(table['ra'], float), np.asarray(table['dec'], float), unit='deg')
+    return sky.separation(center).arcmin <= radius_arcmin + 1e-8
+
+
 def _covering_cache(cache, center, radius_arcmin, magnitude, ruwe_limit):
     """Reuse a complete, deeper cone only when it fully encloses this request."""
     try:
@@ -158,8 +163,7 @@ def _covering_cache(cache, center, radius_arcmin, magnitude, ruwe_limit):
             old_center = SkyCoord(meta['center_ra'],meta['center_dec'],unit='deg')
             if old_center.separation(center).arcmin+radius_arcmin > float(meta['radius_arcmin'])+1e-8:
                 continue
-            sky = SkyCoord(np.asarray(table['ra'],float),np.asarray(table['dec'],float),unit='deg')
-            keep = ((sky.separation(center).arcmin <= radius_arcmin+1e-8) &
+            keep = (_inside_cone(table, center, radius_arcmin) &
                     (np.asarray(table['phot_g_mean_mag'],float) <= magnitude))
             subset = table[keep].copy()
             if len(subset) >= 2:
@@ -296,17 +300,42 @@ def query_gaia(center,radius_arcmin=30.,magnitude=18.,*,cache_dir=None,cancel=No
 
 def match_gaia(points, center, date, shape, radius, magnitude, *, cancel=None, progress=None,
                sigma_px=None, scale_hint=None, fluxes=None, orientation_hint=None):
-    """Retry a failed pattern search once, keeping all geometric checks in place."""
+    """Try the requested cone first at each quality limit, then a small central field."""
+    def solve(catalog, relaxed, search_radius):
+        _check_cancel(cancel)
+        if progress:
+            progress(f'Matching {len(points)} image stars against {len(catalog)} Gaia DR3 sources '
+                     f'within {search_radius:g} arcmin…')
+        return solve_astrometry(points, catalog, center, date, shape, sigma_px=sigma_px,
+                                scale_hint=scale_hint, cancel=cancel, fluxes=fluxes,
+                                orientation_hint=orientation_hint, relaxed=relaxed)
+
     def attempt(relaxed):
         _check_cancel(cancel)
         catalog = query_gaia(center, radius, magnitude, cancel=cancel, progress=progress,
                              relaxed=relaxed)
-        _check_cancel(cancel)
-        if progress:
-            progress(f'Matching {len(points)} image stars against {len(catalog)} Gaia DR3 sources…')
-        return solve_astrometry(points, catalog, center, date, shape, sigma_px=sigma_px,
-                                scale_hint=scale_hint, cancel=cancel, fluxes=fluxes,
-                                orientation_hint=orientation_hint, relaxed=relaxed)
+        try:
+            return solve(catalog, relaxed, float(radius))
+        except NoPatternMatch:
+            # A wide cone can swamp a small field with unrelated catalogue pairs.
+            # Use one predefined pointing prior, never a scan for a lucky subset.
+            _check_cancel(cancel)
+            if len(points) < 4 or len(catalog) <= 120 or float(radius) <= 1:
+                raise
+            inner = catalog[_inside_cone(catalog, center, 1.)]
+            if not 4 <= len(inner) < len(catalog):
+                raise
+            result = solve(inner, relaxed, 1.)
+            height, width = shape
+            corners = result.wcs.pixel_to_world(
+                np.array([0, width, width, 0]) - .5, np.array([0, 0, height, height]) - .5)
+            if len(result.matches) < 4 or not np.all(corners.separation(center).arcmin <= 1.):
+                raise
+            result.catalogue_info['match_radius_arcmin'] = 1.
+            result.warnings.append(
+                f'Used the central 1 arcmin after the {float(radius):g} arcmin search failed. '
+                'Verify the supplied field centre.')
+            return result
 
     try:
         return attempt(False)

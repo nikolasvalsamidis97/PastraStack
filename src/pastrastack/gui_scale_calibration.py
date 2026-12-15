@@ -66,12 +66,33 @@ class ClusterCalibration:
         o = self.owner
         if o.solution is None:
             raise ValueError('Match at least three cluster stars with Gaia first.')
-        return scales.create_profile(o.solution, self.header(), o.current_path, o.points)
+        return self.confirm_sampling(scales.create_profile(o.solution, self.header(), o.current_path, o.points))
+
+    def confirm_sampling(self, profile):
+        ctx = profile['context']
+        if ctx.get('output_scale_known') or not Path(profile['source']).name.upper().startswith('TDRIZZLE_'):
+            return profile
+        half = messagebox.askyesnocancel(
+            'Confirm cluster sampling',
+            'This TDRIZZLE cluster image has no OUTSCALE. Was it drizzled to twice the resolution '
+            'along each axis?\n\nYes — half-width pixels (standard AstraLux drizzle).\n'
+            'No — native pixels.\nCancel — unknown or another sampling.\n\n'
+            'Choosing half-width pixels doubles the scale transferred to a native grid.',
+            parent=self.owner.root)
+        if half is None:
+            return None
+        # Older profiles with missing OUTSCALE assumed native pixels. Preserve binning.
+        factor = 0.5 if half else 1.0
+        return dict(profile, context=dict(ctx, output_scale_known=True, confirmed_output_scale=factor,
+                                         pixel_factor=ctx['pixel_factor']*factor),
+                    detector_scale=profile['detector_scale']/factor,
+                    detector_scale_std=profile['detector_scale_std']/factor)
 
     def review(self, profile):
         issues = scales.compatibility(profile, self.header())
         if issues:
-            return messagebox.askyesno('Check observing setup', '\n'.join(issues) +
+            scale = scales.apply_profile(profile, self.header())['calibration_scale']
+            return messagebox.askyesno('Check observing setup', f'Target scale {scale:.8g} arcsec/pixel\n\n' + '\n'.join(issues) +
                 '\n\nTransfer only if these images use the same optical setup and the scale is stable. Apply this scale?', parent=self.owner.root)
         return True
 
@@ -81,9 +102,12 @@ class ClusterCalibration:
         o = self.owner
         errors = scales.apply_profile(profile, self.header())
         self.applied[o.current_path] = (profile, errors)
+        if o.solution is None and o._orientation_hint is None:
+            o.scale_hint.set(f"{errors['calibration_scale']:.8g}")
         o.refresh_measurement()
         self.selected()
-        o.status.set('Cluster scale imported. Angular separations are available in PSF fitting; sky position and north are not calibrated by this transfer.')
+        o.status.set(o._pair_guidance() if len(o.points) == 2 and o._orientation_hint is None else
+                     'Cluster scale applied. Use Measure or PSF fit for angular separation without another Gaia match. Sky position and north are not transferred.')
         binary = getattr(o.app, 'binary', None)
         if binary is not None and binary.current_path == o.current_path:
             binary.show_measurements()
@@ -103,6 +127,8 @@ class ClusterCalibration:
     def transfer(self):
         try:
             profile = self.profile()
+            if profile is None:
+                return
             if self.target is None or self.target == self.owner.current_path:
                 raise ValueError('Select the target first, then use Open cluster to calibrate a separate image.')
             if self.select(self.target):
@@ -113,6 +139,8 @@ class ClusterCalibration:
     def save(self):
         try:
             profile = self.profile()
+            if profile is None:
+                return
             path = filedialog.asksaveasfilename(parent=self.owner.root, title='Save reusable cluster scale',
                 initialdir=Path(self.owner.current_path).parent,
                 initialfile='cluster_'+profile['context']['date'][:10]+'.pastracal.json',
@@ -130,7 +158,9 @@ class ClusterCalibration:
             initialdir=Path(self.owner.current_path).parent, filetypes=[('PastraStack scale', '*.pastracal.json')])
         if path:
             try:
-                self.apply(scales.load_profile(path))
+                profile = self.confirm_sampling(scales.load_profile(path))
+                if profile is not None:
+                    self.apply(profile)
             except (OSError, ValueError) as exc:
                 messagebox.showerror('Cluster calibration', str(exc), parent=self.owner.root)
 

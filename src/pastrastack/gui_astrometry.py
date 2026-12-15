@@ -277,6 +277,8 @@ class AstrometryWorkspace(PlotControlsMixin):
             date = Time(merged['MJD-OBS'], format='mjd').utc.isot
         self.date.set(str(date))
         scale, radius = search_hints(header, data.shape, source_header)
+        if self._orientation_hint is None:
+            scale = self._cluster_scale() or scale
         self.scale_hint.set('' if scale is None else f'{scale:.8g}')
         self.radius.set(f'{radius:.4g}')
         self.match_button.configure(state='normal')
@@ -521,6 +523,25 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.invalidate()
         self.draw_stars()
 
+    def _cluster_scale(self):
+        entry = self.cluster.applied.get(self.current_path)
+        if entry:
+            return entry[1]['calibration_scale']
+        if self.header is not None and self.header.get('ASTMODE') == 'SCALE':
+            from .gui_measure import header_calibration
+            return header_calibration(self.header)[1]
+        return None
+
+    def _pair_guidance(self):
+        from .gui_measure import separation
+        scale = self._cluster_scale()
+        if scale is None:
+            return '2 stars selected · ' + _PAIR_WITHOUT_WCS
+        pixels, arcsec = separation([(p['x'], p['y']) for p in self.points], scale=scale)
+        return (f'Marker separation {pixels:.2f} px ≈ {arcsec:.3f}″ using the cluster scale. '
+                'Use PSF fit for a fitted separation. Two-star Gaia matching still needs '
+                'a FITS orientation and two distinct catalogue sources.')
+
     def draw_stars(self):
         for artist in self.overlays:
             artist.remove()
@@ -539,7 +560,7 @@ class AstrometryWorkspace(PlotControlsMixin):
             predicted = self._view_transform.transform(np.column_stack([t['predicted_x'],t['predicted_y']]))
             self.overlays.extend(ax.plot(predicted[:,0],predicted[:,1],'+',color='#007bbc',ms=9))
         elif len(self.points) == 2 and self._orientation_hint is None:
-            self.status.set('2 stars selected · '+_PAIR_WITHOUT_WCS)
+            self.status.set(self._pair_guidance())
         else:
             minimum = 2 if self._orientation_hint is not None else 3
             self.status.set(f'{len(self.points)} selected · at least {minimum} Gaia stars required · 6 or more recommended.')
@@ -687,10 +708,10 @@ class AstrometryWorkspace(PlotControlsMixin):
         from astropy.time import Time
         from .astrometry import CalibrationError
         try:
-            if len(self.points)<3 and self._orientation_hint is None:
-                raise CalibrationError(_PAIR_WITHOUT_WCS)
             if len(self.points)<2:
                 raise CalibrationError('Select at least two well-separated stars first.')
+            if len(self.points)==2 and self._orientation_hint is None:
+                raise CalibrationError(self._pair_guidance())
             if not self.date.get().strip():
                 raise CalibrationError('The header has no observation date. Enter the UTC date first.')
             date=Time(self.date.get().strip()).utc.isot

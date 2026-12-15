@@ -93,6 +93,8 @@ def compatibility(profile, header):
     validate(profile)
     target, origin = context(header), profile['context']
     issues = []
+    if 'confirmed_output_scale' in origin:
+        issues.append(f"Cluster pixel width manually set to {origin['confirmed_output_scale']} × native.")
     if profile.get('relaxed_matches'):
         issues.append('The cluster used a relaxed Gaia RUWE filter. Verify the scale independently.')
     if not origin.get('binning_known') or not target['binning_known']:
@@ -146,6 +148,8 @@ def save_scaled_fits(source, profile, header, destination):
     h['ASTSCALE'] = (errors['calibration_scale'], 'Measured arcsec per output pixel')
     h['ASTSERR'] = (errors['scale_std'], 'Formal scale standard deviation')
     h['SCLFILE'] = profile['source']
+    if 'confirmed_output_scale' in profile['context']:
+        h['SCLOUT'] = (profile['context']['confirmed_output_scale'], 'Manually specified cluster OUTSCALE')
     if profile.get('relaxed_matches'):
         h.add_history('Cluster used a relaxed Gaia RUWE filter. Verify scale independently.')
     h.add_history('Cluster scale transferred; no cluster sky coordinates or north copied.')

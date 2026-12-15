@@ -93,3 +93,50 @@ def test_relaxed_cluster_warning_survives_transfer(tmp_path):
     assert 'RUWE' in sc.compatibility(loaded, header())[0]
     output = sc.save_scaled_fits(source, loaded, header(), tmp_path / 'scaled.fits')
     assert 'RUWE' in str(fits.getheader(output)['HISTORY'])
+
+
+@pytest.mark.parametrize('half', [True, False, None])
+def test_legacy_cluster_sampling_confirmed_once(monkeypatch, tmp_path, half):
+    from pastrastack.gui_scale_calibration import ClusterCalibration
+    controller = SimpleNamespace(owner=SimpleNamespace(root=None))
+    original = profile()
+    original['source'] = 'TDRIZZLE_0100_Trapezium.fits'
+    original['context'].update(output_scale_known=False, binning_known=False)
+    answers = iter([half])
+    monkeypatch.setattr('pastrastack.gui_scale_calibration.messagebox.askyesnocancel',
+                        lambda *args, **kwargs: next(answers))
+    confirmed = ClusterCalibration.confirm_sampling(controller, original)
+    assert original['detector_scale'] == .1
+    if half is None:
+        assert confirmed is None
+        return
+    path = tmp_path/'cluster.pastracal.json'
+    sc.save_profile(confirmed, path)
+    loaded = ClusterCalibration.confirm_sampling(controller, sc.load_profile(path))
+    target = fits.Header(dict(OUTSCALE=1., HBIN=1, VBIN=1))
+    errors = sc.apply_profile(loaded, target)
+    assert errors['calibration_scale'] == pytest.approx(.2 if half else .1)
+    assert errors['scale_std'] == pytest.approx(.002 if half else .001)
+    assert errors['scale_only']
+    target['OUTSCALE'] = .5
+    assert sc.apply_profile(loaded, target)['calibration_scale'] == pytest.approx(.1 if half else .05)
+    assert any('manually' in issue for issue in sc.compatibility(loaded, target))
+
+
+def test_pair_guidance_after_scale_transfer():
+    from pastrastack.gui_astrometry import AstrometryWorkspace
+    w = object.__new__(AstrometryWorkspace)
+    w.current_path = 'test'
+    w.header = fits.Header()
+    w.cluster = SimpleNamespace(applied={})
+    w.points = [dict(x=0, y=0), dict(x=35.46, y=0)]
+    assert 'Cluster pixel scale' in w._pair_guidance()
+    w.cluster.applied['test'] = (None, dict(calibration_scale=.030433588))
+    message = w._pair_guidance()
+    assert '35.46 px' in message and '1.079″' in message
+    assert 'FITS orientation' in message
+    w.cluster.applied.clear()
+    w.header.update(ASTMODE='SCALE', ASTSCALE=.030433588)
+    assert w._pair_guidance() == message
+    w.header['ASTSCALE'] = 'invalid'
+    assert w._cluster_scale() is None

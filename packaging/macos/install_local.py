@@ -20,6 +20,15 @@ def run(*command):
     subprocess.run(list(map(str, command)), check=True)
 
 
+def require_closed(parser):
+    # Inspect executable paths, not arguments of shells or build tools.
+    processes = subprocess.check_output(['ps', '-axww', '-o', 'comm='], text=True)
+    if any(path.rstrip().endswith('/Contents/MacOS/PastraStack')
+           for path in processes.splitlines()):
+        parser.error('Close PastraStack and its workers, then retry the update. '
+                     'The installed app has not been replaced.')
+
+
 def bundles(root):
     for folder, directories, _ in os.walk(root):
         for name in list(directories):
@@ -40,9 +49,7 @@ def main():
     if source == destination.resolve() or not (source/'Contents/Info.plist').is_file():
         parser.error('Supply a built app distinct from the installed app.')
     run('codesign', '--verify', '--deep', '--strict', source)
-    processes = subprocess.check_output(['ps', '-axo', 'command='], text=True).splitlines()
-    if any('/Contents/MacOS/PastraStack' in line for line in processes):
-        parser.error('Close all PastraStack app copies and their workers before updating.')
+    require_closed(parser)
     stamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
     # Migrate development backups made by older installation workflows. A
     # .noindex directory keeps Spotlight from offering these as launch targets.
@@ -70,6 +77,9 @@ def main():
         run('ditto', source, stage)
         run('codesign', '--verify', '--deep', '--strict', stage)
         previous = Path(temporary)/'PreviousContents'
+        # Backing up and staging can take seconds. A relaunched PyInstaller
+        # process would read the new archive using the previous build's offsets.
+        require_closed(parser)
         if (destination/'Contents').exists():
             (destination/'Contents').rename(previous)
         try:

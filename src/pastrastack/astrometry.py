@@ -141,6 +141,98 @@ def centroid(image, xy, radius=10):
             'flux': float(2*np.pi*fit.x[0]*fit.x[3]*fit.x[4])}
 
 
+def _compact_peak(image, xy):
+    """Fit a compact peak above a locally tilted halo, or return None."""
+    x, y = np.rint(xy).astype(int)
+    h, w = image.shape
+    if min(x, y, w-1-x, h-1-y) < 4:
+        return None
+    # A local maximum within three pixels prevents sliding along a bright
+    # primary's halo. Centre the patch on the peak, independent of click jitter.
+    window = image[y-4:y+5, x-4:x+5]
+    if not np.isfinite(window).all():
+        return None
+    j, i = np.unravel_index(window.argmax(), window.shape)
+    px, py = x+i-4, y+j-4
+    if np.hypot(px-xy[0], py-xy[1]) > 3 or min(px, py, w-1-px, h-1-py) < 5:
+        return None
+    patch = np.asarray(image[py-5:py+6, px-5:px+6], float)
+    if not np.isfinite(patch).all():
+        return None
+    yy, xx = np.mgrid[-5:6, -5:6]
+    bg = np.median(patch)
+    amplitude = patch[5, 5]-bg
+    if amplitude <= 0:
+        return None
+
+    def residual(p):
+        a, dx, dy, width, level, gx, gy = p
+        peak = a*np.exp(-.5*((xx-dx)**2+(yy-dy)**2)/width**2)
+        return (level+gx*xx+gy*yy+peak-patch).ravel()
+
+    fit = least_squares(residual, [amplitude, 0, 0, 1.5, bg, 0, 0],
+                        bounds=([0, -1.5, -1.5, .5, -np.inf, -np.inf, -np.inf],
+                                [np.inf, 1.5, 1.5, 3, np.inf, np.inf, np.inf]), max_nfev=100)
+    a, dx, dy, width = fit.x[:4]
+    variance = fit.fun@fit.fun/(patch.size-len(fit.x))
+    # Reject isolated bad pixels, diffuse structure and insignificant bumps.
+    if (not fit.success or not .65 < width < 2.95 or np.hypot(dx, dy) >= 1.5
+            or a < 5*np.sqrt(variance)):
+        return None
+    cov = np.linalg.pinv(fit.jac.T@fit.jac)*variance
+    sigma = float(np.sqrt(max(cov[1, 1], cov[2, 2], 0)))
+    if not np.isfinite(sigma) or sigma > .5:
+        return None
+    return dict(x=float(px+dx), y=float(py+dy), sigma_px=max(.05, sigma),
+                flux=float(2*np.pi*a*width**2))
+
+
+def astrometric_centroid(image, xy):
+    """Keep the original centre for isolated stars and retry failed clicks locally."""
+    try:
+        return centroid(image, xy)
+    except CalibrationError:
+        faint = _compact_peak(image, xy)
+        if faint is None:
+            raise
+        return faint
+
+
+def find_astrometry_stars(image, cancel=None):
+    """Retry sparse fields with halo subtraction only for candidate discovery."""
+    from .detection import DetectionConfig, detect_stars
+    from scipy.ndimage import gaussian_filter
+    points = []
+
+    def check_cancel():
+        if cancel is not None and cancel.is_set():
+            raise CalibrationError('Star detection cancelled.')
+
+    def collect(candidates, measure):
+        for xy in candidates.xy:
+            check_cancel()
+            try:
+                point = measure(image, xy)
+            except CalibrationError:
+                continue
+            if point is None or any(np.hypot(point['x']-p['x'], point['y']-p['y']) < 2 for p in points):
+                continue
+            points.append(point)
+            if len(points) == 30:
+                break
+
+    check_cancel()
+    stars = detect_stars(image, DetectionConfig(max_stars=30))
+    collect(stars, astrometric_centroid)
+    if len(points) < 2 and np.isfinite(stars.background):
+        check_cancel()
+        clean = np.where(np.isfinite(image), image, stars.background)
+        detail = image-gaussian_filter(clean, 3)
+        config = DetectionConfig(max_stars=30, smoothing_sigma=1, min_separation=8, centroid_radius=3)
+        collect(detect_stars(detail, config), _compact_peak)
+    return points
+
+
 def _tangent(center):
     w = WCS(naxis=2)
     w.wcs.ctype = ['RA---TAN','DEC--TAN']

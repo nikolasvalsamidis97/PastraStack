@@ -102,6 +102,47 @@ def test_three_stars_are_allowed_but_flagged_and_collinear_rejected():
         solve_astrometry([[0,0],[10,10],[20,20]],t,center,'2026-01-01',(50,50))
 
 
+def test_faint_peak_on_bright_halo_manual_and_automatic():
+    from pastrastack.astrometry import astrometric_centroid, find_astrometry_stars
+    yy, xx = np.indices((160, 160))
+    r2 = (xx-75)**2+(yy-76)**2
+    image = 100+5500*np.exp(-r2/8)+200*np.exp(-r2/(2*14**2))
+    image += 26*np.exp(-((xx-84.2)**2+(yy-110.4)**2)/3)
+    image += np.random.default_rng(42).normal(0, .5, xx.shape)
+    image[:, :5] = np.nan
+    original = image.copy()
+    primary = centroid(image, (75, 76))
+    secondary = astrometric_centroid(image, (84, 112))
+    points = find_astrometry_stars(image)
+    assert len(points) == 2
+    assert points[0] == primary
+    assert points[1] == secondary
+    np.testing.assert_allclose([secondary['x'], secondary['y']], [84.2, 110.4], atol=.1)
+    assert .05 <= secondary['sigma_px'] < .5
+    np.testing.assert_array_equal(image, original)
+
+
+def test_compact_peak_rejects_artifacts_and_missing_pixels():
+    from pastrastack.astrometry import _compact_peak, find_astrometry_stars
+    import threading
+    y, x = np.indices((51, 51))
+    ramp = 100.+2*y+.5*x
+    noise = np.random.default_rng(1).normal(size=x.shape)
+    spike = ramp.copy()
+    spike[25, 25] += 500
+    halo = 300*np.exp(-((x-25)**2+(y-25)**2)/500)
+    masked = 300*np.exp(-((x-25)**2+(y-25)**2)/4)
+    masked[24, 25] = np.nan
+    for image in (ramp, noise, spike, halo, masked, np.ones_like(ramp)):
+        assert _compact_peak(image, (25, 25)) is None
+    assert not find_astrometry_stars(spike)
+    assert not find_astrometry_stars(np.full_like(ramp, np.nan))
+    cancel = threading.Event()
+    cancel.set()
+    with pytest.raises(CalibrationError, match='cancelled'):
+        find_astrometry_stars(ramp, cancel)
+
+
 def test_centroid_and_drizzle_pixel_coordinates():
     y,x=np.indices((80,80))
     image=100+1000*np.exp(-((x-40.35)**2/5+(y-38.72)**2/7))

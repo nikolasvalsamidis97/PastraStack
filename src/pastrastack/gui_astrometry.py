@@ -15,6 +15,12 @@ from .gui_theme import set_button_active
 from .gui_worker import stack_display_label
 
 
+_PAIR_WITHOUT_WCS = (
+    'Two-star Gaia matching needs FITS orientation and scale. '
+    'Select at least three Gaia stars or use Cluster pixel scale for angular separations.'
+)
+
+
 class AstrometryWorkspace(PlotControlsMixin):
     def __init__(self, parent, app):
         from matplotlib.figure import Figure
@@ -287,7 +293,9 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.update_orientation(reset=True)
         self.reset_display()
         self.update_coordinates()
-        self.status.set('Select at least two isolated stars, preferably six or more, then Match Gaia.')
+        self.status.set('Select at least two isolated stars, preferably six or more, then Match Gaia.'
+                        if self._orientation_hint is not None else
+                        'Select at least three Gaia stars. For sparse fields, use Cluster pixel scale.')
         self.apply_theme()
 
         self.cluster.selected()
@@ -473,7 +481,7 @@ class AstrometryWorkspace(PlotControlsMixin):
             return
         if not (self.pick.get() or self.removing_stars or self.solution is not None):
             return
-        from .astrometry import centroid, CalibrationError
+        from .astrometry import astrometric_centroid, CalibrationError
         view_location = np.array([event.xdata,event.ydata])
         location = self._view_transform.inverted().transform(view_location)
         if self.points:
@@ -506,7 +514,7 @@ class AstrometryWorkspace(PlotControlsMixin):
             self.status.set('Select at most 30 stars; remove a circle before adding another.')
             return
         try:
-            self.points.append(centroid(self.data,location))
+            self.points.append(astrometric_centroid(self.data,location))
         except CalibrationError as exc:
             self.status.set(str(exc))
             return
@@ -530,8 +538,11 @@ class AstrometryWorkspace(PlotControlsMixin):
             t=self.solution.matches
             predicted = self._view_transform.transform(np.column_stack([t['predicted_x'],t['predicted_y']]))
             self.overlays.extend(ax.plot(predicted[:,0],predicted[:,1],'+',color='#007bbc',ms=9))
+        elif len(self.points) == 2 and self._orientation_hint is None:
+            self.status.set('2 stars selected · '+_PAIR_WITHOUT_WCS)
         else:
-            self.status.set(f'{len(self.points)} stars selected · at least 2 required; 6 or more recommended.')
+            minimum = 2 if self._orientation_hint is not None else 3
+            self.status.set(f'{len(self.points)} selected · at least {minimum} Gaia stars required · 6 or more recommended.')
         if self.solution is not None and self._selected_match is not None:
             selected = self.solution.matches[self.solution.matches['image_index'] == self._selected_match]
             if len(selected):
@@ -666,18 +677,8 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.invalidate()
         self.status.set('Finding and measuring candidate stars…')
         def action():
-            from .detection import detect_stars, DetectionConfig
-            from .astrometry import centroid, CalibrationError
-            catalog=detect_stars(data, DetectionConfig(max_stars=30))
-            points=[]
-            for point in catalog.xy:
-                if self.cancel_event.is_set():
-                    raise CalibrationError('Star detection cancelled.')
-                try:
-                    points.append(centroid(data,point))
-                except CalibrationError:
-                    continue
-            return ('stars',points)
+            from .astrometry import find_astrometry_stars
+            return ('stars', find_astrometry_stars(data, self.cancel_event))
         self._run(action)
 
     def match(self):
@@ -686,10 +687,10 @@ class AstrometryWorkspace(PlotControlsMixin):
         from astropy.time import Time
         from .astrometry import CalibrationError
         try:
+            if len(self.points)<3 and self._orientation_hint is None:
+                raise CalibrationError(_PAIR_WITHOUT_WCS)
             if len(self.points)<2:
                 raise CalibrationError('Select at least two well-separated stars first.')
-            if len(self.points)==2 and self._orientation_hint is None:
-                raise CalibrationError('Two-star matching needs approximate FITS orientation and scale. Select at least three stars when that information is unavailable.')
             if not self.date.get().strip():
                 raise CalibrationError('The header has no observation date. Enter the UTC date first.')
             date=Time(self.date.get().strip()).utc.isot

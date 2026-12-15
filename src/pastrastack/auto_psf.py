@@ -105,6 +105,81 @@ def _plan(image, positions, reference, point, ratio, same):
                 psf_scale_ratio=ratio, fit_psf_width=True), core, source
 
 
+def _match_shift(residual, template, mask, lower, upper):
+    """Propose an (x, y) offset by normalized correlation within the click bounds."""
+    from scipy.signal import correlate
+
+    start = np.ceil(lower).astype(int)
+    stop = np.floor(upper).astype(int)
+    # Pad the data in array order (y, x) to avoid periodic wraparound.
+    padding = tuple(zip(-start[::-1], stop[::-1]))
+
+    def corr(data, kernel):
+        return correlate(np.pad(data, padding), kernel, mode='valid', method='fft')
+
+    power = corr(mask, template**2)
+    dot = corr(np.where(mask, residual, 0.), template)
+    scores = np.divide(dot, np.sqrt(np.maximum(power, 0.)), out=np.zeros_like(dot),
+                       where=power > np.finfo(float).eps*power.max())
+    if scores.max() <= 0:
+        return np.zeros(2)
+
+    # Refine the peak so primary residuals interfere less with a faint companion.
+    def peak(line, k):
+        if 0 < k < len(line)-1:
+            a, b, c = line[k-1:k+2]
+            curvature = (b-a)+(b-c)
+            if curvature > 0:
+                return k+.5*(c-a)/curvature
+        return k
+
+    row, col = np.unravel_index(scores.argmax(), scores.shape)
+    return start+[peak(scores[row], col), peak(scores[:, col], row)]
+
+
+def _shape_seed(clicks, lower, upper, templates, filtered, target, valid, sky, cancel):
+    """Propose local PSF matches, retaining only exact joint improvements."""
+    from scipy.optimize import nnls
+
+    observed = target[valid]
+    mean = observed.mean() if sky else 0.
+    signal = observed-mean
+    mask = valid.astype(float)
+
+    def project(xy, width):
+        if cancel is not None and cancel.is_set():
+            raise PSFFitError('PSF fitting cancelled.')
+        images = np.array([filtered(t) for t in templates(xy, width)])
+        columns = images[:, valid].T
+        # Profile out the unrestricted constant before fitting positive fluxes.
+        means = columns.mean(axis=0) if sky else np.zeros(len(xy))
+        flux, norm = nnls(columns-means, signal)
+        return norm, flux, float(mean-means@flux), images
+
+    best = None
+    for width in (1., .8, 1.2, 1.4):
+        xy = clicks.copy()
+        norm, flux, background, images = project(xy, width)
+        # Work brightest first. Match each star against what remains after
+        # subtracting the others, even if its initial flux was zero.
+        for i in np.argsort(-flux):
+            residual = target-background-np.einsum('i,ijk->jk', flux, images)+flux[i]*images[i]
+            delta = _match_shift(residual, images[i], mask, lower[i]-xy[i], upper[i]-xy[i])
+            if np.max(abs(delta)) < .01:
+                continue
+            proposal = xy.copy()
+            proposal[i] += delta
+            # Shifting filtered pixels is approximate near masks and edges.
+            # Re-render the proposed model with the real mask and filter.
+            trial = project(proposal, width)
+            if trial[0] < norm:
+                xy = proposal
+                norm, flux, background, images = trial
+        if best is None or norm < best[0]:
+            best = norm, xy, flux, width, background
+    return best[1:]
+
+
 def _comparison(data, positions, origin, core):
     """Score all unfiltered models through ONE filter and fixed pixel masks."""
     valid = np.isfinite(data)

@@ -22,7 +22,7 @@ class PSFFitError(ValueError):
     pass
 
 
-def marker_position(image, xy, *, automatic=True, neighbours=()):
+def marker_position(image, xy, *, automatic=True, neighbours=(), reference=False):
     """Keep a faint-companion click when local centering is unreliable.
 
     The joint PSF solver refines the position later. Selecting a source must
@@ -33,8 +33,12 @@ def marker_position(image, xy, *, automatic=True, neighbours=()):
         return tuple(point)
     from .astrometry import centroid, CalibrationError
     distance = min((np.linalg.norm(point-other) for other in neighbours), default=np.inf)
-    limit = min(1.5, .25*distance)
-    radius = max(3, min(6, int(distance/2))) if np.isfinite(distance) else 6
+    # A broad, isolated reference can tolerate a larger centering correction
+    # than a faint companion sitting on the primary's wing.
+    limit = min(7. if reference else 1.5, .25*distance)
+    radius = 10 if reference else 6
+    if np.isfinite(distance):
+        radius = max(3, min(radius, int(distance/2)))
     try:
         measured = centroid(image, point, radius=radius)
         candidate = np.array([measured['x'], measured['y']])
@@ -292,20 +296,26 @@ def _fit_components(image, components, psf_xy, *, psf_image, radius, fit_radius,
     def templates(xy, width=1.):
         return np.asarray([shifted(x, y, float(width)) for x, y in xy])
 
-    initial_templates = templates(positions-lo)
-    columns = np.array([filtered(t)[valid] for t in initial_templates]).T
-    initial_target = target[valid] if highpass_fwhm else target[valid]-np.median(target[valid])
-    amps = np.maximum(nnls(columns, initial_target.ravel())[0], 1e-6)
-    params = np.column_stack((amps, positions-lo)).ravel()
     lower_xy = np.maximum(0, positions-lo-search_radius)
     upper_xy = np.minimum(hi-lo-1, positions-lo+search_radius)
+    initial_xy, initial_width = positions-lo, 1.
+    if comparison_region is not None and fit_psf_width:
+        from .auto_psf import _shape_seed
+        initial_xy, amps, initial_width, sky = _shape_seed(
+            initial_xy, lower_xy, upper_xy, templates, filtered, target, valid,
+            not highpass_fwhm, cancel)
+    else:
+        columns = np.array([filtered(t)[valid] for t in templates(initial_xy)]).T
+        sky = np.median(target[valid]) if not highpass_fwhm else 0.
+        amps = nnls(columns, target[valid]-sky)[0]
+    params = np.column_stack((np.maximum(amps, 1e-6), initial_xy)).ravel()
     lower = np.column_stack((np.zeros(n), lower_xy)).ravel()
     upper = np.column_stack((np.full(n, np.inf), upper_xy)).ravel()
     if fit_psf_width:
-        params = np.r_[params, 1.]
+        params = np.r_[params, initial_width]
         lower = np.r_[lower, width_bounds[0]]; upper = np.r_[upper, width_bounds[1]]
     if not highpass_fwhm:
-        params = np.r_[params, np.median(target[valid])]
+        params = np.r_[params, sky]
         lower = np.r_[lower, -np.inf]; upper = np.r_[upper, np.inf]
 
     def evaluate(p, emit=True):
@@ -414,6 +424,8 @@ def _fit_components(image, components, psf_xy, *, psf_image, radius, fit_radius,
                       psf_width_scale=result.psf_width_scale,
                       psf_width_scale_std=result.psf_width_scale_std))
     if comparison_region is not None:
+        result.metadata.update(initial_positions=(initial_xy+lo).tolist(),
+                               initial_psf_width=initial_width)
         raw = np.einsum('i,ijk->jk', result.amplitudes, templates(xy-lo, result.psf_width_scale))
         return result, raw
     return result

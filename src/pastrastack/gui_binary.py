@@ -485,7 +485,7 @@ class BinaryWorkspace(PlotControlsMixin):
         if self.busy or self.psf_data is None or self.measurement_type.get() == 'Wide binary':
             return
         from .binary_psf import marker_position
-        xy = marker_position(self.psf_data, xy, automatic=self.auto_center.get())
+        xy = marker_position(self.psf_data, xy, automatic=self.auto_center.get(), reference=True)
         self.active_marker = 'PSF reference'
         self.points['PSF reference'] = xy
         self.advance_marker()
@@ -561,7 +561,8 @@ class BinaryWorkspace(PlotControlsMixin):
             return
         from .binary_psf import marker_position
         neighbours = [point for key, point in self.points.items() if key != role and key != 'PSF reference']
-        xy = marker_position(self.data, xy, automatic=self.auto_center.get(), neighbours=neighbours)
+        xy = marker_position(self.data, xy, automatic=self.auto_center.get(), neighbours=neighbours,
+                             reference=role == 'PSF reference')
         self.active_marker = role
         self.points[role] = xy
         if role == 'C': self.measurement_type.set('Real triple'); self.update_modes()

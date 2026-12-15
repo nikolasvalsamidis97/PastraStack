@@ -226,8 +226,17 @@ a marker clears the previous measurement.
    profiles is provisional. Seeing and blending can change apparent widths.
    An estimated ratio always requires review and cannot calibrate the sky.
 
-   The fitter tries two high-pass widths and an unfiltered fit, each with a
-   shared PSF width. If a filtered trial stalls, PastraStack tests other
+   With **Automatic centering** on, the isolated reference can snap up to
+   7 pixels to its centre. Target markers move at most 1.5 pixels on click
+   to protect faint companions. Turning centering off preserves your clicks.
+
+   Automatic fitting tries two high-pass widths and an unfiltered fit. Each
+   trial tests four starting widths of the reference PSF. It subtracts the
+   other components to look for that shape near each marker, starting with
+   the brightest component. It keeps a position change only if the combined
+   fit improves on the usable pixels. The solver then refines the positions,
+   fluxes and shared width within the original search limits. If a filtered
+   trial stalls, PastraStack tests other
    widths with the positions held fixed and recalculates the fluxes. It then
    refits all parameters together within the original evaluation budget and
    bounds. It compares all surviving models with one common filter

@@ -319,3 +319,36 @@ def test_automatic_reports_each_rejected_trial_without_accepting_partial_fit():
         fit_binary(image, xy+.2, ref, automatic=True, max_nfev=1)
     assert str(error.value).count('High-pass') == 2
     assert 'Unfiltered' in str(error.value)
+
+
+def test_isolated_reference_recentres_without_pulling_companion_markers():
+    from pastrastack.binary_psf import marker_position
+
+    y, x = np.indices((120, 120))
+    ref = np.array([60.23, 63.4])
+    image = 10 + 4000*np.exp(-((x-ref[0])**2+(y-ref[1])**2)/(2*3.8**2))
+    click = ref - 4
+    np.testing.assert_allclose(marker_position(image, click, reference=True), ref, atol=.1)
+    np.testing.assert_equal(marker_position(image, click, reference=True, automatic=False), tuple(click))
+    np.testing.assert_equal(marker_position(image, click), tuple(click))
+
+
+def test_automatic_seeds_offset_clicks_with_rescaled_psf_and_mask():
+    y, x = np.indices((120, 130))
+    xy = np.array([[40.2, 40.4], [54.3, 36.4]])
+    ref = np.array([64.1, 69.3])
+
+    def star(point, width):
+        return np.exp(-((x-point[0])**2+(y-point[1])**2)/(2*width**2))
+
+    image = 10 + 900*star(xy[0], 2.1) + 72*star(xy[1], 2.1)
+    image[38:40, 55] = np.nan
+    reference = 10 + 4000*star(ref, 1.5)
+    clicks = xy + [[1.4, -1.7], [-2.4, 2.5]]
+    fit = fit_binary(image, clicks, ref, automatic=True, psf_image=reference, psf_scale_ratio=1.)
+    seed = np.asarray(fit.metadata['initial_positions'])
+    assert np.all(abs(seed-clicks) <= fit.metadata['search_radius_pixel'])
+    np.testing.assert_allclose(seed, xy, atol=.5)
+    assert fit.metadata['initial_psf_width'] == pytest.approx(1.4)
+    np.testing.assert_allclose(fit.positions, xy, atol=.02)
+    assert fit.amplitudes[1]/fit.amplitudes[0] == pytest.approx(.08, abs=.001)

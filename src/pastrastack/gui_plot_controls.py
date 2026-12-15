@@ -9,6 +9,28 @@ import numpy as np
 from .gui_tooltips import help_tip
 
 
+def plot_residual_surface(ax, residual, limit):
+    """Keep narrow extrema visible on a bounded, zero-centred 3D mesh."""
+    from scipy.ndimage import map_coordinates
+    # Matplotlib colours each facet by its mean height. A coarse facet
+    # spanning a nearby peak and trough can look white. Refine both tips
+    # with linear interpolation, which cannot overshoot the measured values.
+    z = np.asarray(residual)
+    step = max(1, int(np.ceil(max(z.shape)/45)))
+    tips = np.array(np.unravel_index([np.nanargmin(z), np.nanargmax(z)], z.shape))
+    axes = []
+    for n, extrema in zip(z.shape, tips):
+        local = extrema[:, None] + np.array([-1., -.2, 0., .2, 1.])
+        axes.append(np.unique(np.r_[0:n:step, n-1, local.ravel().clip(0, n-1)]))
+    yy, xx = np.meshgrid(*axes, indexing='ij')
+    heights = map_coordinates(z, [yy, xx], order=1, mode='nearest')
+    # Preserve finite grid samples even if an adjacent pixel is masked.
+    exact = (yy == np.floor(yy)) & (xx == np.floor(xx))
+    heights[exact] = z[yy[exact].astype(int), xx[exact].astype(int)]
+    return ax.plot_surface(xx, yy, heights, rstride=1, cstride=1, cmap='RdBu_r',
+                           vmin=-limit, vmax=limit, linewidth=0)
+
+
 class PlotControlsMixin:
     def build_plot_controls(self, parent, *, navigation_row, display_row, selection, display_tip=None, compact=False):
         from .gui_plot_toolbar import PlotToolbar

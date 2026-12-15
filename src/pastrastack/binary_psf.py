@@ -496,7 +496,7 @@ def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_sc
         errors2[0] += (values[0]*scale_std/effective_scale)**2
         errors2[1] += north_std**2
         errors = np.sqrt(errors2)
-        if scale_only:
+        if scale_only or result.metadata.get('fake_triple'):
             values[1] = errors[1] = np.nan
         rows.append(dict(component_1=chr(65+i), component_2=chr(65+j),
                          x1_pixel=result.positions[i, 0], y1_pixel=result.positions[i, 1],
@@ -508,7 +508,8 @@ def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_sc
                          delta_mag_std=2.5/np.log(10)*errors[2]/values[2],
                          residual_rms=result.rms, pixel_origin=0,
                          highpass_fwhm_pixel=result.highpass_fwhm, psf_radius_pixel=result.radius,
-                         measurement_method=result.method,
+                         measurement_method='fake_triple_psf' if result.metadata.get('fake_triple') else result.method,
+                         position_angle_ambiguous=bool(result.metadata.get('fake_triple')),
                          psf_scale_assumed=result.metadata.get('psf_scale_assumed', False),
                          psf_width_fitted=result.metadata.get('fit_psf_width', False),
                          psf_width_scale=result.psf_width_scale if result.method == 'psf' else np.nan,
@@ -551,7 +552,7 @@ def export_measurements(directory, result, wcs, references, *, source='', psf_so
     pairs['source_file'] = str(source)
     pairs['psf_source_file'] = str(psf_source or source) if result.method == 'psf' else ''
     pairs['system_id'], pairs['system_type'] = str(system_id), str(system_type)
-    pairs['status'] = 'review' if result.metadata.get('fit_quality') in ('Uncertain', 'Unreliable') else 'ok'
+    pairs['status'] = 'review' if result.metadata.get('fake_triple') or result.metadata.get('fit_quality') in ('Uncertain', 'Unreliable') else 'ok'
     pairs['psf_x_pixel'], pairs['psf_y_pixel'] = result.psf_position
     refs = references.copy()
     refs['system_id'] = str(system_id)

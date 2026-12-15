@@ -1,10 +1,10 @@
 """Classified measurement jobs and two-table batch exports.
 
 No input code is executed: batch input is a headered CSV of paths, coordinates
-and numeric options. Unverified fake-triple interpretations fail explicitly.
+and numeric options. Close fake triples use the C3 binary correction.
 """
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 
@@ -18,10 +18,12 @@ from .binary_psf import (PSFFitError, fit_binary, pair_measurements,
 from .wide_pairs import measure_wide
 
 TYPES = {'Close binary': 'close_binary', 'Real triple': 'real_triple',
-         'Wide binary': 'wide_binary', 'Fake triple (unverified)': 'fake_triple'}
-ALIASES = {'C2': 'close_binary', 'W2': 'wide_binary', 'I2': 'wide_binary',
+         'Wide binary': 'wide_binary', 'Fake triple': 'fake_triple'}
+ALIASES = {'C3': 'fake_triple', 'Fake triple (unverified)': 'fake_triple',
+           'C2': 'close_binary', 'W2': 'wide_binary', 'I2': 'wide_binary',
            'R3': 'real_triple', 'R3AB': 'real_triple', 'R3AC': 'real_triple', 'R3BC': 'real_triple'}
-FAKE = {'fake_triple', 'C3', 'W3', 'I3'}
+UNSUPPORTED = {'W3', 'I3'}
+TRIPLES = ('real_triple', 'fake_triple')
 DEFAULTS = dict(psf_radius=20., fit_radius=20., psf_scale_ratio=None, highpass_fwhm=10., search_radius=4., aperture_radius=10., sky_inner=15., sky_outer=25.,
                 fit_psf_width=False, automatic=False)
 FIELDS = ['system_id', 'source_file', 'system_type', 'pixel_origin', 'x1', 'y1', 'x2', 'y2', 'x3', 'y3',
@@ -84,22 +86,22 @@ def psf_sampling(target_header, reference_header, *, target_scale=None):
 
 def system_type(value):
     value = TYPES.get(value, value)
-    if value in FAKE:
-        raise PSFFitError('Fake-triple correction is unverified. These peaks must not be exported as three physical stars.')
+    if value in UNSUPPORTED:
+        raise PSFFitError('Wide and intermediate fake-triple corrections (W3/I3) are unverified.')
     result = ALIASES.get(value, value)
-    if result not in ('close_binary', 'real_triple', 'wide_binary'):
-        raise PSFFitError(f'Unknown system type: {value}. Choose close_binary, real_triple or wide_binary.')
+    if result not in TYPES.values():
+        raise PSFFitError(f'Unknown system type: {value}. Choose close_binary, real_triple, fake_triple or wide_binary.')
     return result
 
 
 def validate_job(job):
     kind = system_type(job['system_type'])
     if not str(job.get('system_id', '')).strip(): raise PSFFitError('Each system needs a unique nonempty ID.')
-    count = 3 if kind == 'real_triple' else 2
+    count = 3 if kind in TRIPLES else 2
     coords = np.array([[float(job[f'x{i}']), float(job[f'y{i}'])] for i in range(1, count+1)])
     if not np.isfinite(coords).all(): raise PSFFitError('Component positions must be finite.')
     if count == 2 and any(str(job.get(k, '')).strip() for k in ('x3', 'y3')):
-        raise PSFFitError('A binary has only A and B. Clear C or classify as a real triple.')
+        raise PSFFitError('A binary has only A and B. Clear C or choose a triple mode.')
     if kind != 'wide_binary' and not np.isfinite([float(job['psf_x']), float(job['psf_y'])]).all():
         raise PSFFitError('Select a finite PSF reference position.')
     if not job.get('source_file'): raise PSFFitError('A stacked source FITS path is required.')
@@ -140,7 +142,7 @@ def read_jobs(path):
                     job[key] = json.loads(job[key]) if job[key] else None
                 # Recognize fake types on import so the batch can report that row
                 # as unsupported rather than preventing unrelated jobs running.
-                if TYPES.get(job['system_type'], job['system_type']) not in FAKE: validate_job(job)
+                if TYPES.get(job['system_type'], job['system_type']) not in UNSUPPORTED: validate_job(job)
                 jobs.append(job)
             except (ValueError, KeyError, TypeError) as exc:
                 raise PSFFitError(f'CSV line {line}: {exc}') from exc
@@ -206,17 +208,78 @@ def result_references(result, source, psf_source='', refs=None):
 
 def fit_system(image, kind, components, psf_xy=None, *, psf_image=None, options=None, progress=None, cancel=None):
     kind = system_type(kind)
-    if len(components) != (3 if kind == 'real_triple' else 2):
+    if len(components) != (3 if kind in TRIPLES else 2):
         raise PSFFitError('The selected component count does not match the system classification.')
     settings = {**DEFAULTS, **(options or {})}
     if kind == 'wide_binary':
         return measure_wide(image, components, **{k: settings[k] for k in ('aperture_radius', 'sky_inner', 'sky_outer', 'search_radius')},
                             progress=progress, cancel=cancel)
-    return fit_binary(image, components, psf_xy, psf_image=psf_image,
+    fit = fit_binary(image, components, psf_xy, psf_image=psf_image,
                       automatic=settings['automatic'], radius=settings['psf_radius'], fit_radius=settings['fit_radius'],
                       psf_scale_ratio=settings['psf_scale_ratio'], highpass_fwhm=settings['highpass_fwhm'],
                       search_radius=settings['search_radius'], fit_psf_width=settings['fit_psf_width'],
                       progress=progress, cancel=cancel)
+    return _correct_fake_triple(fit) if kind == 'fake_triple' else fit
+
+
+def _correct_fake_triple(fit):
+    """Reduce three apparent PSF peaks to one tentative binary (all_pairs.py C3)."""
+    peaks = fit.positions
+    flux = fit.amplitudes
+    if not np.isfinite(peaks).all() or not np.isfinite(flux).all() or np.any(flux <= 0):
+        raise PSFFitError('Fake triple needs three distinct peaks with positive flux.')
+    # The outer peaks span the longest baseline. Accept either click order.
+    distances = np.linalg.norm(peaks[:, None] - peaks[None, :], axis=2)
+    i, j = np.unravel_index(distances.argmax(), distances.shape)
+    if i == j:
+        raise PSFFitError('Select three distinct peaks for Fake triple.')
+    mid = 3 - i - j
+    if flux[i] < flux[j]:
+        i, j = j, i
+    centre, bright, faint = flux[[mid, i, j]]
+    spacing = (distances[mid, i] + distances[mid, j]) / 2
+    mismatch = np.linalg.norm(peaks[i] + peaks[j] - 2*peaks[mid])
+    if mismatch > .25 * spacing or centre <= bright:
+        raise PSFFitError('Fake triple needs a bright central peak and two nearly symmetric '
+                          'opposite peaks. Check all three markers and the residuals.')
+
+    # Stable smaller root of faint*r**2 - centre*r + bright = 0.
+    # A nonphysical or singular solution cannot yield a measured flux ratio.
+    disc = centre**2 - 4*bright*faint
+    if disc <= 0 or centre < bright + faint:
+        raise PSFFitError('The fitted peak fluxes cannot give a reliable fake-triple ratio. '
+                          'Check the reference PSF or try a different stack.')
+    root = np.sqrt(disc)
+    ratio = 2*bright / (centre + root)
+    primary = flux.sum() / (1 + ratio)
+    # Propagate all correlations, including the third peak, through the
+    # flux-conserving transformation. Parameter blocks are (flux, x, y).
+    jac = np.zeros((6, 9))
+    dr = np.array([-ratio, 1., ratio**2]) / root
+    jac[0, 3*np.array([mid, i, j])] = (1 - primary*dr) / (1 + ratio)
+    jac[3, ::3] = 1 - jac[0, ::3]
+    for row, index in ((1, mid), (4, i)):
+        jac[row:row+2, 3*index+1:3*index+3] = np.eye(2)
+
+    pair = chr(65+mid) + '–' + chr(65+i)
+    note = (f'Fake triple · candidate binary from peaks {pair}. '
+            'Brightness ratio provisional. Position angle ambiguous by 180°.')
+    meta = dict(fit.metadata, fake_triple=True, peak_pair=pair,
+                peak_positions=peaks.tolist(), peak_amplitudes=flux.tolist(),
+                opposite_separation_pixel=float(distances[mid, j]))
+    # Trial ranges for three apparent peaks are not binary uncertainties.
+    for key in ('separation_range_pixel', 'flux_ratio_range_fraction', 'min_companion_improvement'):
+        meta.pop(key, None)
+    warnings = list(fit.warnings)
+    if 'fit_quality' in meta:
+        if meta['fit_quality'] == 'Good':
+            meta['fit_quality'] = 'Uncertain'
+            warnings = [w for w in warnings if not w.startswith('Good.')]
+        else:
+            note += ' ' + meta['quality_notes']
+    meta['quality_notes'] = note
+    return replace(fit, positions=peaks[[mid, i]], amplitudes=np.array([primary, primary*ratio]),
+                   covariance=jac @ fit.covariance @ jac.T, metadata=meta, warnings=[note, *warnings])
 
 
 @dataclass
@@ -274,7 +337,7 @@ def run_measurements(jobs, *, cancel=None, progress=None):
                 pairs['psf_source_file'] = psf_source or source if kind != 'wide_binary' else ''
                 pairs['psf_x_pixel'], pairs['psf_y_pixel'] = result.psf_position
                 grade = result.metadata.get('fit_quality')
-                outcome = 'review' if grade in ('Uncertain', 'Unreliable') else 'ok'
+                outcome = 'review' if kind == 'fake_triple' or grade in ('Uncertain', 'Unreliable') else 'ok'
                 pairs['status'] = outcome; pairs['message'] = ' '.join(result.warnings)
                 tables.append(pairs)
                 refs = result_references(result, source, psf_source, refs)

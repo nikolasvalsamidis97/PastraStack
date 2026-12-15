@@ -205,11 +205,13 @@ a marker clears the previous measurement.
 1. Select the same saved stack/group calibrated in the astrometry tab, or use
    **Open stacked FITS** to reopen a previously calibrated image. Calibration
    is tied to that exact output grid; it is not borrowed from another stack.
-2. Set **System type** to **Close binary**, **Real triple**, or **Wide binary**,
+2. Set **System type** to **Close binary**, **Real triple**, **Fake triple**, or **Wide binary**,
    and give it a unique **System ID**. Click component **A**, then **B**, in the
-   target panel. Select **C** for a real triple. Approximate clicks are sufficient; the search radius bounds each
-   component's movement in x and y. Labels retain click order, not brightness.
-3. For close binaries/real triples, choose **PSF reference** in the role selector
+   target panel. For **Real triple**, select the third star as **C**.
+   For **Fake triple**, mark the central peak as **A** and the two opposite
+   peaks as **B** and **C** in either order. The search radius bounds how
+   far the fitter can move each marker in x and y.
+3. For close binaries and both triple modes, choose **PSF reference** in the role selector
    and click an isolated star in the same preview. Alternatively,
    **Choose PSF file…** opens a separate stacked reference-star image in the inset;
    click the star there. Use the same filter and similar observing conditions.
@@ -304,12 +306,25 @@ scripts are not vendored: their optimizer had missing loop variables, axis
 ambiguities, inconsistent return values and an undefined residual. PastraStack
 uses bounded **joint nonlinear least squares**, zero-padded shifts to avoid
 wraparound, background-subtracted PSF stamps, explicit (x,y) conventions and
-checks for bounds, nonconvergence and degenerate fits. It does not silently apply
-the supplied special false-triple corrections or contrast-curve routines; C
-means three physical PSF components. **Fake triple (unverified)** is explicitly
-rejected, including the original C3/W3/I3 classifications in input lists. The
-supplied corrections depend on component identities and assumptions that have
-not been independently established; they are not reported as physical triples.
+checks for bounds, nonconvergence and degenerate fits.
+
+**Fake triple** (batch code `C3`) tests the hypothesis that alignment alternated
+between two stars. It fits three apparent peaks and retains the three-peak
+model for residual inspection. The output is a single candidate binary.
+Following the supplied C3 routine, separation uses the middle peak and
+brighter outer peak. The other distance is shown as a consistency check.
+The centre must be brightest and the outer offset vectors must sum to
+at most 25% of their mean length, a heuristic symmetry check.
+
+With central, brighter and fainter outer fluxes `m, b, f`, the provisional
+brightness ratio is `2b / (m + sqrt(m² − 4bf))`. The fit rejects singular
+or incompatible fluxes. Formal errors propagate the three-peak covariance
+assuming the chosen peak ordering. They exclude uncertainty about the
+alignment history. Verify against individual frames before interpreting
+the result. The CSV contains a single row marked `review` with the two
+peak coordinates used for separation. A 180° ambiguity remains even
+with sky calibration, so both position-angle fields are left undefined.
+Wide and intermediate corrections (`W3`, `I3`) remain unsupported.
 
 Fit covariance includes correlations between component parameters and the fitted
 shared width when enabled. Available
@@ -403,7 +418,7 @@ lists should point to calibrated stacked FITS. Saved GUI lists also preserve
 captured WCS/reference metadata and the input file's size/modification stamp;
 changed source files require a fresh job rather than reusing a stale calibration.
 The reserved `calibration_*` and `source_stamp` columns are written by the GUI.
-Original C2/W2/I2/R3 classifications are accepted aliases; R3AB/R3AC/R3BC fit all
+Original C2/C3/W2/I2/R3 classifications are accepted aliases; R3AB/R3AC/R3BC fit all
 three components but export only the named pair. Headerless legacy multlist.csv
 files and instrument-specific psfid mappings must be converted to explicit paths
 and coordinate columns; the app does not guess which PSF file was intended.

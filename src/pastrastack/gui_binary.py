@@ -9,7 +9,7 @@ import numpy as np
 
 from .gui_tooltips import help_tip
 from .gui_shell import Card
-from .gui_plot_controls import PlotControlsMixin
+from .gui_plot_controls import PlotControlsMixin, plot_residual_surface
 from .gui_worker import saved_stack_label
 
 
@@ -102,13 +102,16 @@ class BinaryWorkspace(PlotControlsMixin):
         ttk.Label(classification,text='System type').grid(row=0,column=0,sticky='w',padx=(0,8))
         self.type_selector = help_tip(ttk.Combobox(classification, textvariable=self.measurement_type,
             values=list(TYPES), state='readonly', width=16),
-            'Classify manually: overlapping binary/triple PSFs use a template; wide binaries use centroiding and aperture photometry. Fake-triple interpretation remains unverified.')
+            'Classify manually: overlapping binary/triple PSFs use a template; wide binaries use centroiding and aperture photometry. Fake triple models a binary with a mirrored peak caused by alternating alignment.')
         self.type_selector.grid(row=0,column=1,sticky='ew',pady=4)
         self.type_selector.bind('<<ComboboxSelected>>', self.type_changed)
         self.system_id = tk.StringVar(value='system_1')
         ttk.Label(classification,text='System ID').grid(row=1,column=0,sticky='w')
         id_entry = entry(classification, textvariable=self.system_id, width=18)
         id_entry.grid(row=1,column=1,sticky='ew',pady=4)
+        self.fake_hint = ttk.Label(classification, wraplength=290,
+            text='Mark the middle peak as A, then the two outer peaks as B and C in either order. The result is one candidate binary.')
+        self.fake_hint.grid(row=5, column=0, columnspan=2, sticky='w', pady=4)
         self.aperture = tk.StringVar(value='10'); self.sky_inner = tk.StringVar(value='15'); self.sky_outer = tk.StringVar(value='25')
         self.aperture_widgets = []
         self.aperture_labels = []
@@ -337,6 +340,7 @@ class BinaryWorkspace(PlotControlsMixin):
 
         for widget in self.aperture_widgets + self.aperture_labels:
             visible(widget, wide)
+        visible(self.fake_hint, self.measurement_type.get() == 'Fake triple')
         visible(self.mode_panel, not wide)
         visible(self.advanced, wide or not self.automatic.get())
         for row in self.parameter_rows[:-1]:
@@ -350,8 +354,14 @@ class BinaryWorkspace(PlotControlsMixin):
         if wide and self.role.get() not in ('A', 'B'): self.role.set('A')
 
     def type_changed(self, _=None):
-        if self.measurement_type.get() in ('Close binary', 'Wide binary'): self.points.pop('C', None)
+        if self.measurement_type.get() in ('Close binary', 'Wide binary'):
+            self.points.pop('C', None)
+            if self.role.get() == 'C':
+                self.role.set('A')
+            if self.active_marker == 'C':
+                self.active_marker = None
         self.invalidate(); self.update_modes()
+        self.advance_marker()
         if self.data is not None: self.draw()
 
     def aperture_changed(self, *_):
@@ -533,13 +543,16 @@ class BinaryWorkspace(PlotControlsMixin):
         if self.data is not None: self.draw()
         self.pick.set(True); self.select_mode()
 
-    def advance_marker(self):
+    def required_markers(self):
         roles = ['A', 'B']
-        if self.measurement_type.get() == 'Real triple':
+        if self.measurement_type.get() in ('Real triple', 'Fake triple'):
             roles.append('C')
         if self.measurement_type.get() != 'Wide binary':
             roles.append('PSF reference')
-        for role in roles:
+        return roles
+
+    def advance_marker(self):
+        for role in self.required_markers():
             if role not in self.points:
                 self.role.set(role)
                 return
@@ -565,7 +578,9 @@ class BinaryWorkspace(PlotControlsMixin):
                              reference=role == 'PSF reference')
         self.active_marker = role
         self.points[role] = xy
-        if role == 'C': self.measurement_type.set('Real triple'); self.update_modes()
+        if role == 'C' and self.measurement_type.get() == 'Close binary':
+            self.measurement_type.set('Real triple')
+            self.update_modes()
         self.advance_marker()
         self.invalidate(); self.draw()
         self.status.set('Selected: '+', '.join(self.points)+'. Choose a role to edit it; click Measure system when ready.')
@@ -672,8 +687,8 @@ class BinaryWorkspace(PlotControlsMixin):
                                   path=self.psf_path if external else self.current_path)
         prompt = ('Choose reference in the smaller PSF viewer' if self.psf_data is not None
                   and self.role.get() == 'PSF reference' else 'Click to select: '+self.role.get())
-        if self.role.get() in self.points and all(k in self.points for k in ('A', 'B')):
-            prompt = 'Ready to measure' if self.measurement_type.get() == 'Wide binary' or 'PSF reference' in self.points else prompt
+        if all(k in self.points for k in self.required_markers()):
+            prompt = 'Ready to measure'
         ax.set_title('Target image\n'+prompt, fontsize=11)
         ax.set_xlabel('x (output pixels)', fontsize=9); ax.set_ylabel('y (output pixels)', fontsize=9)
         ax.tick_params(labelsize=8)
@@ -732,11 +747,7 @@ class BinaryWorkspace(PlotControlsMixin):
         elev, azim = ax.elev, ax.azim
         had_surface = bool(ax.collections)
         ax.clear(); ax.set_axis_on()
-        residual = values['residual']
-        yy, xx = np.indices(residual.shape)
-        stride = max(1, int(np.ceil(max(residual.shape)/45)))
-        ax.plot_surface(xx[::stride, ::stride], yy[::stride, ::stride], residual[::stride, ::stride],
-                        cmap='RdBu_r', vmin=-limit, vmax=limit, linewidth=0)
+        plot_residual_surface(ax, values['residual'], limit)
         ax.set_zlim(-limit, limit)
         ax.view_init(elev=elev, azim=azim)
         ax.set_title('3D residual (drag to rotate)', fontsize=11)
@@ -824,7 +835,7 @@ class BinaryWorkspace(PlotControlsMixin):
         try:
             from .measurement_batch import system_type
             kind = system_type(self.measurement_type.get())
-            required = ['A', 'B'] + (['C'] if kind == 'real_triple' else []) + ([] if kind == 'wide_binary' else ['PSF reference'])
+            required = self.required_markers()
             if not all(key in self.points for key in required):
                 raise ValueError('Select '+', '.join(required)+' first.')
             options = self.options()
@@ -896,10 +907,12 @@ class BinaryWorkspace(PlotControlsMixin):
         self.quality.set(f"Fit quality · {meta['fit_quality']}    |    {count}    |    {meta['quality_notes']}")
         self.quality_label.grid()
         details = []
-        if meta['successful_trials'] > 1:
+        if meta.get('fake_triple'):
+            details.append(f"Opposite peak distance {meta['opposite_separation_pixel']:.3f} px.")
+        elif meta['successful_trials'] > 1:
             details.append(f"Separation range {meta['separation_range_pixel']:.3g} px · "
                            f"Flux ratio range {meta['flux_ratio_range_fraction']:.1%} of median")
-        gain = meta['min_companion_improvement']
+        gain = meta.get('min_companion_improvement', np.nan)
         if np.isfinite(gain):
             details.append(f"Local squared error reduction vs simpler model {gain:.1%}")
         if meta['trial_errors']:
@@ -914,6 +927,8 @@ class BinaryWorkspace(PlotControlsMixin):
         self.measurements.delete(*self.measurements.get_children())
         self.measurements.configure(height=1)
         if self.result is None: return
+        ambiguous = self.result.metadata.get('fake_triple', False)
+        label = 'Binary (candidate)' if ambiguous else None
         try:
             wcs, _, errors = self.calibration()
             rows = pair_measurements(self.result, wcs, **errors)
@@ -921,22 +936,22 @@ class BinaryWorkspace(PlotControlsMixin):
             rows = pixel_pair_measurements(self.result)
             self.measurements.configure(height=max(1,len(rows)))
             self.measurements.heading('sep', text='Separation (output pixels)')
-            self.status.set('Measurement complete. Pixel separation and brightness ratio are shown below. '
-                            'Calibrate this stack to obtain sky separation and position angle. '
-                            +' '.join(self.result.warnings))
+            calibration_hint = ('Calibrate for angular separation. ' if ambiguous else
+                                'Calibrate this stack to obtain sky separation and position angle. ')
+            self.status.set('Measurement complete. ' + calibration_hint + ' '.join(self.result.warnings))
             for row in rows:
-                self.measurements.insert('', 'end', values=(row['component_1']+'–'+row['component_2'],
+                self.measurements.insert('', 'end', values=(label or row['component_1']+'–'+row['component_2'],
                     f"{row['separation_pixel']:.4f} ± {row['separation_std_pixel']:.4f}",
-                    'Requires sky calibration',
+                    '180° ambiguity' if ambiguous else 'Requires sky calibration',
                     f"{row['brightness_ratio']:.4f} ± {row['brightness_ratio_std']:.4f}"))
             return
         self.measurements.heading('sep', text='Separation (arcsec)')
         self.measurements.configure(height=max(1,len(rows)))
         for row in rows:
-            self.measurements.insert('', 'end', values=(row['component_1']+'–'+row['component_2'],
+            self.measurements.insert('', 'end', values=(label or row['component_1']+'–'+row['component_2'],
                 f"{row['separation_arcsec']:.5f} ± {row['separation_std_arcsec']:.5f}",
                 (f"{row['position_angle_deg']:.3f} ± {row['position_angle_std_deg']:.3f}"
-                 if np.isfinite(row['position_angle_deg']) else 'Requires north calibration'),
+                 if np.isfinite(row['position_angle_deg']) else '180° ambiguity' if ambiguous else 'Requires north calibration'),
                 f"{row['brightness_ratio']:.4f} ± {row['brightness_ratio_std']:.4f}"))
 
     def calibration(self):

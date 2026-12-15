@@ -8,6 +8,7 @@ from tkinter import ttk, filedialog, messagebox
 import numpy as np
 
 from .gui_tooltips import help_tip
+from .gui_plot_controls import plot_residual_surface
 from .measurement_batch import read_jobs, save_jobs, run_measurements, TYPES
 
 
@@ -92,7 +93,7 @@ class MeasurementBatchWindow:
         if self.owner.busy or not self.tree.selection(): return
         job = self.jobs[int(self.tree.selection()[0])]
         b = self.owner
-        from .measurement_batch import system_type, file_stamp, psf_filter, check_psf_filters
+        from .measurement_batch import system_type, file_stamp, psf_filter, check_psf_filters, TRIPLES
         try:
             kind = system_type(job['system_type'])
             data, header = b.read_image(job['source_file'])
@@ -121,7 +122,7 @@ class MeasurementBatchWindow:
         for key, var in [('psf_radius', b.radius), ('highpass_fwhm', b.smoothing), ('search_radius', b.search),
                          ('aperture_radius', b.aperture), ('sky_inner', b.sky_inner), ('sky_outer', b.sky_outer)]:
             var.set(str(job[key]))
-        b.points = {chr(64+i): (float(job[f'x{i}']), float(job[f'y{i}'])) for i in range(1, 4 if kind == 'real_triple' else 3)}
+        b.points = {chr(64+i): (float(job[f'x{i}']), float(job[f'y{i}'])) for i in range(1, 4 if kind in TRIPLES else 3)}
         if kind != 'wide_binary': b.points['PSF reference'] = (float(job['psf_x']), float(job['psf_y']))
         b.captured_calibration = dict(source=b.current_path, header=job.get('calibration_header'), refs=job.get('calibration_references'))
         b.invalidate(); b.set_busy(False); b.draw()
@@ -208,9 +209,8 @@ class MeasurementBatchWindow:
         if 'residual' in value:
             low, high = np.nanpercentile(value['data'], [1, 99.8])
             self.data_ax.imshow(value['data'], origin='lower', cmap='gray', vmin=low, vmax=max(low+1e-8, high))
-            z = value['residual']; yy, xx = np.indices(z.shape)
-            step = max(1, int(np.ceil(max(z.shape)/45))); limit = max(float(np.nanmax(abs(z))), 1e-8)
-            self.residual_ax.plot_surface(xx[::step, ::step], yy[::step, ::step], z[::step, ::step], cmap='RdBu_r', vmin=-limit, vmax=limit)
+            z = value['residual']
+            plot_residual_surface(self.residual_ax, z, max(float(np.nanmax(abs(z))), 1e-8))
             self.residual_ax.set_title(f"Residual · RMS {value['rms']:.4g}")
         else:
             self.data_ax.text(.5, .5, f"Aperture photometry\nComponent {value['component']}/2", ha='center', transform=self.data_ax.transAxes)

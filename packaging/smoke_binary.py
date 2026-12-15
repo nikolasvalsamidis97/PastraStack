@@ -68,6 +68,14 @@ def main():
             b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax,
                                           xdata=point[0], ydata=point[1]))
         assert b.active_marker == 'PSF reference'
+        b.measurement_type.set('Fake triple')
+        b.type_changed()
+        assert b.role.get() == 'C'
+        b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax, xdata=57., ydata=69.))
+        assert b.measurement_type.get() == 'Fake triple' and 'C' in b.points
+        b.measurement_type.set('Close binary')
+        b.type_changed()
+        assert 'C' not in b.points
         np.testing.assert_allclose(b.points['PSF reference'], ref, atol=.02)
         old = np.array(b.points['A'])
         b.pick_existing_marker(SimpleNamespace(xdata=old[0], ydata=old[1]))

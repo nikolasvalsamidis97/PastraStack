@@ -66,7 +66,7 @@ def test_wide_rejects_overlap_edges_nonfinite_and_cancellation(tmp_path):
 def test_mixed_batch_failures_export_and_cancel(tmp_path):
     _, _, wide = image_fixture(tmp_path)
     _, _, close = image_fixture(tmp_path, wide=False)
-    unsupported = {**wide, 'system_id': 'fake', 'system_type': 'C3'}
+    unsupported = {**wide, 'system_id': 'fake', 'system_type': 'W3'}
     missing = {**wide, 'system_id': 'missing', 'source_file': str(tmp_path/'missing.fits')}
     outcome = run_measurements([wide, unsupported, missing, close])
     assert [r['status'] for r in outcome.statuses] == ['ok', 'error', 'error', 'ok']
@@ -140,7 +140,7 @@ def test_missing_calibration_and_fake_types_are_explicit(tmp_path):
     assert 'WCS' in outcome.statuses[0]['message']
     assert len(outcome.references) == 0
     outcome.save(tmp_path/'all_failed')
-    for kind in ('C3', 'W3', 'I3', 'Fake triple (unverified)'):
+    for kind in ('W3', 'I3'):
         with pytest.raises(PSFFitError, match='unverified'): system_type(kind)
     with pytest.raises(PSFFitError, match='classification'):
         fit_system(np.zeros((100, 100)), 'close_binary', [[30, 30], [40, 40], [50, 50]])
@@ -265,3 +265,70 @@ def test_reference_filter_fallbacks(tmp_path):
     check_psf_filters('SDSSz', '')
     with pytest.raises(ValueError, match='disagree'):
         psf_filter(ref, fits.Header({'FILTER': 'SDSSi'}))
+
+
+def fake_triple_fixture(tmp_path):
+    _, xy, job = image_fixture(tmp_path, wide=False)
+    peaks = np.array([xy[0], xy[1], 2*xy[0] - xy[1]])
+    ref = (job['psf_x'], job['psf_y'])
+    y, x = np.indices((240, 260))
+    data = np.full(x.shape, 70.)
+    # True binary 3000 + 1800. Alignment lands on the primary 80% of the time.
+    for (cx, cy), amp in zip([*peaks, ref], [2760, 1440, 600, 4000]):
+        data += amp*np.exp(-((x-cx)**2+(y-cy)**2)/8)
+    data += np.random.default_rng(42).normal(0, .3, data.shape)
+    fits.writeto(job['source_file'], data, fits.getheader(job['source_file']), overwrite=True)
+    job.update(system_type='C3', x3=peaks[2, 0], y3=peaks[2, 1])
+    return data, peaks, ref, job
+
+
+@pytest.mark.parametrize('automatic', [False, True])
+def test_fake_triple_one_binary_and_correlated_errors(tmp_path, automatic):
+    from pastrastack.binary_psf import pixel_pair_measurements, pair_measurements
+    data, peaks, ref, _ = fake_triple_fixture(tmp_path)
+    for order in ([0, 1, 2], [0, 2, 1], [1, 0, 2]):
+        fit = fit_system(data, 'Fake triple', peaks[order], ref, options=dict(automatic=automatic))
+        np.testing.assert_allclose(fit.positions, peaks[:2], atol=.01)
+        assert fit.covariance.shape == (6, 6)
+        assert len(fit.metadata['peak_positions']) == 3
+        assert '180°' in fit.metadata['quality_notes']
+        assert fit.metadata.get('fit_quality') != 'Good'
+        table = pixel_pair_measurements(fit)
+        assert len(table) == 1
+        assert table['brightness_ratio'][0] == pytest.approx(.6, abs=.002)
+        assert 0 < table['brightness_ratio_std'][0] < .01
+        row = pair_measurements(fit, None, calibration_scale=.05, scale_only=True)[0]
+        assert row['separation_arcsec'] == pytest.approx(.05*np.linalg.norm(peaks[0]-peaks[1]), abs=.001)
+        assert np.isnan(row['position_angle_deg'])
+
+
+def test_fake_triple_c3_export_is_always_for_review(tmp_path):
+    from pastrastack.binary_psf import export_measurements, reference_stars
+    from astropy.wcs import WCS
+    data, peaks, ref, job = fake_triple_fixture(tmp_path)
+    save_jobs(tmp_path/'list.csv', [job])
+    batch = run_measurements(read_jobs(tmp_path/'list.csv'))
+    assert batch.statuses[0]['status'] == 'review', batch.statuses
+    result = fit_system(data, 'fake_triple', peaks, ref)
+    refs = reference_stars([dict(x=ref[0], y=ref[1])])
+    export_measurements(tmp_path/'direct', result, WCS(fits.getheader(job['source_file'])), refs)
+    for table in (batch.measurements, Table.read(tmp_path/'direct'/'binary_measurements.csv', format='ascii.csv')):
+        assert len(table) == 1
+        row = table[0]
+        assert row['measurement_method'] == 'fake_triple_psf'
+        assert row['status'] == 'review'
+        assert row['position_angle_ambiguous']
+        assert np.isnan(row['position_angle_deg']) and np.isnan(row['position_angle_std_deg'])
+        assert row['brightness_ratio'] == pytest.approx(.6, abs=.002)
+
+
+def test_fake_triple_rejects_bad_geometry_and_impossible_fluxes(tmp_path):
+    from pastrastack.measurement_batch import _correct_fake_triple
+    from dataclasses import replace
+    data, peaks, ref, _ = fake_triple_fixture(tmp_path)
+    fit = fit_system(data, 'real_triple', peaks, ref)
+    with pytest.raises(PSFFitError, match='symmetric'):
+        _correct_fake_triple(replace(fit, positions=np.array([[0, 0], [1, 0], [0, 1]])))
+    for flux in ([1., .5, .5], [1., .6, .5], [1., .9, .15]):
+        with pytest.raises(PSFFitError, match='flux'):
+            _correct_fake_triple(replace(fit, amplitudes=np.array(flux)))

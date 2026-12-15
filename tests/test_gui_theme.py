@@ -53,3 +53,18 @@ def test_normal_text_has_readable_contrast(palette):
     for text in ('fg','muted'):
         a,b=sorted([luminance(palette[text]),luminance(palette['bg'])])
         assert (b+.05)/(a+.05)>=4.5
+
+
+def test_residual_surface_preserves_neighbouring_opposite_spikes():
+    from matplotlib.figure import Figure
+    import numpy as np
+    from pastrastack.gui_plot_controls import plot_residual_surface
+    z = np.zeros((62, 57))
+    z[31, 27:29] = [60, -60]
+    z[:2] = np.nan
+    original = z.copy()
+    mesh = plot_residual_surface(Figure().add_subplot(projection='3d'), z, 60)
+    values = mesh.get_array()
+    assert values.max() > 40 and values.min() < -40
+    assert mesh.get_clim() == (-60, 60)
+    np.testing.assert_array_equal(z, original)

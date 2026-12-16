@@ -323,6 +323,12 @@ class ObservationTheme:
             ('Notebook.padding',{'sticky':'nsew','children':[('Notebook.label',{'sticky':'nsew'})]})]})])
         s.map('TNotebook.Tab',foreground=[('disabled',p['disabled']),('!disabled',p['fg'])])
         s.configure('Panel.TNotebook',background=p['surface'])
+        # Plot tabs already sit inside a rounded card. A second framed
+        # notebook consumes too much image height on smaller Windows displays.
+        s.layout('Plot.TNotebook', [])
+        s.configure('Plot.TNotebook', padding=0, tabmargins=(0,0,0,4),
+                    borderwidth=0, background=p['surface'])
+        s.configure('Plot.TNotebook.Tab', padding=(10,4))
         s.layout('Workspace.TNotebook.Tab',[])
         s.layout('Workspace.TNotebook',[])
         s.configure('Workspace.TNotebook',padding=0,tabmargins=0,borderwidth=0)

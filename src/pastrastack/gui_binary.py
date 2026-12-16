@@ -229,7 +229,7 @@ class BinaryWorkspace(PlotControlsMixin):
         ttk.Label(self.selection_pane, text='Selection preview', padding=(6, 5)).pack(fill='x')
         self.results_pane = Card(self.plot_area,padding=12)
         self.results_pane.grid(row=0,column=1,sticky='nsew',padx=(12,0))
-        self.plot_tabs = ttk.Notebook(self.results_pane)
+        self.plot_tabs = ttk.Notebook(self.results_pane, style='Plot.TNotebook')
         self.plot_tabs.pack(fill='both',expand=True)
         self.plot_pages, self.plot_figures, self.plot_canvases = {}, {}, {}
         for key, title in [('selection', 'Select stars'), ('data', 'Fit data'), ('model', 'PSF model'),

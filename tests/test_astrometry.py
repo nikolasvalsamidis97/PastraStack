@@ -585,9 +585,9 @@ def test_hip28719_does_not_match_unrelated_gaia_pairs(relaxed):
     from pathlib import Path
     # Actual stack centroids/fluxes; the observation epoch is missing. These
     # are explicit trial epochs, never an inferred date from file creation.
-    validation = Path(__file__).resolve().parents[1]/'validation'
+    fixtures = Path(__file__).resolve().parent/'fixtures'
     name = 'hip28719-gaia-relaxed.ecsv' if relaxed else 'hip28719-gaia.ecsv'
-    table = Table.read(validation/name)
+    table = Table.read(fixtures/name)
     center = SkyCoord(90.9969755486, -35.1184586263, unit='deg')
     points = [[74.66476925134306, 76.32381604774136], [84.16404527557945, 110.55353888502316]]
     for epoch in ('2000-01-01', '2016-01-01', '2026-01-01'):

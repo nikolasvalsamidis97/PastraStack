@@ -1,0 +1,224 @@
+# %ECSV 1.0
+# ---
+# datatype:
+# - name: source_id
+#   datatype: int64
+#   description: Unique source identifier (unique within a particular Data Release) (source_id)
+#   meta: !!omap
+#   - {ucd: meta.id;meta.main}
+#   - {width: 19}
+# - name: ra
+#   unit: deg
+#   datatype: float64
+#   format: '{:15.11f}'
+#   description: Right ascension (ICRS) at Ep=2016.0 (ra)
+#   meta: !!omap
+#   - {ucd: pos.eq.ra;meta.main}
+#   - {width: 15}
+#   - {precision: '11'}
+# - name: dec
+#   unit: deg
+#   datatype: float64
+#   format: '{:15.11f}'
+#   description: Declination (ICRS) at Ep=2016.0 (dec)
+#   meta: !!omap
+#   - {ucd: pos.eq.dec;meta.main}
+#   - {width: 15}
+#   - {precision: '11'}
+# - name: pmra
+#   unit: mas / yr
+#   datatype: float64
+#   format: '{:9.3f}'
+#   description: '? Proper motion in right ascension direction, pmRA*cosDE (pmra)'
+#   meta: !!omap
+#   - {ucd: pos.pm;pos.eq.ra}
+#   - {width: 9}
+#   - {precision: '3'}
+#   - values: {'null': .nan}
+# - name: pmdec
+#   unit: mas / yr
+#   datatype: float64
+#   format: '{:9.3f}'
+#   description: '? Proper motion in declination direction (pmdec)'
+#   meta: !!omap
+#   - {ucd: pos.pm;pos.eq.dec}
+#   - {width: 9}
+#   - {precision: '3'}
+#   - values: {'null': .nan}
+# - name: ra_error
+#   unit: mas
+#   datatype: float64
+#   format: '{:7.4f}'
+#   description: Standard error of right ascension (ra_error)
+#   meta: !!omap
+#   - {ucd: stat.error;pos.eq.ra}
+#   - {width: 7}
+#   - {precision: '4'}
+# - name: dec_error
+#   unit: mas
+#   datatype: float64
+#   format: '{:7.4f}'
+#   description: Standard error of declination (dec_error)
+#   meta: !!omap
+#   - {ucd: stat.error;pos.eq.dec}
+#   - {width: 7}
+#   - {precision: '4'}
+# - name: pmra_error
+#   unit: mas / yr
+#   datatype: float32
+#   format: '{:6.3f}'
+#   description: '? Standard error of proper motion in right ascension direction (pmra_error)'
+#   meta: !!omap
+#   - {ucd: stat.error;pos.pm;pos.eq.ra}
+#   - {width: 6}
+#   - {precision: '3'}
+#   - values: {'null': .nan}
+# - name: pmdec_error
+#   unit: mas / yr
+#   datatype: float32
+#   format: '{:6.3f}'
+#   description: '? Standard error of proper motion in declination direction (pmdec_error)'
+#   meta: !!omap
+#   - {ucd: stat.error;pos.pm;pos.eq.dec}
+#   - {width: 6}
+#   - {precision: '3'}
+#   - values: {'null': .nan}
+# - name: parallax
+#   unit: mas
+#   datatype: float64
+#   format: '{:9.4f}'
+#   description: '? Parallax (parallax)'
+#   meta: !!omap
+#   - {ucd: pos.parallax.trig}
+#   - {width: 9}
+#   - {precision: '4'}
+#   - values: {'null': .nan}
+# - name: parallax_error
+#   unit: mas
+#   datatype: float32
+#   format: '{:7.4f}'
+#   description: '? Standard error of parallax (parallax_error)'
+#   meta: !!omap
+#   - {ucd: stat.error;pos.parallax.trig}
+#   - {width: 7}
+#   - {precision: '4'}
+#   - values: {'null': .nan}
+# - name: ra_dec_corr
+#   datatype: float64
+#   format: '{:7.4f}'
+#   description: '[-1/1] Correlation between right ascension and declination (ra_dec_corr)'
+#   meta: !!omap
+#   - {ucd: stat.correlation}
+#   - {width: 7}
+#   - {precision: '4'}
+# - name: ra_pmra_corr
+#   datatype: float64
+#   format: '{:7.4f}'
+#   description: '[-1/1]? Correlation between right ascension and proper motion in right ascension (ra_pmra_corr)'
+#   meta: !!omap
+#   - {ucd: stat.correlation}
+#   - {width: 7}
+#   - {precision: '4'}
+#   - values: {'null': .nan}
+# - name: ra_pmdec_corr
+#   datatype: float64
+#   format: '{:7.4f}'
+#   description: '[-1/1]? Correlation between right ascension and proper motion in declination (ra_pmdec_corr)'
+#   meta: !!omap
+#   - {ucd: stat.correlation}
+#   - {width: 7}
+#   - {precision: '4'}
+#   - values: {'null': .nan}
+# - name: dec_pmra_corr
+#   datatype: float64
+#   format: '{:7.4f}'
+#   description: '[-1/1]? Correlation between declination and proper motion in right ascension (dec_pmra_corr)'
+#   meta: !!omap
+#   - {ucd: stat.correlation}
+#   - {width: 7}
+#   - {precision: '4'}
+#   - values: {'null': .nan}
+# - name: dec_pmdec_corr
+#   datatype: float64
+#   format: '{:7.4f}'
+#   description: '[-1/1]? Correlation between declination and proper motion in declination (dec_pmdec_corr)'
+#   meta: !!omap
+#   - {ucd: stat.correlation}
+#   - {width: 7}
+#   - {precision: '4'}
+#   - values: {'null': .nan}
+# - name: pmra_pmdec_corr
+#   datatype: float64
+#   format: '{:7.4f}'
+#   description: '[-1/1]? Correlation between proper motion in right ascension and proper motion in declination (pmra_pmdec_corr)'
+#   meta: !!omap
+#   - {ucd: stat.correlation}
+#   - {width: 7}
+#   - {precision: '4'}
+#   - values: {'null': .nan}
+# - name: ra_parallax_corr
+#   datatype: float64
+#   format: '{:7.4f}'
+#   description: '[-1/1]? Correlation between right ascension and parallax (ra_parallax_corr)'
+#   meta: !!omap
+#   - {ucd: stat.correlation}
+#   - {width: 7}
+#   - {precision: '4'}
+#   - values: {'null': .nan}
+# - name: dec_parallax_corr
+#   datatype: float64
+#   format: '{:7.4f}'
+#   description: '[-1/1]? Correlation between declination and parallax (dec_parallax_corr)'
+#   meta: !!omap
+#   - {ucd: stat.correlation}
+#   - {width: 7}
+#   - {precision: '4'}
+#   - values: {'null': .nan}
+# - name: parallax_pmra_corr
+#   datatype: float64
+#   format: '{:7.4f}'
+#   description: '[-1/1]? Correlation between parallax and proper motion in right ascension (parallax_pmra_corr)'
+#   meta: !!omap
+#   - {ucd: stat.correlation}
+#   - {width: 7}
+#   - {precision: '4'}
+#   - values: {'null': .nan}
+# - name: parallax_pmdec_corr
+#   datatype: float64
+#   format: '{:7.4f}'
+#   description: '[-1/1]? Correlation between parallax and proper motion in declination (parallax_pmdec_corr)'
+#   meta: !!omap
+#   - {ucd: stat.correlation}
+#   - {width: 7}
+#   - {precision: '4'}
+#   - values: {'null': .nan}
+# - name: phot_g_mean_mag
+#   unit: mag
+#   datatype: float64
+#   format: '{:9.6f}'
+#   description: '? G-band mean magnitude (phot_g_mean_mag)'
+#   meta: !!omap
+#   - {ucd: phot.mag;em.opt}
+#   - {width: 9}
+#   - {precision: '6'}
+#   - values: {'null': .nan}
+# - name: ruwe
+#   datatype: float64
+#   format: '{:7.3f}'
+#   description: '? Renormalised unit weight error (ruwe)'
+#   meta: !!omap
+#   - {ucd: stat.error}
+#   - {width: 7}
+#   - {precision: '3'}
+#   - values: {'null': .nan}
+# - {name: ref_epoch, datatype: float64}
+# meta: {cache_policy: 1, catalogue: Gaia DR3, center_dec: -35.1184586263, center_ra: 90.9969755486, endpoint: 'https://vizier.cfa.harvard.edu/viz-bin/votable',
+#   magnitude_limit: 18.0, query: 'SELECT TOP 5001 source_id,ra,dec,ref_epoch,pmra,pmdec,ra_error,dec_error,pmra_error,pmdec_error,parallax,parallax_error,ra_dec_corr,ra_pmra_corr,ra_pmdec_corr,dec_pmra_corr,dec_pmdec_corr,pmra_pmdec_corr,ra_parallax_corr,dec_parallax_corr,parallax_pmra_corr,parallax_pmdec_corr,phot_g_mean_mag,ruwe
+#     FROM gaiadr3.gaia_source WHERE 1=CONTAINS(POINT(''ICRS'',ra,dec),CIRCLE(''ICRS'',90.9969755486,-35.1184586263,0.0166666667)) AND
+#     phot_g_mean_mag <= 18.0000 AND ruwe < 1.4 AND pmra IS NOT NULL AND pmdec IS NOT NULL ORDER BY phot_g_mean_mag', radius_arcmin: 1.0,
+#   ruwe_limit: 1.4}
+# schema: astropy-2.0
+source_id ra dec pmra pmdec ra_error dec_error pmra_error pmdec_error parallax parallax_error ra_dec_corr ra_pmra_corr ra_pmdec_corr dec_pmra_corr dec_pmdec_corr pmra_pmdec_corr ra_parallax_corr dec_parallax_corr parallax_pmra_corr parallax_pmdec_corr phot_g_mean_mag ruwe ref_epoch
+2886179475583016960 90.99512539283 -35.10800528098 0.012 6.662 0.0228 0.0259 0.031 0.032 0.3723 0.0282 0.0158 -0.0477 0.0411 0.0584 -0.2325 -0.0321 0.0931 0.021 -0.0087 -0.0331 15.941197 1.024 2016.0
+2886179475582112384 90.9992222463 -35.11781202211 -1.009 1.638 0.0422 0.0523 0.063 0.063 0.2185 0.0539 0.077 0.3498 0.1904 0.2648 -0.0339 0.0779 0.1861 -0.0325 0.1437 -0.1917 16.68325 0.982 2016.0
+2886179406863540736 91.0048788298 -35.11951858651 0.973 2.186 0.0351 0.0395 0.048 0.048 0.2734 0.0435 0.0632 -0.0326 0.0628 0.081 -0.1908 -0.0065 0.0875 0.0208 -0.0012 0.0208 16.701908 1.063 2016.0

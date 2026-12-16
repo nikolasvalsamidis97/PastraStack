@@ -120,7 +120,7 @@ def saved_stack_label(path, fallback):
 
 
 @lru_cache(maxsize=256)
-def _source_folder(metadata, mtime_ns):
+def _source_folder(metadata, signature):
     """Read each job once across tabs and groups, even if its raw files moved."""
     info = json.loads(metadata.read_text(encoding='utf-8'))
     if not isinstance(info, dict):
@@ -147,7 +147,12 @@ def observation_folder(directory):
     if directory.name == 'data':
         metadata = directory/'processing.json'
         try:
-            name = _source_folder(metadata, metadata.stat().st_mtime_ns)
+            stat = metadata.stat()
+            # Rapid writes can share a timestamp on Windows. Include length and
+            # file identity so rewritten/replaced sidecars invalidate the label.
+            signature = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size,
+                         stat.st_dev, stat.st_ino)
+            name = _source_folder(metadata, signature)
             if name:
                 return name
         except (OSError, ValueError):

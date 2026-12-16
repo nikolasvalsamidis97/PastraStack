@@ -300,14 +300,18 @@ def test_only_requested_groups_saved_for_every_observation(tmp_path):
 
 
 def test_folder_labels_follow_source_even_when_results_move(tmp_path):
+    import os
     from pastrastack.gui_worker import stack_display_label
     path = tmp_path/'night_1'/'PastraStack_results'/'HIP_28719_SDSSz_a491d066_002'/'data'/'stack_0_5.fits'
     path.parent.mkdir(parents=True)
     metadata = path.parent/'processing.json'
     metadata.write_text(json.dumps({'source': r'D:\test\raw data 3\target.fits'}))
     assert stack_display_label(path, 'Top 5%') == 'raw data 3 / HIP_28719_SDSSz_002 · Top 5%'
+    original_stat = metadata.stat()
     metadata.write_text(json.dumps({'source': '<array>', 'source_manifest': {
         'files': [{'path': '/observations/night_2/science/one.fits'}]}}))
+    # Reproduce filesystems where rapid successive writes share a timestamp.
+    os.utime(metadata, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
     assert stack_display_label(path).startswith('night_2 / HIP_28719')
     metadata.write_text('broken')
     assert stack_display_label(path).startswith('night_1 / HIP_28719')

@@ -71,8 +71,11 @@ class PastraStackApp(PlotControlsMixin):
         except PackageNotFoundError:
             app_version = 'source'
         try:
-            from ._build_info import SOURCE_COMMIT
-            app_version += ' · '+SOURCE_COMMIT[:7]
+            from . import _build_info
+            if getattr(_build_info, 'SOURCE_DIRTY', False):
+                app_version += ' · local '+_build_info.SOURCE_DIGEST[:7]
+            else:
+                app_version += ' · '+_build_info.SOURCE_COMMIT[:7]
         except ImportError:
             pass
         root.title(f'PastraStack {app_version} · Imaging workbench')

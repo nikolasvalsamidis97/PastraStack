@@ -54,8 +54,15 @@ To calibrate a stack:
    With exactly two stars, matching uses the FITS orientation and scale (including
    drizzle sampling) to find a unique Gaia pair. It requires separation within
    20% and direction within 20 degrees of those hints. The approximate scale field
-   can override the header scale. Ambiguous pairs are rejected; without usable
-   orientation metadata, select at least three non-collinear stars instead.
+   can override the header scale. Without orientation, a known output pixel scale
+   enables a **provisional** pair search: separation must agree within 10% and
+   the signed brightness difference within 0.75 magnitude of Gaia G. Both stars
+   need positive measured fluxes. Every eligible source in the search cone is
+   considered; multiple compatible pairs or brightness assignments are flagged
+   as ambiguous and rejected. These thresholds are candidate checks, not a
+   probability of correct identification. Different filters, saturation,
+   variability and orbital motion can prevent a match. Gaia must resolve both
+   components and provide usable astrometry for each.
    Galaxy cores, saturated stars and blends are poor reference candidates.
 5. Click **Match Gaia**. Catalogue requests and fitting run in the background;
    **Cancel matching** stops at the next cancellation check (network requests
@@ -67,8 +74,15 @@ To calibrate a stack:
    ambiguous patterns are rejected rather than labelled as identifications.
    Three-star fits remain available when exactly three stars are selected, with
    a weak-validation warning. More well-spread matched stars are preferable.
-   Two-star fits inherit parity from the header and have no independent residual
-   check: two correspondences fit exactly. Their formal errors propagate centroid
+   Two-star fits with orientation inherit parity from the header. Provisional
+   fits retain both mirror solutions and do not provide north, position angles,
+   north-up display or cursor sky coordinates. Their report and status explicitly
+   identify them as provisional; the reference table gives candidate Gaia
+   coordinates. Add a third non-collinear star or reliable orientation to resolve
+   parity. Saved provisional FITS files use scale-only mode (`ASTMODE=SCALE`,
+   `ASTPROV=T`, `ASTPAR=0`), with hypotheses in alternate WCS A/B and no default
+   celestial WCS. All two-star fits have no independent residual check:
+   two correspondences fit exactly. Their formal errors propagate centroid
    and catalogue uncertainties only, and assume the pairing and parity are right.
    Reduced chi-square is undefined (`ASTCHI2` is blank in saved FITS files).
    Select a table row to highlight that star with a larger magenta ring and its
@@ -76,7 +90,13 @@ To calibrate a stack:
    in ICRS RA (hours:minutes:seconds) and Dec (degrees:minutes:seconds), alongside
    zero-based output x/y. It uses the fitted observation-epoch solution or an
    existing celestial FITS WCS; uncalibrated images show no guessed sky coordinates.
-   Right-drag to pan and scroll to zoom around the pointer. **Save image** and
+   Right-drag to pan and scroll to zoom around the pointer. Zooming out stops
+   when the view spans five image widths/heights; close-up zoom remains available.
+   **Mirror**, at the bottom right of each image plot, reverses the displayed x
+   direction. Its highlighted **Mirror: on** state makes the flip explicit.
+   Markers, selection and rulers follow the mirrored view; FITS pixels, fitted
+   coordinates and sky calibration are unchanged. Each plot keeps its own mirror
+   state, including the floating reference PSF viewer. **Save image** and
    **Display** controls are shared with Align and stack. Stretch, palette, brightness,
    contrast and black/white percentiles change visualization only.
    **North up**, beside **Copy ICRS coordinates**, toggles north up and east left
@@ -145,6 +165,8 @@ and the real M51 catalogue fit. The latest desktop downloads include this workfl
 ### Binary and triple PSF fitting
 
 **Cluster pixel scale:** In Astrometry, select the target, then **Open cluster…**.
+The **Open cluster…** picker starts in the current target’s observation folder,
+using saved source metadata to avoid starting inside generated result/data folders.
 Open a stacked cluster image from the same observing setup, select at least three
 stars (preferably six or more), and **Match Gaia**. **Apply to target** transfers
 the measured pixel scale and its formal uncertainty, accounting for binning and
@@ -181,7 +203,11 @@ passes; it represents workflow stages, not an estimated remaining duration.
 Drag the histogram's black/white limits to change the percentile stretch. Reset
 display restores gamma, inversion, intensity limits and the original zoom.
 
-**PSF markers:** Arrow keys move the selected marker by 0.2 output pixel.
+**PSF markers:** Click and drag an existing marker to move it, or select it and
+use arrow keys for 0.2-pixel steps. Dragging preserves the grab offset and does
+not snap, even when Automatic centering is enabled. This works for A, B, C and
+the PSF reference, including mirrored displays. Moving a marker clears the old fit;
+clicking to select it does not.
 Disable **Automatic centering** for exact clicks on faint companions. Automatic
 centering keeps the click when a local fit would jump toward a nearby bright star;
 the subsequent PSF fit still optimizes component positions jointly.
@@ -202,13 +228,16 @@ corner. Click its star there; **Minimize / Restore** collapses or reopens the vi
 without losing the reference or its zoom. This rounded viewer supports the same
 mouse gestures, **Save image**, and an automatic asinh display. Choosing the
 **PSF reference** role restores the inset. **PSF from this image** returns to choosing
-the reference on the target. Markers belong only to their source image.
+the reference on the target. **Change reference** beside Clear selections lets
+you pick another reference star while keeping A, B and C. **Change file…** in
+the reference viewer replaces its FITS image while preserving the target markers
+and zoom. Markers belong only to their source image.
 The reference has its own display limits; fit data and model
 share limits for comparison. Residual maps and the 3D surface retain a signed
 colour scale centred on zero. Display choices persist during fit updates and
 do not change measurements. With **Select stars** enabled, clicking near a stellar
-core refines its centre locally. Click an existing marker to highlight it, then use
-the arrow keys to move it 0.2 pixels per press in its own image. For a faint
+core refines its centre locally. Click an existing marker to highlight it, then
+drag it or use the arrow keys to move it 0.2 pixels per press in its own image. For a faint
 companion, untick **Automatic centering** for precise manual placement. Moving
 a marker clears the previous measurement.
 
@@ -313,8 +342,12 @@ a marker clears the previous measurement.
      magnitude difference, formal uncertainties, residual RMS and fit settings,
      including `psf_width_fitted`, `psf_width_scale` and its formal standard deviation.
 
-Pixel fitting works without WCS, but exporting sky measurements requires Gaia
-calibration or an existing celestial FITS WCS. Keep a live Gaia solution on the
+Pixel fitting works without WCS. A measured pixel scale supplies angular
+separation; position angles require a resolved celestial calibration.
+Provisional two-star Gaia results are exported as `review`, with
+`calibration_provisional=True` and `calibration_mode=provisional_pair_scale_only`.
+Their reference rows have `match_status=provisional`; position angles stay blank.
+Keep a live Gaia solution on the
 same selected image, or save/reopen its calibrated FITS for later sessions.
 Existing output folders are never overwritten. The two CSVs describe the
 current binary/triple fit; use the batch window below to combine multiple systems.
@@ -438,9 +471,9 @@ systems** to obtain their measurements again. Input columns are documented by
 relative to that CSV (or absolute). `pixel_origin` is required: **0** for Python,
 **1** for DS9/FITS coordinates, converted exactly once on import. File-based
 lists should point to stacked FITS images. Saved GUI lists also preserve
-captured WCS/reference metadata and the input file's size/modification stamp.
-Changed source files require a fresh job.
-The reserved `calibration_*` and `source_stamp` columns are written by the GUI.
+captured WCS/reference metadata and size/modification stamps for the target
+and any external PSF reference. Changed inputs require a fresh job.
+The reserved `calibration_*`, `source_stamp` and `psf_stamp` columns are written by the GUI.
 Original C2/C3/W2/I2/R3 classifications are accepted aliases; R3AB/R3AC/R3BC fit all
 three components but export only the named pair. Headerless legacy multlist.csv
 files and instrument-specific psfid mappings must be converted to explicit paths
@@ -639,7 +672,10 @@ groups; Cached storage reads saved aligned pixels. Choose Storage in the stackin
 settings (Compact is the default). Pan, zoom, scaling, brightness and contrast affect only the
 display. Right-drag pans and scrolling zooms without changing anchor selections.
 The Groups field is below the observation selector. Black and white percentile
-sliders remain synchronized with the numeric entries. **Save image** exports the displayed figure; stack FITS files
+sliders remain synchronized with the numeric entries and histogram markers.
+Exact percentile samples are cached within a 32 MiB limit per viewer for repeated
+adjustments; larger images retain the ordinary exact calculation.
+**Save image** exports the displayed figure; stack FITS files
 remain in the result folder. The percentage groups refer to accepted exposures.
 
 The **2D PSF** and **3D PSF** tabs show stellar cutouts from the displayed

@@ -37,6 +37,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.reference_picker = None
         self.points = {}
         self.active_marker = None
+        self._marker_drag = None
         self._marker_artists = []
         self.result = None
         self.captured_calibration = None
@@ -187,7 +188,13 @@ class BinaryWorkspace(PlotControlsMixin):
             'Refine clicks locally when a reliable centre is found. Turn off to place markers exactly where you click, including faint companions. Arrow keys always move by 0.2 output pixel without recentering.')
         centering.grid(row=3,column=0,columnspan=2,sticky='w',pady=(6,0))
         self.widgets.append(centering)
-        clear_button.grid(row=4,column=0,columnspan=2,sticky='ew',pady=(6,0))
+        self.change_reference_button = help_tip(ttk.Button(fields, text='Change reference',
+            command=self.change_reference),
+            'Choose another PSF star without clearing A, B or C. In the reference viewer, Change file opens another FITS.')
+        self.change_reference_button.grid(row=4,column=0,sticky='ew',padx=(0,3),pady=(6,0))
+        self.psf_widgets.append(self.change_reference_button)
+        self.widgets.append(self.change_reference_button)
+        clear_button.grid(row=4,column=1,sticky='ew',padx=(3,0),pady=(6,0))
         actions = ttk.Frame(controls); actions.grid(row=6,column=0,columnspan=2,sticky='ew')
         actions.columnconfigure((0,1),weight=1)
         self.fit_button = ttk.Button(actions, text='Measure system', style='Primary.TButton',command=self.fit, state='disabled')
@@ -262,8 +269,11 @@ class BinaryWorkspace(PlotControlsMixin):
             install_plot_gestures(canvas)
             canvas.mpl_connect('button_press_event', lambda event, key=key: self.plot_pressed(key, event))
         self.plot_canvases['selection'].mpl_connect('key_press_event', self.nudge_marker)
+        self.plot_canvases['selection'].mpl_connect('motion_notify_event', self.move_marker)
+        self.plot_canvases['selection'].mpl_connect('button_release_event', self.release_marker)
+        self.plot_canvases['selection'].mpl_connect('figure_leave_event', self.cancel_marker_drag)
         help_tip(self.plot_canvases['selection'].get_tk_widget(),
-                 'Click to place a marker; Automatic centering optionally refines it. Arrow keys move the selected marker by 0.2 output pixel. Right-drag to pan; scroll to zoom.')
+                 'Click to place a marker; Automatic centering optionally refines it. Drag an existing marker for exact positioning, or select it and use arrow keys for 0.2-pixel steps. Right-drag to pan; scroll to zoom.')
         self._last_result_tab = self.plot_tabs.select()
         self.plot_tabs.bind('<<NotebookTabChanged>>', self.plot_changed)
         self.plot_tabs.bind('<ButtonRelease-1>', lambda event: self.plot_changed())
@@ -473,6 +483,18 @@ class BinaryWorkspace(PlotControlsMixin):
         self.reference_picker.show(self.psf_path, self.psf_data, expand=True)
         self.status.set('Click the reference star in the upper-right PSF viewer. Minimize it to uncover the target.')
 
+    def change_reference(self):
+        """Enter reference picking without clearing components or a valid fit."""
+        if self.busy or self.data is None or self.measurement_type.get() == 'Wide binary':
+            return
+        self._marker_drag = None
+        self.role.set('PSF reference')
+        self.active_marker = 'PSF reference' if 'PSF reference' in self.points else None
+        self.role_changed()
+        location = 'reference viewer' if self.psf_data is not None else 'target image'
+        self.status.set(f'Click another PSF star in the {location}, or drag its marker. '
+                        'A, B and C are kept. Choose PSF file / Change file to use another image.')
+
     def refresh_radius(self, *_):
         if 'PSF reference' in self.points:
             if self.psf_data is not None:
@@ -550,6 +572,7 @@ class BinaryWorkspace(PlotControlsMixin):
             self.plot_toolbars[key].update()
 
     def clear(self):
+        self._marker_drag = None
         self.points = {}; self.active_marker = None; self.role.set('A'); self.invalidate()
         if self.data is not None: self.draw()
         self.pick.set(True); self.select_mode()
@@ -569,6 +592,7 @@ class BinaryWorkspace(PlotControlsMixin):
                 return
 
     def select_star(self, event):
+        self._marker_drag = None
         if self.measuring():
             return
         if self.busy or self.data is None or not self.pick.get() or self.plot_toolbars['selection'].mode or event.button != 1: return
@@ -578,6 +602,7 @@ class BinaryWorkspace(PlotControlsMixin):
         xy = (event.xdata, event.ydata)
         self.plot_canvases['selection'].get_tk_widget().focus_set()
         if self.pick_existing_marker(event):
+            self.begin_marker_drag(event)
             return
         if role == 'PSF reference' and self.psf_data is not None:
             self.reference_picker.show(self.psf_path, self.psf_data, expand=True)
@@ -603,22 +628,68 @@ class BinaryWorkspace(PlotControlsMixin):
                    (not external and key == 'PSF reference' and self.psf_data is None)}
         if not external and self.psf_data is not None:
             allowed.pop('PSF reference', None)
-        if not external and self.role.get() not in self.points:
+        if not external and self.role.get() in ('A', 'B', 'C') and self.role.get() not in self.points:
             # A new faint companion may be within the primary's hit area.
             # Keep the requested role; existing roles remain selectable via
             # their selector or by clicking once all needed markers are placed.
             return False
         point = ax.transData.transform((event.xdata, event.ydata))
-        hits = [(np.linalg.norm(ax.transData.transform(xy)-point), key) for key, xy in allowed.items()
-                if np.linalg.norm(np.asarray(xy)-[event.xdata, event.ydata]) <= 2]
-        if not hits or min(hits)[0] > 9:
+        hits = [(np.linalg.norm(ax.transData.transform(xy)-point), key) for key, xy in allowed.items()]
+        if not hits or min(hits)[0] > 9*ax.figure.dpi/72:
             return False
         self.active_marker = min(hits)[1]
         self.role.set(self.active_marker)
         self.draw_markers()
         if self.psf_data is not None: self.reference_picker.mark()
-        self.status.set(f'{self.active_marker} selected. Arrow keys move it 0.2 output pixel.')
+        self.status.set(f'{self.active_marker} selected. Drag to move it, or use arrow keys for 0.2-pixel steps.')
         return True
+
+    def begin_marker_drag(self, event, *, external=False):
+        ax = self.reference_picker.ax if external else self.selection_ax
+        self._marker_drag = dict(role=self.active_marker, external=external, ax=ax,
+            data=self.psf_data if external else self.data,
+            start=np.array([event.xdata, event.ydata]),
+            position=np.array(self.points[self.active_marker]), moved=False)
+
+    def cancel_marker_drag(self, _=None):
+        self._marker_drag = None
+
+    def move_marker(self, event, *, external=False):
+        drag = self._marker_drag
+        if drag is None or drag['external'] != external:
+            return
+        ax = drag['ax']
+        toolbar = self.reference_picker.toolbar if external else self.plot_toolbars['selection']
+        data = self.psf_data if external else self.data
+        if self.busy or self.measuring() or not self.pick.get() or toolbar.mode or data is not drag['data']:
+            self._marker_drag = None
+            return
+        if event.inaxes is not ax or event.xdata is None or event.ydata is None:
+            return
+        pointer = np.array([event.xdata, event.ydata])
+        if not np.isfinite(pointer).all():
+            return
+        if not drag['moved'] and np.linalg.norm(ax.transData.transform(pointer)-ax.transData.transform(drag['start'])) < 3:
+            return
+        # Preserve the grab offset. Dragging never snaps to a nearby bright core.
+        xy = np.clip(drag['position']+pointer-drag['start'], [0, 0], np.array(data.shape[::-1])-1)
+        role = drag['role']
+        if role not in self.points or np.array_equal(xy, self.points[role]):
+            return
+        self.points[role] = tuple(map(float, xy))
+        drag['moved'] = True
+        if self.result is not None or self.preview is not None:
+            self.invalidate()
+        self.draw_markers()
+        if self.psf_data is not None:
+            self.reference_picker.mark()
+        self.status.set(f'{role}: x={xy[0]:.3f}, y={xy[1]:.3f} pixels. '
+                        'Position adjusted; Measure system to refit.')
+
+    def release_marker(self, event, *, external=False):
+        if self._marker_drag is not None and self._marker_drag['external'] == external:
+            self.move_marker(event, external=external)
+            self._marker_drag = None
 
     def nudge_marker(self, event, *, external=False):
         if self.measuring():
@@ -630,7 +701,10 @@ class BinaryWorkspace(PlotControlsMixin):
         if external != (role == 'PSF reference' and self.psf_data is not None):
             return
         data = self.psf_data if external else self.data
-        x, y = np.asarray(self.points[role]) + np.asarray(delta)*.2
+        ax = self.reference_picker.ax if external else self.selection_ax
+        delta = np.asarray(delta) * [-1 if ax.xaxis_inverted() else 1,
+                                     -1 if ax.yaxis_inverted() else 1]
+        x, y = np.asarray(self.points[role]) + delta*.2
         if not (0 <= x < data.shape[1] and 0 <= y < data.shape[0]):
             return
         self.points[role] = (float(x), float(y))
@@ -682,6 +756,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.plot_canvases['selection'].draw_idle()
 
     def draw(self):
+        self._marker_drag = None
         self.clear_measurement()
         if self._selection_source is not None and hasattr(self, 'selection_ax'):
             self._selection_views[self._selection_source] = (self.selection_ax.get_xlim(), self.selection_ax.get_ylim())
@@ -798,6 +873,7 @@ class BinaryWorkspace(PlotControlsMixin):
         if self.reference_picker is not None: self.reference_picker.apply_theme()
 
     def set_busy(self, busy):
+        self._marker_drag = None
         self.busy = busy
         for widget in self.widgets:
             widget.configure(state='disabled' if busy else ('readonly' if widget in (self.selector, self.role_selector, self.type_selector) else 'normal'))
@@ -959,6 +1035,10 @@ class BinaryWorkspace(PlotControlsMixin):
             return
         self.measurements.heading('sep', text='Separation (arcsec)')
         self.measurements.configure(height=max(1,len(rows)))
+        if errors.get('provisional'):
+            self.status.set('Provisional Gaia identification: angular separation assumes the candidate '
+                            'match is correct; mirror parity and north are unresolved. '
+                            + ' '.join(self.result.warnings))
         for row in rows:
             self.measurements.insert('', 'end', values=(label or row['component_1']+'–'+row['component_2'],
                 f"{row['separation_arcsec']:.5f} ± {row['separation_std_arcsec']:.5f}",
@@ -974,9 +1054,12 @@ class BinaryWorkspace(PlotControlsMixin):
         a = self.app.astrometry
         if a.current_path == self.current_path and a.solution is not None:
             solution = a.solution
-            wcs = solution.wcs
-            refs = reference_stars(a.points, source=self.current_path, matches=solution.matches)
-            errors = dict(scale_std=solution.scale_std, north_std=solution.north_std, calibration_scale=solution.scale_arcsec)
+            wcs = WCS(naxis=2) if solution.provisional else solution.wcs
+            refs = reference_stars(a.points, source=self.current_path, matches=solution.matches,
+                                   provisional=solution.provisional)
+            errors = dict(scale_std=solution.scale_std, north_std=0. if solution.provisional else solution.north_std,
+                          calibration_scale=solution.scale_arcsec, scale_only=solution.provisional,
+                          provisional=solution.provisional)
         elif self.current_path in a.cluster.applied:
             profile, errors = a.cluster.applied[self.current_path]
             wcs = WCS(naxis=2)
@@ -1016,11 +1099,13 @@ class BinaryWorkspace(PlotControlsMixin):
         header['ASTSERR'], header['ASTNERR'] = errors['scale_std'], errors['north_std']
         if errors['calibration_scale'] is not None: header['ASTSCALE'] = errors['calibration_scale']
         if errors.get('scale_only'): header['ASTMODE'] = 'SCALE'
+        header['ASTPROV'] = bool(errors.get('provisional'))
         job['calibration_header'] = header.tostring(sep='\n')
         job['calibration_references'] = None if refs is None else [
             {key: (row[key].item() if hasattr(row[key], 'item') else row[key]) for key in refs.colnames}
             for row in refs if row['role'] == 'astrometric_reference']
         job['source_stamp'] = file_stamp(self.current_path)
+        job['psf_stamp'] = file_stamp(self.psf_path) if self.psf_path else None
         if include_result:
             from .measurement_batch import measured_tables
             tables = None if self.result is None else measured_tables(job, self.result, wcs, refs, errors)

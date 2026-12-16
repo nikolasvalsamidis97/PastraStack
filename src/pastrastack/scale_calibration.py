@@ -23,6 +23,8 @@ def observation_header(path, header=None):
 
 
 def context(header):
+    from .auto_calibration import _effective_header
+    header = _effective_header(header, Path('calibration'))
     def first(keys, default=''):
         return next((header[k] for k in keys if k in header and str(header[k]).strip()), default)
     x = float(first(('XBINNING', 'HBIN', 'CCDXBIN'), 1))

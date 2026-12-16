@@ -27,7 +27,7 @@ TRIPLES = ('real_triple', 'fake_triple')
 DEFAULTS = dict(psf_radius=20., fit_radius=20., psf_scale_ratio=None, highpass_fwhm=10., search_radius=4., aperture_radius=10., sky_inner=15., sky_outer=25.,
                 fit_psf_width=False, automatic=False)
 FIELDS = ['system_id', 'source_file', 'system_type', 'pixel_origin', 'x1', 'y1', 'x2', 'y2', 'x3', 'y3',
-          'psf_source_file', 'psf_x', 'psf_y', *DEFAULTS, 'calibration_header', 'calibration_references', 'source_stamp']
+          'psf_source_file', 'psf_x', 'psf_y', *DEFAULTS, 'calibration_header', 'calibration_references', 'source_stamp', 'psf_stamp']
 
 
 def psf_filter(path, header):
@@ -138,7 +138,7 @@ def read_jobs(path):
                     if job[key]:
                         file = Path(job[key]).expanduser()
                         job[key] = str((path.parent/file).resolve())
-                for key in ('calibration_references', 'source_stamp'):
+                for key in ('calibration_references', 'source_stamp', 'psf_stamp'):
                     job[key] = json.loads(job[key]) if job[key] else None
                 # Recognize fake types on import so the batch can report that row
                 # as unsupported rather than preventing unrelated jobs running.
@@ -160,7 +160,7 @@ def save_jobs(path, jobs):
         for job in jobs:
             row = {key: job.get(key, '') for key in FIELDS}
             row['pixel_origin'] = 0
-            for key in ('calibration_references', 'source_stamp'):
+            for key in ('calibration_references', 'source_stamp', 'psf_stamp'):
                 row[key] = json.dumps(row[key]) if row[key] else ''
             writer.writerow(row)
 
@@ -168,6 +168,15 @@ def save_jobs(path, jobs):
 def file_stamp(path):
     info = Path(path).stat()
     return [info.st_size, info.st_mtime_ns]
+
+
+def check_job_sources(job):
+    """Reject changed inputs before reusing queued positions and calibration."""
+    for path_key, stamp_key, label in [('source_file', 'source_stamp', 'Source FITS'),
+                                      ('psf_source_file', 'psf_stamp', 'PSF reference FITS')]:
+        if (job.get(path_key) and job.get(stamp_key)
+                and list(job[stamp_key]) != file_stamp(job[path_key])):
+            raise PSFFitError(f'{label} changed since it was queued. Reload and reclassify this system.')
 
 
 def calibration_for(source, header, *, snapshot=None, references=None):
@@ -179,7 +188,9 @@ def calibration_for(source, header, *, snapshot=None, references=None):
     else: calibrated = header
     errors = dict(scale_std=float(calibrated.get('ASTSERR', 0)), north_std=float(calibrated.get('ASTNERR', 0)),
                   calibration_scale=calibrated.get('ASTSCALE'))
-    if calibrated.get('ASTMODE') == 'SCALE':
+    if calibrated.get('ASTPROV', False):
+        errors['provisional'] = True
+    if calibrated.get('ASTMODE') == 'SCALE' or errors.get('provisional'):
         errors['scale_only'] = True
     refs = Table(rows=references) if references else None
     if refs is None:
@@ -190,8 +201,9 @@ def calibration_for(source, header, *, snapshot=None, references=None):
                 matches = Table(hdus['ASTROMETRY'].data)
                 points = [dict(x=r['x'], y=r['y'], sigma_px=r['sigma_px']) for r in matches]
                 matches['image_index'] = np.arange(len(matches))+1
-                refs = reference_stars(points, source=source, matches=matches)
-    return WCS(calibrated).celestial, refs, errors
+                refs = reference_stars(points, source=source, matches=matches,
+                                       provisional=errors.get('provisional', False))
+    return WCS(naxis=2) if errors.get('scale_only') else WCS(calibrated).celestial, refs, errors
 
 
 def result_references(result, source, psf_source='', refs=None):
@@ -369,8 +381,7 @@ def run_measurements(jobs, *, cancel=None, progress=None):
                 if progress: progress(dict(index=index, total=len(jobs), **identity, status='running'))
                 kind, coords = validate_job(job)
                 source = job['source_file']
-                if job.get('source_stamp') and list(job['source_stamp']) != file_stamp(source):
-                    raise PSFFitError('Source FITS changed since it was queued. Reload and reclassify this system.')
+                check_job_sources(job)
                 data, header = fits.getdata(source, header=True, memmap=False)
                 wcs, refs, errors = calibration_for(source, header, snapshot=job.get('calibration_header'),
                                                     references=job.get('calibration_references'))

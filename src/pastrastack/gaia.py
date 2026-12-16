@@ -134,7 +134,7 @@ def _parse_catalogue(raw, *, vizier_field=None):
     if len(table) > 5000:
         raise CatalogueCoverageError('More than 5000 Gaia sources; reduce the search radius or magnitude limit.')
     if len(table) < 2:
-        raise InsufficientSources('Fewer than two usable Gaia DR3 sources in the search area. Check the field centre, radius and magnitude limit. Calibration requires at least two reference stars inside the image; two-star matching also needs FITS orientation.')
+        raise InsufficientSources('Fewer than two usable Gaia DR3 sources in the search area. Check the field centre, radius and magnitude limit. Calibration requires at least two reference stars inside the image; two-star matching also needs a known pixel scale, with provisional identification when orientation is missing.')
     return table
 
 

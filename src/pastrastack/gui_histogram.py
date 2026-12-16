@@ -28,6 +28,8 @@ class HistogramWindow:
         self.refresh()
 
     def refresh(self):
+        self.dragging = None
+        self.lines = {}
         source = self.owner.display_groups()[0][0]
         self._source_id = id(source)
         data = np.ma.asarray(source).ravel()
@@ -51,6 +53,15 @@ class HistogramWindow:
             self.lines[key] = self.ax.axvline(level, color=color, linewidth=2, label=key.title())
         self.ax.legend()
         self.owner.theme.figure(self.figure)
+        self.canvas.draw_idle()
+
+    def sync_levels(self):
+        """Keep the histogram consistent with sliders, entries and Reset."""
+        if not self.values.size:
+            return
+        for key, line in self.lines.items():
+            value = np.percentile(self.values, float(getattr(self.owner, key).get()))
+            line.set_xdata([value, value])
         self.canvas.draw_idle()
 
     def press(self, event):

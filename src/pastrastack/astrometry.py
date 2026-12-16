@@ -50,7 +50,7 @@ def search_hints(header, shape, source_header=None):
     """
     from .single_image import header_pixel_scale
     for candidate, factor in ((header, 1.), (source_header, header.get('OUTSCALE'))):
-        if candidate is None or factor is None:
+        if candidate is None or factor is None or candidate.get('ASTPROV', False):
             continue
         try:
             factor = float(factor)
@@ -95,8 +95,10 @@ def header_orientation_hint(header, source_header=None):
     Source-header orientation survives alignment to a reference exposure; its
     pixel scale must include the output/input sampling factor exactly once.
     """
+    if header.get('ASTPROV', False):
+        return None
     for candidate, factor in ((header, 1.), (source_header, header.get('OUTSCALE'))):
-        if candidate is None or factor is None:
+        if candidate is None or factor is None or candidate.get('ASTPROV', False):
             continue
         try:
             factor = float(factor)
@@ -430,7 +432,7 @@ def _small_consensus_verified(design, plane, pairs, tolerance_px, density):
     real three-star pattern. Use a stricter independent prediction check until
     six counterparts support the solution, with a screen for chance patterns.
     """
-    # Two-star matches are explicitly header-guided, with no residual check.
+    # Two-star matches have no independent residual check.
     if len(pairs) in (2, 3) or len(pairs) >= 6:
         return True
     a, target = design[pairs[:, 0]], plane[pairs[:, 1]]
@@ -453,7 +455,55 @@ def _small_consensus_verified(design, plane, pairs, tolerance_px, density):
     return trials*comb(n-2, count-2)*chance**(count-2) < .01
 
 
-def _match_two_stars(points, plane, orientation_hint, scale_hint, cancel):
+# Conservative candidate gates, not calibrated identification probabilities.
+PAIR_SCALE_TOLERANCE = .10
+PAIR_MAG_TOLERANCE = .75
+
+
+def _match_provisional_pair(points, plane, scale_hint, fluxes, magnitudes, cancel):
+    """Require a unique directed pair using separation and differential magnitude.
+
+    Brightness is only supporting evidence across different passbands. Search
+    every source in the supplied cone; do not rank away another admissible pair
+    or use an exactly fitted residual as evidence. Reflection remains unresolved.
+    """
+    if scale_hint is None:
+        raise CalibrationError('Two-star matching without FITS orientation needs a known pixel scale. '
+                               'Enter arcsec per output pixel or apply Cluster pixel scale.')
+    flux = np.asarray(fluxes, float)
+    mag = np.asarray(magnitudes, float)
+    if (flux.shape != (2,) or not np.isfinite(flux).all() or np.any(flux <= 0)
+            or mag.shape != (len(plane),)):
+        raise CalibrationError('Provisional two-star matching needs two positive, finite brightness '
+                               'measurements and Gaia G magnitudes. Reselect isolated, unsaturated stars.')
+    expected = float(np.linalg.norm(points[1]-points[0])*scale_hint)
+    delta_mag = float(-2.5*(np.log10(flux[1])-np.log10(flux[0])))
+    tree = cKDTree(plane)
+    candidates = []
+    for i, point in enumerate(plane):
+        if cancel and cancel.is_set():
+            raise CalibrationError('Calibration cancelled.')
+        ids = np.asarray(tree.query_ball_point(point, (1+PAIR_SCALE_TOLERANCE)*expected), int)
+        distances = np.linalg.norm(plane[ids]-point, axis=1)
+        usable = ((ids != i) & (distances >= (1-PAIR_SCALE_TOLERANCE)*expected)
+                  & np.isfinite(mag[i]) & np.isfinite(mag[ids])
+                  & (abs((mag[ids]-mag[i])-delta_mag) <= PAIR_MAG_TOLERANCE))
+        candidates.extend((i, int(j)) for j in ids[usable])
+        if len(candidates) > 1:
+            raise CalibrationError('Ambiguous provisional two-star Gaia match: multiple pairs or '
+                                   'brightness assignments agree within 10% separation and 0.75 mag. '
+                                   'Narrow the search area or select a third star; no identification was accepted.')
+    if not candidates:
+        raise CalibrationError(f'No provisional two-star Gaia pair agrees with {expected:.3f} arcsec '
+                               f'separation (±10%) and relative brightness ΔG={delta_mag:.2f} mag '
+                               '(±0.75 mag). Check scale, field centre, saturation and filter differences. '
+                               'Gaia may not resolve both components or provide usable astrometry for them.')
+    # This parity is only an internal representative. Both reflected solutions
+    # are retained by solve_astrometry; neither is an established sky mapping.
+    return np.column_stack(([0, 1], candidates[0])), 1
+
+
+def _match_two_stars(points, plane, orientation_hint, scale_hint, cancel, fluxes=None, magnitudes=None):
     """A unique header-guided pair, not a blind two-point pattern solution.
 
     Two points leave a reflection ambiguity and fit every catalogue pair exactly.
@@ -462,8 +512,7 @@ def _match_two_stars(points, plane, orientation_hint, scale_hint, cancel):
     pairs by its (necessarily zero) fitted residual.
     """
     if orientation_hint is None:
-        raise CalibrationError('Two-star matching needs approximate FITS orientation and pixel scale. '
-                               'This image has no usable orientation; select at least three stars for a blind match.')
+        return _match_provisional_pair(points, plane, scale_hint, fluxes, magnitudes, cancel)
     matrix = np.asarray(orientation_hint, float)
     if matrix.shape != (2, 2) or not np.isfinite(matrix).all() or abs(np.linalg.det(matrix)) < 1e-16:
         raise CalibrationError('Two-star orientation hint must be a nonsingular finite 2-by-2 matrix.')
@@ -504,7 +553,7 @@ def match_stars(points, plane, scale_hint=None, tolerance_px=2., cancel=None,
     if cancel and cancel.is_set():
         raise CalibrationError('Calibration cancelled.')
     if len(points) == 2:
-        return _match_two_stars(points, plane, orientation_hint, scale_hint, cancel)
+        return _match_two_stars(points, plane, orientation_hint, scale_hint, cancel, fluxes, magnitudes)
     ci, cd = _catalogue_triangles(plane)
     pi, pd = _triangles(points)
     if not len(ci) or not len(pi):
@@ -625,6 +674,13 @@ class AstrometricSolution:
     parity: int
     reduced_chi2: float
     catalogue_info: dict
+    provisional: bool = False
+    alternate_wcs: WCS | None = None
+
+    @property
+    def celestial_wcs(self):
+        """A sky mapping only when parity is constrained by data or header."""
+        return None if self.provisional else self.wcs
 
 
 def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, scale_hint=None, cancel=None, fluxes=None, orientation_hint=None, relaxed=False):
@@ -694,8 +750,24 @@ def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, s
         matched[key].unit = u.deg
     matched['residual_arcsec'].unit = u.arcsec
     warnings = ['Formal 1-sigma errors only; distortion, atmospheric refraction and perspective acceleration are not modelled.']
+    provisional = len(ii) == 2 and orientation_hint is None
+    alternate = None
+    if provisional:
+        alternate_beta = _fit(points[ii],plane[jj],sigma[ii],cat_cov[jj],origin,-parity)[0]
+        alternate = _wcs(alternate_beta,origin,-parity,center)
+        observed_delta = -2.5*np.log10(fluxes[ii[1]]/fluxes[ii[0]])
+        catalog_delta = magnitudes[jj[1]]-magnitudes[jj[0]]
+        expected = np.linalg.norm(points[ii[1]]-points[ii[0]])*scale_hint
+        measured = np.linalg.norm(plane[jj[1]]-plane[jj[0]])
+        warnings.insert(0, 'Provisional two-star identification: mirror parity is ambiguous. '
+                        'North, position angles and sky coordinates away from the reference stars are unavailable. '
+                        'Add a third non-collinear star or a reliable FITS orientation.')
+        warnings.append(f'Separation: expected {expected:.3f}, Gaia {measured:.3f} arcsec; '
+                        f'relative brightness: image {observed_delta:.2f}, Gaia G {catalog_delta:.2f} mag. '
+                        'Filter differences, saturation, variability and binary orbital motion can affect this comparison.')
     if len(ii) == 2:
-        warnings.append('Two-star header-guided fit: parity comes from the FITS orientation. '
+        warnings.append(('Two-star provisional fit: both mirror parities remain possible. ' if provisional else
+                        'Two-star header-guided fit: parity comes from the FITS orientation. ') +
                         'Zero residual is guaranteed, not independent validation; reduced chi-square is undefined. '
                         'Uncertainties propagate input errors only and assume the identification and parity are correct.')
     scatter = _brightness_scatter(pairs,fluxes,magnitudes)
@@ -719,7 +791,7 @@ def solve_astrometry(points, catalogue, center, date, shape, *, sigma_px=None, s
                         'Astrometry may be less reliable. Verify the calibration independently.')
     return AstrometricSolution(w,scale,float(scale_std),north,float(north_std),
                                float(np.sqrt(np.mean(np.sum(residual**2,axis=1)))),matched,cov,warnings,
-                               Time(date).utc.isot,parity,chi2,info)
+                               Time(date).utc.isot,parity,chi2,info,provisional,alternate)
 
 
 def save_solution(source, solution, destination=None):
@@ -732,17 +804,26 @@ def save_solution(source, solution, destination=None):
         hdus=fits.HDUList([h.copy() for h in original if h.name not in ('ASTROMETRY','ASTROCOV')])
     header=hdus[0].header
     for key in list(header):
-        if re.fullmatch(r'(CRPIX|CRVAL|CTYPE|CUNIT|CDELT|CROTA)\d+[A-Z]?|(CD|PC|PV|PS)\d+_\d+[A-Z]?|[AB]P?_\d+_\d+|[AB]P?_ORDER|WCSAXES|LONPOLE|LATPOLE|RADESYS|EQUINOX',key):
+        if re.fullmatch(r'(CRPIX|CRVAL|CTYPE|CUNIT|CDELT|CROTA)\d+[A-Z]?|(CD|PC|PV|PS)\d+_\d+[A-Z]?|[AB]P?_\d+_\d+|[AB]P?_ORDER|(WCSAXES|WCSNAME|LONPOLE|LATPOLE|RADESYS|EQUINOX)[A-Z]?',key):
             del header[key]
-    header.update(solution.wcs.to_header(relax=True))
-    header['ASTMODE'] = ('WCS', 'Independent celestial calibration')
+    if solution.provisional:
+        header.update(WCS(naxis=2).to_header())
+        # Alternative WCS hypotheses never become the default celestial WCS.
+        header.update(solution.wcs.to_header(relax=True, key='A'))
+        header.update(solution.alternate_wcs.to_header(relax=True, key='B'))
+        header['WCSNAMEA'] = 'Provisional pair: parity +1'
+        header['WCSNAMEB'] = 'Provisional pair: parity -1'
+    else:
+        header.update(solution.wcs.to_header(relax=True))
+    header['ASTMODE'] = ('SCALE' if solution.provisional else 'WCS', 'Scale only if parity unresolved')
+    header['ASTPROV'] = (solution.provisional, 'Provisional pair; mirror parity unresolved')
     for key,value,comment in [('ASTSCALE',solution.scale_arcsec,'arcsec/output pixel at image centre'),
                               ('ASTSERR',solution.scale_std,'formal 1-sigma scale error'),
-                              ('ASTNORTH',solution.north_deg,'deg from +y toward +x, origin lower'),
-                              ('ASTNERR',solution.north_std,'formal 1-sigma north angle error [deg]'),
+                              ('ASTNORTH',None if solution.provisional else solution.north_deg,'deg from +y toward +x, origin lower'),
+                              ('ASTNERR',0. if solution.provisional else solution.north_std,'formal 1-sigma north angle error [deg]'),
                               ('ASTRMS',solution.rms_arcsec,'RMS radial residual [arcsec]'),
                               ('ASTNMAT',len(solution.matches),'matched Gaia DR3 stars'),
-                              ('ASTPAR',solution.parity,'similarity parity'),
+                              ('ASTPAR',0 if solution.provisional else solution.parity,'similarity parity; 0 means unresolved'),
                               ('ASTCHI2',solution.reduced_chi2 if np.isfinite(solution.reduced_chi2) else None,'reduced chi-square; undefined for two stars'),
                               ('ASTEPOCH',solution.epoch,'UTC observation epoch used'),
                               ('ASTCAT','Gaia DR3','reference catalogue')]:

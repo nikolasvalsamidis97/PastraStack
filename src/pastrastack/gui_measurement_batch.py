@@ -60,6 +60,8 @@ class MeasurementBatchWindow:
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.window)
         self.canvas.get_tk_widget().grid(row=2, column=0, sticky='nsew')
         actions = ttk.Frame(self.window, padding=8); actions.grid(row=3, column=0, sticky='ew')
+        from .gui_plot_gestures import install_plot_gestures
+        self.plot_gestures = install_plot_gestures(self.canvas, mirror_parent=actions)
         self.run_button = ttk.Button(actions, text='Run all systems', command=self.run)
         self.run_button.pack(side='left'); self.buttons.append(self.run_button)
         self.cancel_button = ttk.Button(actions, text='Cancel batch', command=owner.cancel, state='disabled')
@@ -136,8 +138,9 @@ class MeasurementBatchWindow:
         if self.owner.busy or not self.tree.selection(): return
         job = self.jobs[int(self.tree.selection()[0])]
         b = self.owner
-        from .measurement_batch import system_type, file_stamp, psf_filter, check_psf_filters, TRIPLES
+        from .measurement_batch import system_type, check_job_sources, psf_filter, check_psf_filters, TRIPLES
         try:
+            check_job_sources(job)
             kind = system_type(job['system_type'])
             data, header = b.read_image(job['source_file'])
             band = psf_filter(job['source_file'], header)
@@ -147,8 +150,6 @@ class MeasurementBatchWindow:
             psf, psf_header = b.read_image(psf_path) if psf_path else (None, None)
             if psf_path:
                 check_psf_filters(band, psf_filter(psf_path, psf_header))
-            if job.get('source_stamp') and list(job['source_stamp']) != file_stamp(job['source_file']):
-                raise ValueError('This source changed on disk. Open it again and create a fresh job.')
         except (ValueError, OSError) as exc:
             messagebox.showerror('Cannot edit job', str(exc), parent=self.window); return
         b.current_path = job['source_file']; b.data, b.header = data, header

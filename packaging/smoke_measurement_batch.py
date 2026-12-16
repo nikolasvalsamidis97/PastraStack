@@ -91,6 +91,14 @@ def main():
                 assert batch.result is not None, errors
                 assert [r['status'] for r in batch.result.statuses] == ['ok', 'ok'], batch.result.statuses
                 assert len(batch.result.measurements) == 2
+                # The batch preview shares the normal bounded/mirrored view.
+                batch.draw_preview(dict(system_id='preview', preview=dict(data=np.ones((20, 30)),
+                    residual=np.zeros((20, 30)), rms=0.)))
+                batch.canvas.draw()
+                batch.plot_gestures.view.button.invoke()
+                assert batch.data_ax.xaxis_inverted()
+                assert batch.residual_ax.xaxis_inverted()
+                assert batch.plot_gestures.view.button.cget('text') == 'Mirror: on'
                 assert set(batch.result.measurements['measurement_method']) == {'psf', 'wide_aperture'}
                 output = folder/'combined'
                 with patch('pastrastack.gui_measurement_batch.filedialog.asksaveasfilename', return_value=str(output)):

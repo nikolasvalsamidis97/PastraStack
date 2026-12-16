@@ -20,7 +20,7 @@ class ReferencePicker:
         self.panel = Card(parent, padding=18)
         self.panel._appearance_inset = True
         self._corner_pending = None
-        self._corners = [tk.Label(self.panel, borderwidth=0, highlightthickness=0)
+        self._corners = [tk.Label(self.panel, borderwidth=0, highlightthickness=0, padx=0, pady=0)
                          for _ in range(4)]
         self.panel.bind('<Configure>', self.refresh_corners, add='+')
         workspace.plot_canvases['selection'].mpl_connect('draw_event', self.refresh_corners)
@@ -47,15 +47,25 @@ class ReferencePicker:
         self.canvas.get_tk_widget().grid(row=1, column=0, sticky='nsew')
         controls = ttk.Frame(self.body)
         controls.grid(row=2, column=0, sticky='ew', pady=(4, 0))
+        controls.columnconfigure((0, 1), weight=1)
         self.toolbar = PlotToolbar(self.canvas, controls, pack_toolbar=False)
         button = ttk.Button(controls, text='Save image', command=self.toolbar.save_figure)
-        button.pack(side='left')
+        button.grid(row=0, column=0, sticky='w')
         self.buttons = {'Save image': button}
+        change = help_tip(ttk.Button(controls, text='Change file…', command=workspace.open_psf),
+            'Replace the reference image while keeping A, B and C on the target.')
+        change.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(4, 0))
+        self.change_file_button = change
+        workspace.widgets.append(change)
         from .gui_plot_gestures import install_plot_gestures
-        install_plot_gestures(self.canvas)
-        help_tip(self.canvas.get_tk_widget(), 'Click a star; Automatic centering controls snapping. Click its marker, then use arrow keys to move it 0.2 pixel. Right-drag to pan; scroll to zoom.')
+        install_plot_gestures(self.canvas, mirror_parent=controls,
+                              mirror_grid=dict(row=0, column=1, sticky='e'))
+        help_tip(self.canvas.get_tk_widget(), 'Click a star; Automatic centering controls snapping. Drag its marker for exact positioning, or select it and use arrow keys for 0.2-pixel steps. Right-drag to pan; scroll to zoom.')
         self.canvas.mpl_connect('key_press_event', lambda event: self.workspace.nudge_marker(event, external=True))
         self.canvas.mpl_connect('button_press_event', self.pick)
+        self.canvas.mpl_connect('motion_notify_event', lambda event: workspace.move_marker(event, external=True))
+        self.canvas.mpl_connect('button_release_event', lambda event: workspace.release_marker(event, external=True))
+        self.canvas.mpl_connect('figure_leave_event', workspace.cancel_marker_drag)
         self.parent.bind('<Configure>', self.position, add='+')
         self.workspace.app.theme.apply_widgets(self.panel)
 
@@ -85,7 +95,8 @@ class ReferencePicker:
         self._corner_pending = None
         if not self.panel.winfo_ismapped():
             return
-        from PIL import Image, ImageDraw, ImageTk
+        from PIL import Image, ImageTk
+        from .gui_shell import rounded_card_overlay
         canvas = self.workspace.plot_canvases['selection']
         if not hasattr(canvas, 'renderer'):
             return
@@ -95,18 +106,18 @@ class ReferencePicker:
         ox = self.panel.winfo_rootx() - widget.winfo_rootx()
         oy = self.panel.winfo_rooty() - widget.winfo_rooty()
         size = 16
-        mask = Image.new('L', (size*8, size*8), 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, size*8-1, size*8-1), radius=size*4, fill=255)
-        mask = mask.resize((size*2, size*2), Image.Resampling.LANCZOS)
         colors = self.workspace.app.theme.colors
+        overlay = rounded_card_overlay(colors['surface']).resize((48,48), Image.Resampling.LANCZOS)
         for label, (right, bottom) in zip(self._corners, [(0,0), (1,0), (0,1), (1,1)]):
             x = (self.panel.winfo_width()-size)*right
             y = (self.panel.winfo_height()-size)*bottom
             xx = np.clip(((ox+x+np.arange(size)+.5)*sx).astype(int), 0, pixels.shape[1]-1)
             yy = np.clip(((oy+y+np.arange(size)+.5)*sy).astype(int), 0, pixels.shape[0]-1)
             backdrop = Image.fromarray(pixels[np.ix_(yy, xx)]).convert('RGB')
-            tile = Image.composite(Image.new('RGB', (size,size), colors['surface']), backdrop,
-                                   mask.crop((right*size, bottom*size, (right+1)*size, (bottom+1)*size)))
+            # Use exactly the card style's inset, radius and shadow. A full-size
+            # circular mask creates squared notches where it meets the edges.
+            tile = Image.alpha_composite(backdrop.convert('RGBA'),
+                overlay.crop((right*32, bottom*32, right*32+size, bottom*32+size)))
             label._corner_image = ImageTk.PhotoImage(tile, master=self.panel)
             label.configure(image=label._corner_image)
             label.place(x=x, y=y, width=size, height=size, bordermode='ignore')
@@ -166,12 +177,14 @@ class ReferencePicker:
         pass
 
     def pick(self, event):
-        if (self.workspace.busy or self.toolbar.mode or self.collapsed or
+        if (self.workspace.busy or not self.workspace.pick.get() or self.workspace.measuring()
+                or self.toolbar.mode or self.collapsed or
                 self.path != self.workspace.psf_path or event.button != 1 or
                 event.inaxes is not self.ax or event.xdata is None or event.ydata is None):
             return
         self.canvas.get_tk_widget().focus_set()
         if self.workspace.pick_existing_marker(event, external=True):
+            self.workspace.begin_marker_drag(event, external=True)
             return
         self.workspace.select_external_reference((event.xdata, event.ydata))
 

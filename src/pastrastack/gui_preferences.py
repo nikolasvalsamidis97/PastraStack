@@ -50,3 +50,33 @@ class DialogHistory:
             temporary.replace(self.path)
         except OSError:
             pass  # Unwritable preferences must not prevent scientific processing.
+
+
+def observation_directory(image, fallback):
+    """Start beside the raw observation, not inside generated result/data folders."""
+    if not image:
+        return str(fallback)
+    directory = Path(image).expanduser().resolve().parent
+    metadata = directory/'processing.json'
+    if directory.name == 'data':
+        try:
+            info = json.loads(metadata.read_text())
+            source = info.get('source')
+            if not isinstance(source, str) or source == '<array>':
+                files = info.get('source_manifest', {}).get('files', [])
+                source = files[0].get('path') if files else None
+            if source:
+                source = Path(source).expanduser()
+                if source.is_absolute():
+                    folder = source if source.is_dir() else source.parent
+                    if folder.name.casefold() == 'science':
+                        folder = folder.parent
+                    if folder.is_dir():
+                        return str(folder)
+        except (OSError, ValueError, TypeError, AttributeError, IndexError):
+            pass
+        # Reopened/moved results can retain stale original paths.
+        for ancestor in directory.parents:
+            if ancestor.name == 'PastraStack_results' or (ancestor/'batch.json').is_file():
+                return str(ancestor.parent)
+    return str(directory) if directory.is_dir() else str(fallback)

@@ -453,12 +453,14 @@ def pixel_pair_measurements(result):
     return Table(rows=rows)
 
 
-def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_scale=None, scale_only=False):
+def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_scale=None, scale_only=False,
+                      provisional=False):
     """All component pairs; PA east of north, flux ratio second/first.
 
     Fit covariance includes covariance between components. Optional scale/north
     errors are added in quadrature; calibration systematics are not included.
     """
+    scale_only = scale_only or provisional
     if not scale_only and (wcs is None or not wcs.has_celestial):
         raise PSFFitError('Calibrate this stack against Gaia or load a FITS with celestial WCS before exporting sky measurements.')
     if scale_only and calibration_scale is None:
@@ -498,7 +500,7 @@ def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_sc
         errors = np.sqrt(errors2)
         if scale_only or result.metadata.get('fake_triple'):
             values[1] = errors[1] = np.nan
-        mode = 'cluster_scale_only' if scale_only else 'celestial_wcs'
+        mode = 'provisional_pair_scale_only' if provisional else 'cluster_scale_only' if scale_only else 'celestial_wcs'
         rows.append(_pair_record(result, i, j, sep_px, values, errors, mode, bool(scale_std or north_std)))
     return Table(rows=rows)
 
@@ -534,7 +536,7 @@ def _pair_record(result, i, j, sep_px, values, errors, mode, calibration_errors)
     return row
 
 
-def reference_stars(points, *, source='', matches=None):
+def reference_stars(points, *, source='', matches=None, provisional=False):
     """Portable CSV table of measured Gaia references, with explicit origin."""
     rows = []
     for i, point in enumerate(points, 1):
@@ -544,6 +546,7 @@ def reference_stars(points, *, source='', matches=None):
                          sigma_pixel=float(point.get('sigma_px', np.nan)),
                          gaia_source_id='' if match is None else str(match['source_id']),
                          matched=match is not None,
+                         match_status='unmatched' if match is None else 'provisional' if provisional else 'matched',
                          gaia_ra_deg=np.nan if match is None else float(match['gaia_ra']),
                          gaia_dec_deg=np.nan if match is None else float(match['gaia_dec']),
                          residual_arcsec=np.nan if match is None else float(match['residual_arcsec'])))
@@ -556,7 +559,15 @@ def _identify_pairs(pairs, result, source, psf_source, system_id, system_type):
     pairs['source_file'] = str(source)
     pairs['psf_source_file'] = str(psf_source or source) if result.method == 'psf' else ''
     pairs['system_id'], pairs['system_type'] = str(system_id), str(system_type)
-    pairs['status'] = 'review' if result.metadata.get('fake_triple') or result.metadata.get('fit_quality') in ('Uncertain', 'Unreliable') else 'ok'
+    provisional = bool(np.any(pairs['calibration_mode'] == 'provisional_pair_scale_only'))
+    pairs['status'] = ('review' if provisional or result.metadata.get('fake_triple')
+                       or result.metadata.get('fit_quality') in ('Uncertain', 'Unreliable') else 'ok')
+    pairs['calibration_provisional'] = provisional
+    prefix = ''
+    if provisional:
+        prefix = ('Provisional two-star Gaia identification; mirror parity unresolved. '
+                  'Angular separation assumes the candidate identification is correct. ')
+    pairs['message'] = prefix + ' '.join(result.warnings)
     pairs['psf_x_pixel'], pairs['psf_y_pixel'] = result.psf_position
 
 
@@ -567,7 +578,7 @@ def measurement_table(result, wcs=None, *, source, system_id, system_type, psf_s
     if not system_id:
         raise PSFFitError('Enter a System ID before exporting.')
     pixels = pixel_pair_measurements(result)
-    if (wcs is not None and wcs.has_celestial) or errors.get('scale_only'):
+    if (wcs is not None and wcs.has_celestial) or errors.get('scale_only') or errors.get('provisional'):
         pairs = pair_measurements(result, wcs, **errors)
     else:
         pairs = Table(rows=[
@@ -579,7 +590,6 @@ def measurement_table(result, wcs=None, *, source, system_id, system_type, psf_s
     _identify_pairs(pairs, result, source, psf_source, system_id, system_type)
     pairs['observation_folder'] = observation_folder
     pairs['separation_std_pixel'] = pixels['separation_std_pixel']
-    pairs['message'] = ' '.join(result.warnings)
     first = ['system_id', 'observation_folder', 'system_type', 'component_1', 'component_2',
              'separation_pixel', 'separation_std_pixel']
     return pairs[first + [key for key in pairs.colnames if key not in first]]

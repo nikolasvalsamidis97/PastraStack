@@ -381,3 +381,53 @@ def test_fake_triple_rejects_bad_geometry_and_impossible_fluxes(tmp_path):
     for flux in ([1., .5, .5], [1., .6, .5], [1., .9, .15]):
         with pytest.raises(PSFFitError, match='flux'):
             _correct_fake_triple(replace(fit, amplitudes=np.array(flux)))
+
+
+def test_changed_external_psf_is_rejected_after_csv_roundtrip(tmp_path):
+    data, _, job = image_fixture(tmp_path, wide=False)
+    reference = tmp_path/'reference.fits'
+    fits.writeto(reference, data)
+    job.update(psf_source_file=str(reference), psf_stamp=file_stamp(reference))
+    save_jobs(tmp_path/'jobs.csv', [job])
+    loaded = read_jobs(tmp_path/'jobs.csv')
+    assert loaded[0]['psf_stamp'] == job['psf_stamp']
+    fits.setval(reference, 'CHANGED', value=True)
+    result = run_measurements(loaded)
+    assert result.statuses[0]['status'] == 'error'
+    assert 'PSF reference FITS changed' in result.statuses[0]['message']
+
+
+def test_provisional_calibration_survives_batch_and_exports(tmp_path):
+    from pastrastack.measurement_batch import calibration_for
+    from pastrastack.binary_psf import reference_stars, export_measurements
+    data, xy, job = image_fixture(tmp_path, wide=False)
+    header = fits.getheader(job['source_file'])
+    # Even a contradictory old celestial WCS cannot supply provisional PA.
+    header['ASTPROV'], header['ASTSCALE'] = True, .05
+    job['calibration_header'] = header.tostring(sep='\n')
+    matches = Table(rows=[dict(image_index=1, source_id='1234567890123456789',
+                              gaia_ra=20., gaia_dec=30., residual_arcsec=0.)])
+    refs = reference_stars([dict(x=10., y=20.), dict(x=30., y=40.)],
+                           matches=matches, provisional=True)
+    assert list(refs['match_status']) == ['provisional', 'unmatched']
+    job['calibration_references'] = [
+        {key: row[key].item() if hasattr(row[key], 'item') else row[key] for key in refs.colnames}
+        for row in refs]
+    save_jobs(tmp_path/'jobs.csv', [job])
+    loaded = read_jobs(tmp_path/'jobs.csv')
+    result = run_measurements(loaded)
+    row = result.measurements[0]
+    assert row['status'] == 'review' and row['calibration_provisional']
+    assert row['calibration_mode'] == 'provisional_pair_scale_only'
+    assert np.isnan(row['position_angle_deg'])
+    assert row['separation_arcsec'] == pytest.approx(.05*row['separation_pixel'])
+    assert 'candidate identification' in row['message']
+    assert result.references['match_status'][0] == 'provisional'
+    wcs, _, errors = calibration_for(job['source_file'], fits.getheader(job['source_file']),
+                                    snapshot=job['calibration_header'])
+    assert not wcs.has_celestial
+    fit = fit_system(data, 'close_binary', xy, (200.3, 190.6))
+    export_measurements(tmp_path/'export', fit, wcs, refs, system_id='candidate', **errors)
+    exported = Table.read(tmp_path/'export/binary_measurements.csv', format='ascii.csv')
+    assert exported['status'][0] == 'review'
+    assert exported['calibration_mode'][0] == 'provisional_pair_scale_only'

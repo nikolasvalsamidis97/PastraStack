@@ -6,6 +6,19 @@ from tkinter import ttk
 from .gui_tooltips import help_tip
 
 
+def rounded_card_overlay(fill, scale=3):
+    """Shared rounded face and shadow, with transparent outer corners."""
+    from PIL import Image, ImageDraw, ImageFilter
+    size = 48*scale
+    shadow = Image.new('RGBA', (size, size))
+    ImageDraw.Draw(shadow).rounded_rectangle((6*scale, 6*scale, 42*scale-1, 42*scale-1),
+                                             radius=10*scale, fill=(0, 0, 0, 200))
+    overlay = shadow.filter(ImageFilter.GaussianBlur(2.7*scale))
+    ImageDraw.Draw(overlay).rounded_rectangle((7*scale, 7*scale, 41*scale-1, 41*scale-1),
+                                              radius=9*scale, fill=fill)
+    return overlay
+
+
 class RoundedEntry(tk.Entry):
     """Native editable text and caret inside a rounded, padded field."""
     def __init__(self, parent, **options):

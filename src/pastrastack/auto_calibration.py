@@ -52,6 +52,25 @@ def _units(header):
 def _effective_header(header, path):
     header = header.copy()
     filter_value = _value(header, ('FILTER', 'FILTER1'))
+    if filter_value is None and _label(header.get('INSTRUME', '')) in ('naosconica', 'naco', 'conica'):
+        # NACO's science filter can occupy wheels 3–6. Full/empty/closed and
+        # the wheel-3 neutral density elements are not observing passbands.
+        # ESO association rules: observing/dfo/quality/NACO/pipeline/assoc_rules.html
+        bands = {}
+        for wheel in range(3, 7):
+            name = _value(header, (f'ESO INS OPTI{wheel} NAME',))
+            if name is None:
+                continue
+            label = _label(name)
+            kind = str(header.get(f'ESO INS OPTI{wheel} TYPE', 'FILTER')).strip().upper()
+            if kind != 'FILTER' or label in ('full', 'empty', 'closed', 'open', 'free', 'none'):
+                continue
+            if wheel == 3 and label in ('ndshort', 'ndlong'):
+                continue
+            bands[label] = str(name).strip()
+        if len(bands) > 1:
+            raise ValueError(f'Ambiguous NACO filter-wheel metadata: {path.name}')
+        filter_value = next(iter(bands.values()), None)
     match = re.search(r'(?:^|[_\-.])SDSS?([ugriz])(?=$|[_\-.])', path.stem, re.I)
     filename_filter = 'SDSS'+match[1].lower() if match else None
     if filter_value is not None:

@@ -57,7 +57,7 @@ def main():
         def query(*args,**kw):
             if state==3:
                 kw['cancel'].wait(5)
-            return catalogue[:2] if state==4 else catalogue
+            return catalogue[:2] if state in (4, 5) else catalogue
         def step():
             nonlocal state
             if a.busy or not a.workspace_panes.winfo_ismapped():
@@ -217,6 +217,13 @@ def main():
                 # cursor readout, row selection and Home in the rotated view.
                 a.north_button.invoke(); root.update()
                 assert a.north_up.get() and a.solution is solution
+                mirror = a.canvas._pastra_gestures.view
+                mirror.button.invoke(); root.update()
+                assert a.figure.axes[0].xaxis_inverted() and a.solution is solution
+                assert 'east right' in a.figure.axes[0].get_xlabel()
+                mirror.button.invoke(); root.update()
+                assert not a.figure.axes[0].xaxis_inverted()
+                assert 'east left' in a.figure.axes[0].get_xlabel()
                 assert a.north_button.cget('style') == 'Panel.Active.TButton'
                 view = a._view_transform.transform([row['x'], row['y']])
                 ring = next(artist for artist in a.overlays if hasattr(artist, 'get_markersize') and artist.get_markersize()==23)
@@ -283,6 +290,37 @@ def main():
                     a.save()
                 assert fits.getheader(target)['ASTNMAT']==2
                 assert fits.getheader(target)['ASTCHI2'] is None
+                # Match through the actual button path without any orientation.
+                a._orientation_hint = None
+                a._header_wcs = None
+                a.scale_hint.set(str(np.hypot(.31, .17)))
+                a.points[0]['flux'], a.points[1]['flux'] = 100., 10.
+                catalogue['phot_g_mean_mag'][:2] = [10., 12.5]
+                a.invalidate(); a.draw_stars()
+                assert 'provisional' in a.status.get()
+                state=5; a.match()
+            elif state==5:
+                assert a.solution is not None, errors
+                assert a.solution.provisional
+                assert 'PROVISIONAL' in a.report.get() and 'ambiguous' in a.report.get()
+                assert 'mirror parity is ambiguous' in a.status.get()
+                assert not a.north_up.get() and a.north_button.instate(['disabled'])
+                a.cursor_moved(SimpleNamespace(inaxes=a.figure.axes[0],xdata=50.,ydata=60.))
+                assert 'unavailable' in a.coordinates.get()
+                wcs, scale = a.measure_calibration({'path': a.current_path, 'header': a.header})
+                assert wcs is None and scale > 0
+                app.binary.current_path = a.current_path
+                binary_wcs, refs, errors_for_binary = app.binary.calibration()
+                assert not binary_wcs.has_celestial and errors_for_binary['scale_only']
+                target = folder/'provisional.fits'
+                with patch('pastrastack.gui_astrometry.filedialog.asksaveasfilename',return_value=str(target)):
+                    a.save()
+                assert fits.getheader(target)['ASTPROV']
+                a.images[str(target)]='Provisional'; a.labels['Provisional']=str(target)
+                a.selected.set('Provisional'); a.show_selected()
+                assert a._orientation_hint is None and a._header_wcs is None
+                assert a.north_button.instate(['disabled'])
+                assert float(a.scale_hint.get()) > 0
                 assert not errors,errors
                 completed.append(True);root.destroy();return
             root.after(100,step)

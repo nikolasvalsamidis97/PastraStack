@@ -20,6 +20,15 @@ def run(*command):
     subprocess.run(list(map(str, command)), check=True)
 
 
+def unregister(bundle):
+    # Launch Services returns kLSApplicationNotFoundErr for a build that was
+    # already unregistered. That is the desired state, not an install failure.
+    result = subprocess.run([LSREGISTER, '-u', str(bundle)], capture_output=True, text=True)
+    if result.returncode and '-10814' not in result.stdout + result.stderr:
+        raise subprocess.CalledProcessError(result.returncode, result.args,
+                                            output=result.stdout, stderr=result.stderr)
+
+
 def require_closed(parser):
     # Inspect executable paths, not arguments of shells or build tools.
     processes = subprocess.check_output(['ps', '-axww', '-o', 'comm='], text=True)
@@ -57,7 +66,7 @@ def main():
         old = root/'build'/name
         if old.exists():
             for bundle in bundles(old):
-                run(LSREGISTER, '-u', bundle)
+                unregister(bundle)
             hidden = old.with_name(name+'.noindex')
             if hidden.exists():
                 old.rename(hidden/('legacy-'+stamp))
@@ -94,7 +103,7 @@ def main():
     assert destination.stat().st_ino == inode
     # The distributable remains on disk; make the installed copy the registered
     # launch target instead of a build artifact with the same bundle identifier.
-    run(LSREGISTER, '-u', source)
+    unregister(source)
     run(LSREGISTER, '-f', destination)
     print(f'Installed and registered: {destination}')
 

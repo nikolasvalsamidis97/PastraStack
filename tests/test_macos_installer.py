@@ -40,6 +40,7 @@ def test_local_install_checks_for_relaunch(tmp_path, monkeypatch, running):
         return '/bin/zsh\n'
 
     monkeypatch.setattr(installer, 'run', fake_run)
+    monkeypatch.setattr(installer, 'unregister', lambda bundle: None)
     monkeypatch.setattr(installer, 'subprocess', SimpleNamespace(check_output=processes))
     if running == 'never':
         installer.main()
@@ -50,3 +51,20 @@ def test_local_install_checks_for_relaunch(tmp_path, monkeypatch, running):
     assert staged == (running != 'at_start')
     assert (destination / 'Contents/Info.plist').read_text() == ('new' if running == 'never' else 'old')
     assert not list(destination.parent.glob('.pastrastack-install-*'))
+
+
+@pytest.mark.parametrize('returncode,message,raises', [
+    (0, '', False), (1, 'failed to unregister: -10814', False),
+    (1, 'permission denied', True)])
+def test_unregister_tolerates_only_already_absent_apps(monkeypatch, returncode, message, raises):
+    import subprocess
+    script = Path(__file__).resolve().parents[1] / 'packaging/macos/install_local.py'
+    spec = importlib.util.spec_from_file_location('install_local', script)
+    installer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(installer)
+    response = SimpleNamespace(returncode=returncode, stdout='', stderr=message, args=['lsregister'])
+    monkeypatch.setattr(installer.subprocess, 'run', lambda *args, **kwargs: response)
+    if raises:
+        with pytest.raises(subprocess.CalledProcessError): installer.unregister('/example.app')
+    else:
+        installer.unregister('/example.app')

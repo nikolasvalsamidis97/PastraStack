@@ -205,6 +205,10 @@ def _quality(result, fits, core, source, error, improvements, search, clicks):
     spread = float(np.ptp([p['separation_pixel'] for p in pairs], axis=0).max())
     flux = np.array([p['brightness_ratio'] for p in pairs])
     variation = float((np.ptp(flux, axis=0)/np.median(flux, axis=0)).max())
+    if len(fits) < 2:
+        # One surviving fit cannot measure sensitivity to filtering/settings.
+        # Zero would be indistinguishable from independently stable trials.
+        spread = variation = np.nan
     snr = float(np.min(result.amplitudes / np.maximum(
         np.sqrt(np.maximum(0., result.covariance.diagonal()[::3])), 1e-20)))
     minimum = min(improvements, default=np.nan)
@@ -217,7 +221,7 @@ def _quality(result, fits, core, source, error, improvements, search, clicks):
     if len(improvements) < len(clicks)-1:
         notes.append('Simpler model comparison incomplete.')
     if len(fits) < 2:
-        notes.append('Only one trial converged.')
+        notes.append('Only one trial converged. Stability across trials is unknown.')
     elif spread > .5*core or variation > 1.:
         failures.append('Measurements vary strongly across trials.')
     elif spread > .12*core or variation > .25:

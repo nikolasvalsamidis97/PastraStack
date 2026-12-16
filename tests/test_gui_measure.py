@@ -192,13 +192,16 @@ def test_preview_bayer_and_crop_metadata_matches_prepared_grid():
 def test_live_gaia_and_cluster_calibration_only_apply_to_matching_image():
     from pastrastack.gui_plot_controls import PlotControlsMixin
     w = celestial_wcs()
-    a = SimpleNamespace(current_path='/tmp/one.fits', solution=SimpleNamespace(wcs=w),
+    a = SimpleNamespace(current_path='/tmp/one.fits', solution=SimpleNamespace(wcs=w, provisional=False, scale_arcsec=.1),
                         cluster=SimpleNamespace(applied={'/tmp/two.fits': ({}, {'calibration_scale': .12})}))
     host = SimpleNamespace(app=SimpleNamespace(astrometry=a))
     resolve = lambda p: PlotControlsMixin.measure_calibration(host, {'header': {}, 'path': p})
     assert resolve('/tmp/one.fits') == (w, None)
     assert resolve('/tmp/two.fits') == (None, .12)
     assert resolve('/tmp/other.fits') == (None, None)
+    a.solution.provisional = True
+    assert resolve('/tmp/one.fits') == (None, .1)
+    assert resolve('/tmp/two.fits') == (None, .12)
 
 
 def test_measuring_does_not_select_remove_or_nudge_science_markers():

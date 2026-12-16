@@ -398,3 +398,31 @@ def test_append_existing_measurements_and_reject_invalid_files(tmp_path):
         first, second = csv.DictReader(stream)
     assert first['system_id'] == 'alpha' and first['notes'] == ''
     assert second['notes'] == 'test, note' and second['separation_pixel'] == '10.0000'
+
+
+def test_one_surviving_trial_exports_unknown_stability(tmp_path, monkeypatch):
+    import csv
+    from pastrastack import auto_psf
+    from pastrastack.binary_psf import measurement_table, write_measurement_csv
+    original = auto_psf._fit_components
+    attempts = 0
+    def one_trial(image, components, *args, **kwargs):
+        nonlocal attempts
+        if len(components) == 2:
+            attempts += 1
+            if attempts > 1:
+                raise PSFFitError('Rejected trial for this regression case.')
+        return original(image, components, *args, **kwargs)
+    monkeypatch.setattr(auto_psf, '_fit_components', one_trial)
+    image, xy, _, ref = scene()
+    result = fit_binary(image, xy, ref, automatic=True)
+    assert result.metadata['successful_trials'] == 1
+    assert result.metadata['fit_quality'] == 'Uncertain'
+    assert np.isnan(result.metadata['separation_range_pixel'])
+    assert np.isnan(result.metadata['flux_ratio_range_fraction'])
+    assert 'stability across trials is unknown' in result.metadata['quality_notes'].lower()
+    table = measurement_table(result, system_id='one_trial', system_type='Close binary', source='stack.fits')
+    path = tmp_path/'measurements.csv'; write_measurement_csv(path, table)
+    with path.open() as stream: row = next(csv.DictReader(stream))
+    assert row['separation_range_pixel'] == row['flux_ratio_range_fraction'] == ''
+    assert row['status'] == 'review'

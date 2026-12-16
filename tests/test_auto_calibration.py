@@ -11,6 +11,48 @@ from pastrastack.auto_calibration import _automatic_calibration
 from test_pipeline import star
 
 
+@pytest.mark.parametrize('wheel,band', [(4, 'Ks'), (5, 'NB_2.12'), (6, 'H')])
+def test_naco_filter_wheels_are_used_without_guessing_from_object_name(wheel, band):
+    from pastrastack.auto_calibration import _effective_header
+    from pastrastack.scale_calibration import context
+    header = fits.Header({'INSTRUME': 'NAOS+CONICA', 'OBJECT': 'V372_Pup_AB_Ks',
+        'HIERARCH ESO INS OPTI3 NAME': 'ND_Short', 'HIERARCH ESO INS OPTI3 TYPE': 'FILTER',
+        'HIERARCH ESO INS OPTI4 NAME': 'empty', 'HIERARCH ESO INS OPTI5 NAME': 'empty',
+        'HIERARCH ESO INS OPTI6 NAME': 'closed', f'HIERARCH ESO INS OPTI{wheel} TYPE': 'FILTER'})
+    header[f'ESO INS OPTI{wheel} NAME'] = band
+    result = _effective_header(header, Path('GJ2060_AB_01.fits'))
+    assert result['FILTER'] == band and 'FILTER' not in header
+    assert context(header)['filter'] == band
+    header['FILTER'] = 'explicit'
+    assert _effective_header(header, Path('image.fits'))['FILTER'] == 'explicit'
+
+
+def test_naco_missing_and_conflicting_wheels_do_not_invent_a_band():
+    from pastrastack.auto_calibration import _effective_header
+    header = fits.Header({'INSTRUME': 'NAOS+CONICA', 'HIERARCH ESO INS OPTI3 NAME': 'Full',
+                          'HIERARCH ESO INS OPTI4 NAME': 'empty', 'HIERARCH ESO INS OPTI6 NAME': 'closed'})
+    assert 'FILTER' not in _effective_header(header, Path('image.fits'))
+    header['ESO INS OPTI4 NAME'], header['ESO INS OPTI6 NAME'] = 'Ks', 'H'
+    with pytest.raises(ValueError, match='Ambiguous NACO'):
+        _effective_header(header, Path('image.fits'))
+    header['INSTRUME'] = 'different instrument'
+    assert 'FILTER' not in _effective_header(header, Path('image.fits'))
+
+
+def test_saved_naco_sidecar_rejects_a_different_psf_band(tmp_path):
+    from pastrastack.measurement_batch import psf_filter, check_psf_filters
+    from pastrastack.binary_psf import PSFFitError
+    directory = tmp_path/'data'; directory.mkdir()
+    path = directory/'stack_0_5.fits'
+    fits.writeto(path, np.ones((10, 10)))
+    (directory/'processing.json').write_text('{}')
+    fits.Header({'INSTRUME': 'NAOS+CONICA', 'HIERARCH ESO INS OPTI6 NAME': 'H',
+                 'HIERARCH ESO INS OPTI6 TYPE': 'FILTER', 'OBJECT': 'V372_Pup_AB_Ks'}).totextfile(directory/'observation_header.txt')
+    assert psf_filter(path, fits.getheader(path)) == 'H'
+    with pytest.raises(PSFFitError, match='H.*Ks'):
+        check_psf_filters(psf_filter(path, fits.getheader(path)), 'Ks')
+
+
 def write(path, data, **header):
     fits.writeto(path, np.asarray(data), fits.Header(header))
     return path

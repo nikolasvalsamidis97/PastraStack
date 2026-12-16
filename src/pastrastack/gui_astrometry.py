@@ -16,7 +16,7 @@ from .gui_worker import stack_display_label
 
 
 _PAIR_WITHOUT_WCS = (
-    'Two-star Gaia matching needs FITS orientation and scale. '
+    'Two-star Gaia matching needs a known pixel scale. '
     'Select at least three Gaia stars or use Cluster pixel scale for angular separations.'
 )
 
@@ -118,7 +118,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.pick = tk.BooleanVar(value=True)
         self.removing_stars = False
         self.pick_button = help_tip(ttk.Checkbutton(actions, text='Select stars', variable=self.pick, command=self.select_mode),
-                                   'Click at least two isolated stars. Two-star matching requires FITS orientation and scale; three or more allow a blind pattern search. Centres are fitted locally. After matching, select a green circle or a list row to highlight it and enable coordinate copying. Use Remove stars to remove candidates. Six or more stars are recommended. Right-drag to pan and scroll to zoom without changing star selections.')
+                                   'Click at least two isolated stars. With a known scale, two-star matching compares separation and relative brightness; without FITS orientation the identification is provisional and mirror parity remains ambiguous. Three or more allow a blind pattern search. Centres are fitted locally. After matching, select a green circle or a list row to highlight it and enable coordinate copying. Use Remove stars to remove candidates. Six or more stars are recommended. Right-drag to pan and scroll to zoom without changing star selections.')
         self.pick_button.grid(row=0,column=0,sticky='ew',padx=(0,4),pady=3)
         self.find_button = ttk.Button(actions, text='Find Stars', command=self.find_stars)
         self.find_button.grid(row=1,column=0,sticky='ew',padx=(0,4),pady=3)
@@ -151,6 +151,10 @@ class AstrometryWorkspace(PlotControlsMixin):
                  lambda: self.coordinates.get()+'\nCursor position in ICRS: RA in hours:minutes:seconds and declination in degrees:minutes:seconds. '
                  'Uses the fitted observation-epoch solution, or the image’s celestial FITS WCS. '
                  'x/y are zero-based output pixels.').grid(row=0, column=0, sticky='ew')
+        from .gui_plot_gestures import install_plot_gestures
+        install_plot_gestures(self.canvas, mirror_parent=viewer_actions,
+                              mirror_grid=dict(row=0, column=3, sticky='e', padx=(8, 0)))
+        self.canvas._pastra_gestures.view.on_mirror = self.update_orientation
         plot_settings = Card(left,padding=16)
         plot_settings._appearance_surface = True
         plot_settings.grid(row=1,column=0,sticky='ew',pady=(24,0))
@@ -297,7 +301,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.update_coordinates()
         self.status.set('Select at least two isolated stars, preferably six or more, then Match Gaia.'
                         if self._orientation_hint is not None else
-                        'Select at least three Gaia stars. For sparse fields, use Cluster pixel scale.')
+                        'Select two stars with a known pixel scale for a provisional match, or at least three for a blind match.')
         self.apply_theme()
 
         self.cluster.selected()
@@ -440,7 +444,7 @@ class AstrometryWorkspace(PlotControlsMixin):
     def update_orientation(self, *, reset=False):
         """Change only the artist transform; all science/clicks use stack pixels."""
         from matplotlib.transforms import Affine2D
-        wcs = self.solution.wcs if self.solution is not None else self._header_wcs
+        wcs = self.solution.celestial_wcs if self.solution is not None else self._header_wcs
         if wcs is None:
             self.north_up.set(False)
         transform = Affine2D()
@@ -460,7 +464,8 @@ class AstrometryWorkspace(PlotControlsMixin):
         ax = self.figure.axes[0]
         self.artists[0].set_transform(transform + ax.transData)
         active = self.north_up.get()
-        ax.set_xlabel('View x (pixels · east left)' if active else 'Stack x (pixels)')
+        east = 'right' if self.canvas._pastra_gestures.view.mirrored else 'left'
+        ax.set_xlabel(f'View x (pixels · east {east})' if active else 'Stack x (pixels)')
         ax.set_ylabel('View y (pixels · north up)' if active else 'Stack y (pixels)')
         set_button_active(self.north_button, active)
         self.update_copy_buttons()
@@ -534,13 +539,17 @@ class AstrometryWorkspace(PlotControlsMixin):
 
     def _pair_guidance(self):
         from .gui_measure import separation
-        scale = self._cluster_scale()
-        if scale is None:
+        value = getattr(self, 'scale_hint', None)
+        try:
+            scale = float(value.get()) if value is not None and value.get().strip() else self._cluster_scale()
+        except (ValueError, TypeError):
+            scale = None
+        if scale is None or not np.isfinite(scale) or scale <= 0:
             return '2 stars selected · ' + _PAIR_WITHOUT_WCS
         pixels, arcsec = separation([(p['x'], p['y']) for p in self.points], scale=scale)
-        return (f'Marker separation {pixels:.2f} px ≈ {arcsec:.3f}″ using the cluster scale. '
-                'Use PSF fit for a fitted separation. Two-star Gaia matching still needs '
-                'a FITS orientation and two distinct catalogue sources.')
+        return (f'Marker separation {pixels:.2f} px ≈ {arcsec:.3f}″ using the known scale. '
+                'Match Gaia compares separation and relative brightness. Without FITS orientation, '
+                'the match is provisional and mirror parity remains ambiguous.')
 
     def draw_stars(self):
         for artist in self.overlays:
@@ -629,7 +638,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.update_coordinates()
 
     def update_coordinates(self):
-        wcs = self.solution.wcs if self.solution is not None else self._header_wcs
+        wcs = self.solution.celestial_wcs if self.solution is not None else self._header_wcs
         if self._cursor_xy is None:
             self.coordinates.set('ICRS: move the pointer over the image.' if wcs is not None else
                                  'ICRS unavailable — match Gaia to calibrate this image.')
@@ -659,7 +668,8 @@ class AstrometryWorkspace(PlotControlsMixin):
 
     def update_copy_buttons(self):
         self.north_button.configure(state='normal' if not self.busy and self.data is not None
-                                    and (self.solution is not None or self._header_wcs is not None) else 'disabled')
+                                    and ((self.solution is not None and not self.solution.provisional) or
+                                         (self.solution is None and self._header_wcs is not None)) else 'disabled')
         enabled = self.solution is not None and not self.busy and self._selected_match is not None
         self.copy_coords_button.configure(state='normal' if enabled else 'disabled')
         self.refresh_copy_buttons()
@@ -710,14 +720,14 @@ class AstrometryWorkspace(PlotControlsMixin):
         try:
             if len(self.points)<2:
                 raise CalibrationError('Select at least two well-separated stars first.')
-            if len(self.points)==2 and self._orientation_hint is None:
-                raise CalibrationError(self._pair_guidance())
             if not self.date.get().strip():
                 raise CalibrationError('The header has no observation date. Enter the UTC date first.')
             date=Time(self.date.get().strip()).utc.isot
             field=self.field.get()
             radius,magnitude=float(self.radius.get()),float(self.magnitude.get())
             scale=float(self.scale_hint.get()) if self.scale_hint.get().strip() else None
+            if len(self.points)==2 and self._orientation_hint is None and (scale is None or not np.isfinite(scale) or scale <= 0):
+                raise CalibrationError(self._pair_guidance())
         except (ValueError,TypeError) as exc:
             messagebox.showerror('Cannot match Gaia', str(exc), parent=self.app.root)
             return
@@ -774,11 +784,16 @@ class AstrometryWorkspace(PlotControlsMixin):
                                 f"{row['gaia_ra']:.8f}",f"{row['gaia_dec']:.8f}",f"{row['residual_arcsec']:.4f}"))
                         self.lookup_identifiers(r)
                         center=r.wcs.pixel_to_world((self.data.shape[1]-1)/2,(self.data.shape[0]-1)/2)
-                        self.report.set(f'Scale: {r.scale_arcsec:.6f} ± {r.scale_std:.6f} arcsec/pixel   |   '
-                                        f'North: {r.north_deg:.4f}° ± {r.north_std:.4f}°   |   '
-                                        f'{len(r.matches)} matches · '+
-                                        ('two-star fit (no independent residual check)\n' if len(r.matches)==2 else f'RMS {r.rms_arcsec:.4f} arcsec\n')+
-                                        f'Centre RA {center.ra.deg:.8f}°, Dec {center.dec.deg:.8f}°')
+                        if r.provisional:
+                            self.report.set(f'PROVISIONAL · 2 Gaia candidates · mirror parity ambiguous\n'
+                                            f'Scale: {r.scale_arcsec:.6f} ± {r.scale_std:.6f} arcsec/pixel (conditional)\n'
+                                            'North and full sky mapping require another reference. No independent residual check.')
+                        else:
+                            self.report.set(f'Scale: {r.scale_arcsec:.6f} ± {r.scale_std:.6f} arcsec/pixel   |   '
+                                            f'North: {r.north_deg:.4f}° ± {r.north_std:.4f}°   |   '
+                                            f'{len(r.matches)} matches · '+
+                                            ('two-star fit (no independent residual check)\n' if len(r.matches)==2 else f'RMS {r.rms_arcsec:.4f} arcsec\n')+
+                                            f'Centre RA {center.ra.deg:.8f}°, Dec {center.dec.deg:.8f}°')
                         self.status.set(' '.join(r.warnings))
                         self.draw_stars()
                         self.save_button.configure(state='normal')
@@ -844,7 +859,8 @@ class AstrometryWorkspace(PlotControlsMixin):
             return
         try:
             table = reference_stars(self.points, source=self.current_path,
-                matches=None if self.solution is None else self.solution.matches)
+                matches=None if self.solution is None else self.solution.matches,
+                provisional=self.solution is not None and self.solution.provisional)
             table.write(target, format='ascii.csv', overwrite=False)
             self.status.set(f'Saved reference-star coordinates: {target}')
         except (OSError, ValueError) as exc:

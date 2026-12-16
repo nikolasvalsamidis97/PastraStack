@@ -2,12 +2,14 @@
 from pathlib import Path
 import os
 import platform
+import runpy
 import tomllib
 from PyInstaller.utils.hooks import copy_metadata, collect_data_files
 from macholib.MachO import MachO
 from macholib.mach_o import LC_BUILD_VERSION, LC_VERSION_MIN_MACOSX
 
 root = Path(SPECPATH).parents[1]
+runpy.run_path(str(root/'packaging/write_build_info.py'))
 version = tomllib.loads((root/'pyproject.toml').read_text())['project']['version']
 signing_identity = os.environ.get('PASTRASTACK_SIGNING_IDENTITY')
 datas = [(str(root / 'LICENSE'), 'licenses/pastrastack')]

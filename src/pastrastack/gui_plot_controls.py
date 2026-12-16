@@ -187,7 +187,8 @@ class PlotControlsMixin:
         if path and astrometry is not None:
             current = getattr(astrometry, 'current_path', None)
             if current and Path(path).resolve() == Path(current).resolve() and astrometry.solution is not None:
-                return astrometry.solution.wcs, None
+                solution = astrometry.solution
+                return (None, solution.scale_arcsec) if solution.provisional else (solution.wcs, None)
             for target, (_, errors) in astrometry.cluster.applied.items():
                 if Path(path).resolve() == Path(target).resolve():
                     return None, errors['calibration_scale']
@@ -250,11 +251,11 @@ class PlotControlsMixin:
             self.black_slider.set(low)
             self.white_slider.set(high)
             groups = []
+            if not hasattr(self, '_percentile_cache'):
+                from .gui_percentiles import DisplayPercentiles
+                self._percentile_cache = DisplayPercentiles()
             for data, artists in self.display_groups():
-                finite = data.compressed()
-                if not finite.size:
-                    raise ValueError('The displayed stack contains no finite pixels.')
-                groups.append((artists, np.percentile(finite, [low, high])))
+                groups.append((artists, self._percentile_cache.percentile(data, [low, high])))
             self._display_levels = groups
             self._display_percentiles = (low, high)
             self.levels = groups[0][1]
@@ -263,6 +264,8 @@ class PlotControlsMixin:
             if histogram is not None and histogram.window.winfo_exists():
                 if histogram._source_id != id(self.display_groups()[0][0]):
                     histogram.refresh()
+                else:
+                    histogram.sync_levels()
         except ValueError as exc:
             messagebox.showerror('Check display levels', str(exc), parent=self.root)
 

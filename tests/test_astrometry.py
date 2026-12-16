@@ -388,7 +388,7 @@ def test_two_star_match_refuses_unknown_orientation_and_ambiguous_pairs():
     from pastrastack.astrometry import header_orientation_hint
     from astropy.table import vstack
     center,w,points,t=field(n=2,noise=0)
-    with pytest.raises(CalibrationError,match='needs approximate FITS orientation'):
+    with pytest.raises(CalibrationError,match='needs a known pixel scale'):
         solve_astrometry(points,t,center,'2026-03-20',(256,320))
     hint=header_orientation_hint(w.to_header())
     duplicate=catalogue(w.pixel_to_world(points[:,0]+40,points[:,1]+30))
@@ -505,3 +505,92 @@ def test_gaia_focus_requires_four_clicks_and_full_footprint(monkeypatch, count, 
     with pytest.raises(gaia.NoPatternMatch, match='wide search failed'):
         gaia.match_gaia(points[:count], center, '2026-03-20', (256, 320), 30, 18)
     assert calls == expected
+
+
+@pytest.mark.parametrize('parity', [-1, 1])
+def test_provisional_pair_retains_both_mirrors_and_saves_no_default_sky(parity, tmp_path):
+    from astropy.wcs import WCS
+    from pastrastack.astrometry import header_orientation_hint
+    from pastrastack.gui_measure import header_calibration
+    center, w, points, t = field(parity=parity, n=2, noise=0)
+    t['phot_g_mean_mag'] = [10., 12.]
+    result = solve_astrometry(points, t, center, '2026-03-20', (256, 320),
+                              scale_hint=.4, fluxes=[100., 100.*10**(-.8)])
+    assert result.provisional and result.celestial_wcs is None
+    assert result.scale_arcsec == pytest.approx(.4, rel=1e-5)
+    assert result.alternate_wcs is not None
+    expected = SkyCoord(t['ra'], t['dec'], unit='deg')
+    for candidate in (result.wcs, result.alternate_wcs):
+        assert max(candidate.pixel_to_world(*points.T).separation(expected).arcsec) < 1e-5
+    assert result.wcs.pixel_to_world(0, 0).separation(result.alternate_wcs.pixel_to_world(0, 0)).arcsec > 1
+    assert any('mirror parity is ambiguous' in x for x in result.warnings)
+    assert any('relative brightness: image 2.00, Gaia G 2.00' in x for x in result.warnings)
+    source = tmp_path/'source.fits'
+    # Export must remove an old primary WCS, even if the caller ignored it.
+    fits.writeto(source, np.zeros((256, 320)), w.to_header())
+    saved = save_solution(source, result)
+    h = fits.getheader(saved)
+    assert h['ASTPROV'] and h['ASTMODE'] == 'SCALE' and h['ASTPAR'] == 0
+    assert h['ASTNORTH'] is None and h['ASTCHI2'] is None
+    assert not WCS(h).has_celestial
+    assert WCS(h, key='A').has_celestial and WCS(h, key='B').has_celestial
+    assert header_orientation_hint(h) is None
+    assert header_calibration(h)[0] is None
+    assert header_calibration(h)[1] == pytest.approx(.4, rel=1e-5)
+    from pastrastack.measurement_batch import calibration_for
+    loaded_wcs, refs, errors = calibration_for(saved, h)
+    assert not loaded_wcs.has_celestial
+    assert errors['provisional'] and errors['scale_only']
+    assert list(refs['match_status']) == ['provisional', 'provisional']
+
+
+def test_provisional_pair_compares_all_sources_and_brightness_assignments():
+    from pastrastack.astrometry import match_stars
+    points = [[0., 0.], [10., 0.]]
+    # The first pair has the right separation but incompatible contrast.
+    plane = [[0., 0.], [0., 10.], [50., 50.], [60., 50.]]
+    pairs, _ = match_stars(points, plane, scale_hint=1., fluxes=[100., 10.],
+                           magnitudes=[12., 12.1, 10., 12.5])
+    np.testing.assert_array_equal(pairs, [[0, 2], [1, 3]])
+    pairs, _ = match_stars(points, plane, scale_hint=1., fluxes=[10., 100.],
+                           magnitudes=[12., 12.1, 10., 12.5])
+    np.testing.assert_array_equal(pairs, [[0, 3], [1, 2]])
+    with pytest.raises(CalibrationError, match='Ambiguous provisional'):
+        match_stars(points, plane, scale_hint=1., fluxes=[100., 10.],
+                    magnitudes=[10., 12.5, 10., 12.5])
+    # Even one pair is ambiguous if its brightness cannot distinguish endpoints.
+    with pytest.raises(CalibrationError, match='brightness assignments'):
+        match_stars(points, plane[:2], scale_hint=1., fluxes=[100., 100.], magnitudes=[10., 10.1])
+
+
+@pytest.mark.parametrize('flux', [None, [0., 1.], [np.nan, 1.], [np.inf, 1.], [-1., 1.]])
+def test_provisional_pair_requires_measured_brightness(flux):
+    from pastrastack.astrometry import match_stars
+    with pytest.raises(CalibrationError, match='brightness measurements'):
+        match_stars([[0., 0.], [10., 0.]], [[0., 0.], [0., 10.]], scale_hint=1.,
+                    fluxes=flux, magnitudes=[10., 12.5])
+
+
+@pytest.mark.parametrize('scale,mag', [(2., 12.5), (1., 14.)])
+def test_provisional_pair_does_not_fall_back_after_mismatch(scale, mag):
+    center, _, points, t = field(n=2, noise=0)
+    t['phot_g_mean_mag'] = [10., mag]
+    with pytest.raises(CalibrationError, match='No provisional two-star'):
+        solve_astrometry(points, t, center, '2026-03-20', (256, 320),
+                         scale_hint=.4*scale, fluxes=[100., 10.])
+
+
+@pytest.mark.parametrize('relaxed', [False, True])
+def test_hip28719_does_not_match_unrelated_gaia_pairs(relaxed):
+    from pathlib import Path
+    # Actual stack centroids/fluxes; the observation epoch is missing. These
+    # are explicit trial epochs, never an inferred date from file creation.
+    validation = Path(__file__).resolve().parents[1]/'validation'
+    name = 'hip28719-gaia-relaxed.ecsv' if relaxed else 'hip28719-gaia.ecsv'
+    table = Table.read(validation/name)
+    center = SkyCoord(90.9969755486, -35.1184586263, unit='deg')
+    points = [[74.66476925134306, 76.32381604774136], [84.16404527557945, 110.55353888502316]]
+    for epoch in ('2000-01-01', '2016-01-01', '2026-01-01'):
+        with pytest.raises(CalibrationError, match='No provisional two-star.*1.081 arcsec'):
+            solve_astrometry(points, table, center, epoch, (171, 176), scale_hint=.030433588,
+                             fluxes=[122200.81629552513, 397.34263174148055], relaxed=relaxed)

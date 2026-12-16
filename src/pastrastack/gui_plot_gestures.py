@@ -4,7 +4,7 @@ import numpy as np
 
 
 class PlotGestures:
-    def __init__(self, canvas):
+    def __init__(self, canvas, mirror_parent=None, mirror_grid=None):
         from .gui_navigation_raster import NavigationRaster
         self.canvas = canvas
         self._raster = NavigationRaster()
@@ -13,7 +13,9 @@ class PlotGestures:
         self._tk9 = self._widget is not None and int(str(self._widget.tk.call('package', 'present', 'Tk')).split('.')[0]) >= 9
         self._touchpad_binding = (self._widget.bind('<TouchpadScroll>', self._touchpad, add='+')
                                   if self._tk9 and not self._widget.bind('<TouchpadScroll>') else None)
-        self._draw_timer = self._finish_timer = None
+        from .gui_plot_view import PlotView
+        self.view = PlotView(canvas, self._widget, mirror_parent, mirror_grid)
+        self._draw_timer = self._finish_timer = self._view_draw_timer = None
         self._pending_axes = set()
         self.connections = [canvas.mpl_connect(name, callback) for name, callback in (
             ('button_press_event', self.press), ('button_release_event', self.release),
@@ -22,7 +24,19 @@ class PlotGestures:
 
     def _drawn(self, event):
         if event.canvas is self.canvas:
+            if self.view.sync():
+                # Tk's current idle draw still owns its pending-draw token.
+                # Schedule after it returns, or a rebuilt mirrored image can
+                # retain the old visible pixels until the next interaction.
+                if self._widget is None:
+                    self.canvas.draw_idle()
+                elif self._view_draw_timer is None:
+                    self._view_draw_timer = self._widget.after_idle(self._redraw_view)
             self._raster.prepare(self.canvas.figure)
+
+    def _redraw_view(self):
+        self._view_draw_timer = None
+        self.canvas.draw_idle()
 
     def _touchpad(self, event):
         # Tk 9 sends precise devices (trackpads/Magic Mouse) as a separate
@@ -103,10 +117,10 @@ class PlotGestures:
                 except TclError:
                     pass  # The canvas may already be inside its Destroy event.
                 self._touchpad_binding = None
-            for timer in (self._draw_timer, self._finish_timer):
+            for timer in (self._draw_timer, self._finish_timer, self._view_draw_timer):
                 if timer is not None:
                     self._widget.after_cancel(timer)
-        self._draw_timer = self._finish_timer = None
+        self._draw_timer = self._finish_timer = self._view_draw_timer = None
         self._pending_axes.clear()
 
     def press(self, event):
@@ -152,7 +166,8 @@ class PlotGestures:
             native = getattr(event, 'guiEvent', None)
             if native is not None and hasattr(native, 'delta'):
                 step = native.delta
-        factor = 1.2 ** -np.clip(step, -10, 10)
+        self.view.clamp(ax)
+        factor = self.view.zoom_factor(ax, 1.2 ** -np.clip(step, -10, 10))
         if ax.name == '3d':
             for get, set_ in ((ax.get_xlim3d, ax.set_xlim3d), (ax.get_ylim3d, ax.set_ylim3d),
                               (ax.get_zlim3d, ax.set_zlim3d)):
@@ -172,7 +187,7 @@ class PlotGestures:
         self._request_draw(ax)
 
 
-def install_plot_gestures(canvas):
+def install_plot_gestures(canvas, *, mirror_parent=None, mirror_grid=None):
     if not hasattr(canvas, '_pastra_gestures'):
-        canvas._pastra_gestures = PlotGestures(canvas)
+        canvas._pastra_gestures = PlotGestures(canvas, mirror_parent, mirror_grid)
     return canvas._pastra_gestures

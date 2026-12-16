@@ -49,8 +49,10 @@ class ClusterCalibration:
         o = self.owner
         if o.busy:
             return
+        from .gui_preferences import observation_directory
+        target = self.target if o.current_path == self.cluster_path else o.current_path
         path = filedialog.askopenfilename(parent=o.root, title='Open stacked cluster FITS',
-            initialdir=Path(o.current_path).parent if o.current_path else None,
+            initialdir=observation_directory(target, o.app.history.start('input')),
             filetypes=[('FITS images', '*.fits *.fit *.fts')])
         if path:
             target = self.target if o.current_path == self.cluster_path else o.current_path

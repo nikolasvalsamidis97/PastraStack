@@ -134,9 +134,42 @@ def test_pair_guidance_after_scale_transfer():
     w.cluster.applied['test'] = (None, dict(calibration_scale=.030433588))
     message = w._pair_guidance()
     assert '35.46 px' in message and '1.079″' in message
-    assert 'FITS orientation' in message
+    assert 'provisional' in message and 'mirror parity' in message
     w.cluster.applied.clear()
     w.header.update(ASTMODE='SCALE', ASTSCALE=.030433588)
     assert w._pair_guidance() == message
     w.header['ASTSCALE'] = 'invalid'
     assert w._cluster_scale() is None
+
+
+def test_cluster_dialog_starts_in_observation_not_generated_data(tmp_path):
+    import json
+    from pastrastack.gui_preferences import observation_directory
+    observation=tmp_path/'observations'; observation.mkdir()
+    data=observation/'PastraStack_results'/'target_hash'/'data'; data.mkdir(parents=True)
+    stack=data/'stack_auto.fits'; stack.touch()
+    source=observation/'target.fits'; source.touch()
+    metadata=data/'processing.json'
+    metadata.write_text(json.dumps({'source':str(source)}))
+    assert observation_directory(stack,tmp_path) == str(observation)
+    metadata.write_text(json.dumps({'source':'/missing/moved/target.fits'}))
+    assert observation_directory(stack,tmp_path) == str(observation)
+    metadata.write_text('{bad json')
+    assert observation_directory(stack,tmp_path) == str(observation)
+    assert observation_directory(observation/'cluster.fits',tmp_path) == str(observation)
+    assert observation_directory(None,tmp_path) == str(tmp_path)
+
+
+def test_cluster_dialog_uses_remembered_target_when_another_cluster_is_open(tmp_path):
+    from unittest.mock import patch
+    from pastrastack.gui_scale_calibration import ClusterCalibration
+    target_dir=tmp_path/'target'; target_dir.mkdir()
+    cluster_dir=tmp_path/'elsewhere'; cluster_dir.mkdir()
+    picker=object.__new__(ClusterCalibration)
+    picker.target=str(target_dir/'image.fits')
+    picker.cluster_path=str(cluster_dir/'cluster.fits')
+    picker.owner=SimpleNamespace(busy=False,root=None,current_path=picker.cluster_path,
+                                 app=SimpleNamespace(history=SimpleNamespace(start=lambda _:str(tmp_path))))
+    with patch('pastrastack.gui_scale_calibration.filedialog.askopenfilename',return_value='') as dialog:
+        picker.open_cluster()
+    assert dialog.call_args.kwargs['initialdir'] == str(target_dir)

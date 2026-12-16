@@ -85,6 +85,17 @@ def main():
         np.testing.assert_allclose(b.points['A'], old+[.2,0])
         b.nudge_marker(SimpleNamespace(key='left'))
         np.testing.assert_allclose(b.points['A'], old)
+        view = b.plot_canvases['selection']._pastra_gestures.view
+        view.button.invoke(); root.update()
+        assert view.button.cget('text') == 'Mirror: on'
+        assert view.button.cget('style') == 'Panel.Active.TButton'
+        assert b.selection_ax.xaxis_inverted()
+        b.nudge_marker(SimpleNamespace(key='left'))
+        np.testing.assert_allclose(b.points['A'], old+[.2,0])
+        b.nudge_marker(SimpleNamespace(key='right'))
+        np.testing.assert_allclose(b.points['A'], old)
+        view.button.invoke(); root.update()
+        assert not b.selection_ax.xaxis_inverted()
         b.active_marker = 'PSF reference'; b.draw_markers()
         assert len(b.plot_tabs.tabs()) == 4
         assert str(b.plot_pages['selection']) not in b.plot_tabs.tabs()
@@ -163,6 +174,41 @@ def main():
         with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=''):
             b.open_psf()
         assert b.points['PSF reference'] == reference_xy
+        components = {key: b.points[key] for key in ('A', 'B')}
+        b.change_reference_button.invoke(); root.update()
+        assert b.role.get() == 'PSF reference' and not picker.collapsed
+        assert all(b.points[key] == value for key, value in components.items())
+        # Native canvas callbacks exercise drag wiring, including mirrored views.
+        from matplotlib.backend_bases import MouseEvent
+        def drag_marker(canvas, ax, point, offset):
+            for name, position in [('button_press_event', point),
+                                   ('motion_notify_event', np.array(point)+offset),
+                                   ('button_release_event', np.array(point)+offset)]:
+                canvas.callbacks.process(name, MouseEvent(name, canvas, *ax.transData.transform(position), button=1))
+        target_canvas = b.plot_canvases['selection']
+        target_canvas._pastra_gestures.view.button.invoke(); root.update()
+        drag_marker(target_canvas, b.selection_ax, components['A'], [1.2, -.8])
+        np.testing.assert_allclose(b.points['A'], np.array(components['A'])+[1.2, -.8], atol=1e-8)
+        assert b._marker_drag is None and b.points['B'] == components['B']
+        drag_marker(target_canvas, b.selection_ax, b.points['A'], [-1.2, .8])
+        target_canvas._pastra_gestures.view.button.invoke(); root.update()
+        picker.canvas._pastra_gestures.view.button.invoke(); root.update()
+        drag_marker(picker.canvas, picker.ax, reference_xy, [1.5, 1.])
+        np.testing.assert_allclose(b.points['PSF reference'], np.array(reference_xy)+[1.5, 1.], atol=1e-8)
+        drag_marker(picker.canvas, picker.ax, b.points['PSF reference'], [-1.5, -1.])
+        picker.canvas._pastra_gestures.view.button.invoke(); root.update()
+        # A new reference file and star keep target markers and the target view.
+        another = folder/'another_reference.fits'
+        fits.writeto(another, reference_image, reference_header)
+        for path in (another, external):
+            target_view = (b.selection_ax.get_xlim(), b.selection_ax.get_ylim())
+            with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=str(path)):
+                picker.change_file_button.invoke()
+            assert 'PSF reference' not in b.points
+            np.testing.assert_allclose([b.points['A'], b.points['B']], list(components.values()), atol=1e-8)
+            np.testing.assert_allclose([b.selection_ax.get_xlim(), b.selection_ax.get_ylim()], target_view)
+            picker.pick(SimpleNamespace(button=1, inaxes=picker.ax, xdata=42.3, ydata=51.2))
+        reference_xy = b.points['PSF reference']
         b.set_busy(True); picker.pick(SimpleNamespace(button=1, inaxes=picker.ax, xdata=5, ydata=5))
         assert b.points['PSF reference'] == reference_xy
         b.set_busy(False)

@@ -116,16 +116,8 @@ class ObservationTheme:
             draw.rounded_rectangle(tuple(int(x*scale) for x in coords), radius=radius*scale,
                                    fill=color,outline=outline,width=scale)
         if kind=='card':
-            from PIL import ImageFilter
-            shadow = Image.new('RGBA', im.size)
-            # Symmetric bounds (including the last raster pixel) give every
-            # edge the same seven-pixel fade, with no offset drop shadow.
-            ImageDraw.Draw(shadow).rounded_rectangle((6*scale,6*scale,(width-6)*scale-1,(height-6)*scale-1),
-                                                     radius=10*scale, fill=(0,0,0,200))
-            shadow = shadow.filter(ImageFilter.GaussianBlur(2.7*scale))
-            im = Image.alpha_composite(im.convert('RGBA'), shadow)
-            ImageDraw.Draw(im).rounded_rectangle((7*scale,7*scale,(width-7)*scale-1,(height-7)*scale-1),
-                                                 radius=9*scale, fill=fill)
+            from .gui_shell import rounded_card_overlay
+            im = Image.alpha_composite(im.convert('RGBA'), rounded_card_overlay(fill, scale))
         elif kind in ('scroll_track_h','scroll_track_v'):
             from PIL import ImageFilter
             shadow = Image.new('RGBA', im.size)

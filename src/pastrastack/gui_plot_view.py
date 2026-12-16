@@ -36,10 +36,12 @@ class PlotView:
             from tkinter import ttk
             from .gui_tooltips import help_tip
             if mirror_parent is None:
-                mirror_parent = ttk.Frame(widget.master, padding=(4, 4), style='Panel.TFrame')
+                # This footer shares scarce height with the image on small
+                # displays. Keep it as compact as a native plot toolbar.
+                mirror_parent = ttk.Frame(widget.master, padding=(4, 0), style='Panel.TFrame')
                 mirror_parent.pack(side='bottom', fill='x',
                                    **({'before': widget} if widget.winfo_manager() == 'pack' else {}))
-            self.button = help_tip(ttk.Button(mirror_parent, text='Mirror', style='Panel.TButton',
+            self.button = help_tip(ttk.Button(mirror_parent, text='Mirror', style='Panel.TButton', padding=(10, 0),
                                               command=self.toggle_mirror),
                 'Mirror the image x axis for display only. Markers follow the image; '
                 'saved pixels, fitted positions and sky calibration stay unchanged.')

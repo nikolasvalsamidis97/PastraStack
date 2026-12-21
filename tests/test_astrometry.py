@@ -414,6 +414,9 @@ def test_two_star_pair_in_larger_catalogue_and_source_hint_sampling():
     np.testing.assert_allclose(hint,original*.5)
     output=w.to_header(); output['OUTSCALE']=.5
     np.testing.assert_allclose(header_orientation_hint(output,w.to_header()),original)
+    output['ASTMODE'] = 'SCALE'
+    assert header_orientation_hint(output, w.to_header()) is None
+    assert header_orientation_hint(header, output) is None
     result=solve_astrometry(points*2,vstack([extra,t]),center,'2026-03-20',(512,640),orientation_hint=hint)
     assert result.scale_arcsec==pytest.approx(.2,rel=1e-5)
     np.testing.assert_array_equal(result.matches['source_id'],t['source_id'])

@@ -20,7 +20,7 @@ def header_calibration(header):
     from astropy.wcs import WCS
     try:
         wcs = WCS(header, naxis=2).celestial
-        if wcs.has_celestial and header.get('ASTMODE') != 'SCALE':
+        if wcs.has_celestial and header.get('ASTMODE') != 'SCALE' and not header.get('ASTPROV'):
             return wcs, None
     except (ValueError, TypeError):
         pass

@@ -13,7 +13,7 @@ from astropy.io import fits
 from astropy.table import Table, vstack
 from astropy.wcs import WCS
 
-from .binary_psf import (PSFFitError, fit_binary, measurement_table,
+from .binary_psf import (PSFFitError, PSFEvaluationLimitError, fit_binary, measurement_table,
                          reference_stars, write_measurement_tables)
 from .wide_pairs import measure_wide
 
@@ -226,11 +226,26 @@ def fit_system(image, kind, components, psf_xy=None, *, psf_image=None, options=
     if kind == 'wide_binary':
         return measure_wide(image, components, **{k: settings[k] for k in ('aperture_radius', 'sky_inner', 'sky_outer', 'search_radius')},
                             progress=progress, cancel=cancel)
-    fit = fit_binary(image, components, psf_xy, psf_image=psf_image,
+    def solve(budget):
+        return fit_binary(image, components, psf_xy, psf_image=psf_image,
                       automatic=settings['automatic'], radius=settings['psf_radius'], fit_radius=settings['fit_radius'],
                       psf_scale_ratio=settings['psf_scale_ratio'], highpass_fwhm=settings['highpass_fwhm'],
                       search_radius=settings['search_radius'], fit_psf_width=settings['fit_psf_width'],
-                      progress=progress, cancel=cancel)
+                      max_nfev=budget, progress=progress, cancel=cancel)
+    try:
+        fit = solve(250)
+    except PSFEvaluationLimitError:
+        # Fixed-setting chooser results must remain reproducible in Measure
+        # system and batch exports. Retry once, on exactly the same problem.
+        # Automatic fitting has its own trial/restart strategy.
+        if settings['automatic']:
+            raise
+        if cancel is not None and cancel.is_set():
+            raise PSFFitError('PSF fitting cancelled.') from None
+        if progress is not None:
+            progress({'stage':'Fit reached its evaluation limit; retrying with a larger budget…'})
+        fit = solve(1000)
+        fit.metadata['evaluation_limit_retry'] = dict(initial_budget=250,retry_budget=1000)
     return _correct_fake_triple(fit) if kind == 'fake_triple' else fit
 
 
@@ -282,6 +297,10 @@ def _correct_fake_triple(fit):
     # Trial ranges for three apparent peaks are not binary uncertainties.
     for key in ('separation_range_pixel', 'flux_ratio_range_fraction', 'min_companion_improvement'):
         meta.pop(key, None)
+    if 'trial_details' in meta:
+        # Per-trial ratios describe three apparent peaks, not the corrected pair.
+        meta['trial_details'] = [{k: v for k, v in t.items() if k != 'pairs'}
+                                 for t in meta['trial_details']]
     warnings = list(fit.warnings)
     if 'fit_quality' in meta:
         if meta['fit_quality'] == 'Good':

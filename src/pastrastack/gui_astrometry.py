@@ -160,7 +160,8 @@ class AstrometryWorkspace(PlotControlsMixin):
         plot_settings.grid(row=1,column=0,sticky='ew',pady=(24,0))
         plot_settings.columnconfigure(0,weight=1)
         ttk.Label(plot_settings,text='Plot settings',style='Section.TLabel').grid(row=0,column=0,sticky='w')
-        self.build_plot_controls(plot_settings, navigation_row=1, display_row=2, selection=self.pick,compact=True)
+        self.build_plot_controls(plot_settings, navigation_row=1, display_row=2,
+                                 selection=self.pick, compact=True)
         from .gui_scale_calibration import ClusterCalibration
         self.cluster = ClusterCalibration(self, left)
         self.app.bind_sidebar_wheel(self.controls_scroller)
@@ -245,18 +246,15 @@ class AstrometryWorkspace(PlotControlsMixin):
             messagebox.showerror('Cannot load calibration image', str(exc), parent=self.app.root)
             return
         self._identifier_cancel.set()
+        lost_solution = self.solution is not None
         self.current_path, self.data, self.header = path, data, header
         self.clear_measurement()
         self.points, self.solution, self.overlays = [], None, []
         self._selected_match, self._cursor_xy = None, None
-        self._header_wcs = None
-        from astropy.wcs import WCS
-        try:
-            celestial = WCS(header).celestial
-            if celestial.has_celestial:
-                self._header_wcs = celestial
-        except (ValueError, TypeError):
-            pass
+        from .gui_measure import header_calibration
+        self._header_wcs, _ = header_calibration(header)
+        if lost_solution:
+            self.refresh_calibration_views()
         self.report.set('')
         self.matches.delete(*self.matches.get_children())
         self.save_button.configure(state='disabled')
@@ -298,6 +296,7 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.toolbar.update()
         self.update_orientation(reset=True)
         self.reset_display()
+        self.faint.attach(self.artists, [self.data])
         self.update_coordinates()
         self.status.set('Select at least two isolated stars, preferably six or more, then Match Gaia.'
                         if self._orientation_hint is not None else
@@ -397,7 +396,13 @@ class AstrometryWorkspace(PlotControlsMixin):
         self.update_copy_buttons()
         self.report.set('')
         self.cluster.selected()
+        self.refresh_calibration_views()
+
+    def refresh_calibration_views(self):
+        """Keep existing rulers and the PSF table in sync with live calibration."""
+        self.app.refresh_measurement()
         if hasattr(self.app, 'binary'):
+            self.app.binary.refresh_measurement()
             self.app.binary.show_measurements()
 
     def clear(self):
@@ -477,6 +482,7 @@ class AstrometryWorkspace(PlotControlsMixin):
             self._cursor_xy = None
             self.update_coordinates()
         self.refresh_measurement()
+        self.faint.sync_transform()
         self.canvas.draw_idle()
 
     def select_star(self, event):
@@ -498,7 +504,7 @@ class AstrometryWorkspace(PlotControlsMixin):
             positions = transform.transform(self._view_transform.transform([[p['x'], p['y']] for p in self.points]))
             distances = np.linalg.norm(positions-transform.transform(view_location), axis=1)
             i = int(np.argmin(distances))
-            if distances[i] <= 8*self.figure.dpi/72:
+            if distances[i] <= 8*event.inaxes.figure.dpi/72:
                 if self.solution is not None and not self.removing_stars:
                     if i+1 in self.solution.matches['image_index']:
                         self.matches.selection_set(str(i+1))
@@ -554,31 +560,37 @@ class AstrometryWorkspace(PlotControlsMixin):
     def draw_stars(self):
         for artist in self.overlays:
             artist.remove()
-        self.overlays=[]
-        ax=self.figure.axes[0]
+        self.overlays = self.plot_stars(self.figure.axes[0])
+        if self.solution is None:
+            if len(self.points) == 2 and self._orientation_hint is None:
+                self.status.set(self._pair_guidance())
+            else:
+                minimum = 2 if self._orientation_hint is not None else 3
+                self.status.set(f'{len(self.points)} selected · at least {minimum} Gaia stars required · 6 or more recommended.')
+        self.app.theme.figure(self.figure)
+        self.canvas.draw_idle()
+        self.refresh_copy_buttons()
+
+    def plot_stars(self, ax):
+        overlays = []
         matched=set() if self.solution is None else set(self.solution.matches['image_index'])
         for i,p in enumerate(self.points,1):
             color='#35a66b' if i in matched else '#d89100'
             x, y = self._view_transform.transform([p['x'],p['y']])
-            self.overlays.extend(ax.plot(x,y,'o',mfc='none',mec=color,ms=12))
+            overlays.extend(ax.plot(x,y,'o',mfc='none',mec=color,ms=12))
             label = ax.text(x+6,y+6,str(i),color=color,fontsize=10,clip_on=True)
             label.set_in_layout(False)
-            self.overlays.append(label)
+            overlays.append(label)
         if self.solution is not None:
             t=self.solution.matches
             predicted = self._view_transform.transform(np.column_stack([t['predicted_x'],t['predicted_y']]))
-            self.overlays.extend(ax.plot(predicted[:,0],predicted[:,1],'+',color='#007bbc',ms=9))
-        elif len(self.points) == 2 and self._orientation_hint is None:
-            self.status.set(self._pair_guidance())
-        else:
-            minimum = 2 if self._orientation_hint is not None else 3
-            self.status.set(f'{len(self.points)} selected · at least {minimum} Gaia stars required · 6 or more recommended.')
+            overlays.extend(ax.plot(predicted[:,0],predicted[:,1],'+',color='#007bbc',ms=9))
         if self.solution is not None and self._selected_match is not None:
             selected = self.solution.matches[self.solution.matches['image_index'] == self._selected_match]
             if len(selected):
                 row = selected[0]
                 x, y = self._view_transform.transform([row['x'], row['y']])
-                self.overlays.extend(ax.plot(x, y, 'o', mfc='none', mec='#cf25bd',
+                overlays.extend(ax.plot(x, y, 'o', mfc='none', mec='#cf25bd',
                                              mew=2.5, ms=23, zorder=10, scalex=False, scaley=False))
                 left = x > np.mean(ax.get_xlim())
                 below = y > np.mean(ax.get_ylim())
@@ -589,8 +601,8 @@ class AstrometryWorkspace(PlotControlsMixin):
                     color='#cf25bd', zorder=11, annotation_clip=True,
                     bbox=dict(facecolor=self.theme.colors['field'], edgecolor='#cf25bd', alpha=.9, boxstyle='round,pad=0.3'))
                 label.set_in_layout(False)
-                self.overlays.append(label)
-        self.apply_theme()
+                overlays.append(label)
+        return overlays
 
     def highlight_match(self, _=None):
         selected = self.matches.selection()
@@ -798,8 +810,7 @@ class AstrometryWorkspace(PlotControlsMixin):
                         self.draw_stars()
                         self.save_button.configure(state='normal')
                         self.update_copy_buttons()
-                        if hasattr(self.app, 'binary'):
-                            self.app.binary.show_measurements()
+                        self.refresh_calibration_views()
         except queue.Empty:
             pass
         self.app.root.after(100,self.poll)

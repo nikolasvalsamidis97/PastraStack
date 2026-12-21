@@ -60,6 +60,7 @@ class PastraStackApp(PlotControlsMixin):
         self.selections = {}
         self.overlay_artists = []
         self.result_anchors = []
+        self.displayed_anchors = []
         self.view_mode = 'result'
         self.preview_temp = tempfile.TemporaryDirectory(prefix='pastrastack_preview_')
         self.advanced = {'bayer': 'auto', 'crop': None, 'saturation': None,
@@ -427,7 +428,7 @@ class PastraStackApp(PlotControlsMixin):
         ax.set_axis_off()
         ax.text(.5, .58, 'Open an observation', ha='center', va='center',
                 transform=ax.transAxes, color='#63758a', fontsize=14)
-        ax.text(.5,.34,'Choose an input or open a saved result in Files.',
+        ax.text(.5,.30,'Choose an input or open\na saved result in Files.',
                 ha='center',va='center',transform=ax.transAxes,color='#63758a',fontsize=11)
         self.tabs = ttk.Notebook(parent)
         self.tabs.grid(row=3, column=0, sticky='nsew')
@@ -555,6 +556,7 @@ class PastraStackApp(PlotControlsMixin):
         self.selections = {}
         self.advanced['reference_index'] = None
         self.advanced['reference_xy'] = None
+        self.faint.attach([], [])
         if isinstance(source, list):
             first = Path(source[0])
             label = f'{len(source)} FITS exposures\n{first.parent}'
@@ -653,7 +655,6 @@ class PastraStackApp(PlotControlsMixin):
         self.psf_views.reset(selected[0] if selected else None)
 
     def draw_anchors(self):
-        from matplotlib.patches import Circle
         for artist in self.overlay_artists:
             artist.remove()
         self.overlay_artists = []
@@ -674,16 +675,23 @@ class PastraStackApp(PlotControlsMixin):
             if self.alignment.get() == 'No alignment':
                 points = []
                 self.anchor_hint.set('No alignment: input positions retained. Quality is measured when possible; all usable frames remain in the full stack.')
+        self.displayed_anchors = points
         for ax in self.figure.axes:
-            for index, point in enumerate(points):
-                circle = Circle(point, radius=self.advanced['search_radius'], fill=False, edgecolor='#48e5a4', linewidth=1.3,
-                                visible=self.show_reference.get())
-                ax.add_patch(circle)
-                label = ax.text(point[0]+self.advanced['search_radius'], point[1], str(index+1), color='#48e5a4', fontsize=10,
-                                visible=self.show_reference.get())
-                self.overlay_artists.extend([circle, label])
+            self.overlay_artists.extend(self.plot_anchors(ax))
         self.theme.figure(self.figure)
         self.canvas.draw_idle()
+
+    def plot_anchors(self, ax):
+        from matplotlib.patches import Circle
+        radius = self.advanced['search_radius']
+        for index, point in enumerate(self.displayed_anchors):
+            circle = Circle(point, radius=radius, fill=False, edgecolor='#48e5a4', linewidth=1.3,
+                            visible=self.show_reference.get())
+            yield ax.add_patch(circle)
+            label = ax.text(point[0]+radius, point[1], str(index+1), color='#48e5a4', fontsize=10,
+                            visible=self.show_reference.get(), clip_on=True)
+            label.set_in_layout(False)
+            yield label
 
     def render_preview(self, info):
         self.clear_measurement()
@@ -718,6 +726,7 @@ class PastraStackApp(PlotControlsMixin):
         self.summary.set('Input preview · Bayer/crop applied · calibration and persistent-defect masking run during stacking.')
         self.toolbar.update()
         self.reset_display()
+        self.faint.attach(self.artists, self.arrays)
         self.draw_anchors()
         anchors = choice.get('anchors', []) if choice.get('reference_index') == info['index'] else []
         self.psf_views.reset(anchors[0] if anchors else None)
@@ -1076,6 +1085,7 @@ class PastraStackApp(PlotControlsMixin):
                             self.update_calibration_status()
                             self.figure.clear()
                             self.arrays, self.artists, self.overlay_artists = [], [], []
+                            self.faint.attach([], [])
                             self.psf_views.reset()
                             ax = self.figure.add_subplot()
                             ax.axis('off')
@@ -1164,6 +1174,7 @@ class PastraStackApp(PlotControlsMixin):
                          f"Ranking: {result['quality']}  ·  {result['bad_pixels']} bad pixels masked")
         self.toolbar.update()
         self.reset_display()
+        self.faint.attach(self.artists, self.arrays)
         self.anchor_hint.set('No alignment was applied; no anchor stars were required.' if result.get('alignment') == 'none' else
                              f"Reference exposure {result.get('reference_index', 0)+1} · circles mark alignment reference stars."
                              if self.result_anchors else 'This older result did not save reference-star coordinates; no circles can be shown.')
@@ -1231,6 +1242,8 @@ class PastraStackApp(PlotControlsMixin):
             self.stop_watch()
         self.astrometry.cancel()
         self.binary.cancel()
+        for workspace in (self, self.astrometry, self.binary):
+            workspace.faint.close()
         self.root.destroy()
 
 

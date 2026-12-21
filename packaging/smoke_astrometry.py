@@ -233,6 +233,15 @@ def main():
                 assert a._selected_match == int(row['image_index']) and a.solution is solution
                 a.cursor_moved(SimpleNamespace(inaxes=ax,xdata=view[0],ydata=view[1]))
                 np.testing.assert_allclose(a._cursor_xy, [row['x'],row['y']])
+                a.faint.checkbox.invoke()
+                a.faint.auto.invoke()
+                a.canvas.draw()
+                np.testing.assert_allclose(a.faint.layers[0].get_transform().transform([row['x'], row['y']]),
+                                           ax.transData.transform(view))
+                a.select_star(SimpleNamespace(inaxes=ax,button=1,xdata=view[0],ydata=view[1]))
+                assert a._selected_match == int(row['image_index']) and a.solution is solution
+                a.faint.checkbox.invoke()
+                assert a.artists[0].get_visible() and len(ax.images) == 1
                 ax.set_xlim(0,20); ax.set_ylim(0,20)
                 a.highlight_match()
                 assert min(ax.get_xlim()) <= view[0] <= max(ax.get_xlim())

@@ -203,6 +203,23 @@ passes; it represents workflow stages, not an estimated remaining duration.
 Drag the histogram's black/white limits to change the percentile stretch. Reset
 display restores gamma, inversion, intensity limits and the original zoom.
 
+In **Stack → Images**, **Astrometry** and **PSF fitting**, check **Faint detail**
+next to **Save image** in **Plot settings**. The image switches to a view that
+subtracts a blurred copy to suppress local glow. Red shows brighter features,
+blue shows darker ones and white is near zero. Rings and spikes can be PSF
+artifacts. Check the original image as well before identifying a companion.
+
+- **Strength** increases contrast around zero. **Detail size** sets the width
+  of the Gaussian blur in image pixels.
+- **Auto levels in view** uses the visible pixels at the current zoom. The
+  initial range covers 99.9% of absolute differences across the image. Auto
+  uses the 99th percentile in view to bring out faint structure. Stack groups
+  share one range. The readout shows the range or says when it is already set.
+- Select and move stars directly on the image. Uncheck **Faint detail** to
+  restore the ordinary display at the same zoom. The checkbox affects the
+  target image in PSF fitting. Original pixels, fits, marker positions and the
+  solver's high-pass setting are unchanged by display adjustments.
+
 **PSF markers:** Click and drag an existing marker to move it, or select it and
 use arrow keys for 0.2-pixel steps. Dragging preserves the grab offset and does
 not snap, even when Automatic centering is enabled. This works for A, B, C and
@@ -214,17 +231,27 @@ the subsequent PSF fit still optimizes component positions jointly.
 
 The **PSF fitting** tab becomes available after opening/producing a stack.
 Its plot area has two equally sized panes: a permanent selection preview on the
-left and **Fit data**, **PSF model**, **Residual**, and **3D residual** tabs on the
+left and **Fit data**, **PSF model**, **3D PSF**, **Residual**, and **3D residual** tabs on the
 right. **Save: Preview / Results** chooses which pane **Save image** exports;
 clicking a plot also selects its pane. Right-drag pans and scrolling zooms the
-plot under the pointer. Left-drag rotates the 3D residual. Fit updates preserve the selected result tab
+plot under the pointer. Left-drag rotates either 3D view. **3D PSF** shows the
+combined fitted model at the same cutout coordinates as **PSF model**. Heights
+are linear model intensities, including negative values after high-pass filtering.
+An asinh colour scale brings out low peaks. In **3D PSF**, clear **Filtered**
+at the bottom left to see the same fitted stars before high-pass subtraction.
+Check it again to see the model used for the residuals. The toggle affects only
+the 3D model display and its image export. If the fit used no high-pass filter,
+the checkbox is unchecked and disabled. Fit updates preserve the selected result tab
 and 2D zoom; the 3D view retains its rotation. Choosing a selection role activates
 the left preview without changing the right-hand result tab.
 It uses the same mouse navigation and **Display** controls as the
 other tabs: stretch, palette, brightness, contrast and black/white percentiles.
-The selection preview always shows the target image. **Choose PSF file…** opens
-a separate stacked reference image in a smaller viewer in the preview's upper-right
-corner. Click its star there; **Minimize / Restore** collapses or reopens the viewer
+The selection preview always shows the target image. **Choose PSF…** (for example,
+**Choose SDSSi PSF…**) opens a popup on **Reference files**. Choose a folder
+and double-click a file, or select it and press **Open selected file**. You can
+also browse using **Open one file…**. These paths skip comparison. A selected
+reference appears in a smaller viewer in the preview's upper-right corner.
+Click its star there to adjust the selection; **Minimize / Restore** collapses or reopens the viewer
 without losing the reference or its zoom. This rounded viewer supports the same
 mouse gestures, **Save image**, and an automatic asinh display. Choosing the
 **PSF reference** role restores the inset. **PSF from this image** returns to choosing
@@ -233,13 +260,82 @@ you pick another reference star while keeping A, B and C. **Change file…** in
 the reference viewer replaces its FITS image while preserving the target markers
 and zoom. Markers belong only to their source image.
 The reference has its own display limits; fit data and model
-share limits for comparison. Residual maps and the 3D surface retain a signed
+share limits for comparison. Residual maps and the 3D residual retain a signed
 colour scale centred on zero. Display choices persist during fit updates and
 do not change measurements. With **Select stars** enabled, clicking near a stellar
 core refines its centre locally. Click an existing marker to highlight it, then
 drag it or use the arrow keys to move it 0.2 pixels per press in its own image. For a faint
 companion, untick **Automatic centering** for precise manual placement. Moving
 a marker clears the previous measurement.
+
+**Multi-reference photometry…** appears below **Measure system** for close
+binaries and triples. Mark A and B (also C for triples), press the button and
+choose a folder of stacked reference FITS images. Use isolated stars from
+the same filter and instrument. Aim for at least three distinct references.
+PastraStack runs **Automatic** separately for each file, even if Advanced
+settings is selected. It uses your existing PSF marker for its file if present
+in the folder. Other files use PSFX/PSFY or automatic star detection. Known
+filter or instrument mismatches and failed fits are listed with reasons.
+
+The window reports the median of the individual brightness ratios for each
+pair. It leaves the single fit, plots and main exports unchanged. All converged
+fits start included, including those rated **Unreliable**. Select a row to
+inspect the notes, exclude a reference or include it again. Two fits give a
+midpoint. With fewer than two included fits, only individual results are available.
+Spread is the range divided by the median. Above 5% the window flags disagreement.
+The median absolute deviation (MAD) describes variation across references.
+Shared biases can remain even with a small MAD.
+
+Use **Export CSV…** inside this window to save the summary and individual
+results, including exclusions and rejection reasons. Close and reopen with
+the same button to revisit the results before changing the fit. Use **Run again**
+after changing files in the folder.
+
+The **Choose PSF…** window remembers the folder. Switch to **Comparison** to
+compare the reference files in that folder. Before A/B/C are marked, this tab
+shows selectable reference previews. Once the required target stars are marked,
+it compares fits without requiring a previous measurement. **Choose folder…**
+changes the folder in either tab. Returning to **Reference files** stops a
+running comparison. Completed results can be revisited in the same popup.
+A scrollable grid
+shows every result together: reference PSF, signed residual, brightness ratio,
+and common-pixel residual RMS. Choose two, three or four columns. Residuals share
+one colour scale; the bottom-right **Mirror** button mirrors all previews.
+Known filter/instrument mismatches and failed fits remain visible with reasons.
+Stars are located from PSFX/PSFY or automatically; inspect that the intended
+isolated star was found. Missing sampling uses the existing profile estimate and
+is labelled uncalibrated. Original detector positions are not inferred from
+cropped images; this comparison does not yet rank by CCD location or conditions.
+
+The comparison freezes the current fit's target area, high-pass filter and
+search radius when available. Without a previous fit, Advanced settings are used
+or Automatic derives shared settings from the first successful reference. This
+can reject a reference that converged under a different automatic trial.
+**Lowest residual** is a diagnostic, not an accuracy claim. The chooser reports
+**No clear winner** when brightness ratios disagree. Their range shows sensitivity to references; agreement
+does not rule out shared bias. **Use this reference** keeps the selected fitting
+mode and A/B/C markers. In **Automatic**, PastraStack runs a fresh fit with the
+chosen PSF and checks the fit quality. The final measurements can differ from
+the fixed-setting preview. In **Advanced settings**, PastraStack applies the
+cached result and fills in the parameters used for that fit.
+
+After a completed **Comparison** with at least two comparable fits, PastraStack
+checks the brightness ratio range divided by its median. A spread above 5%
+lowers Good to Uncertain and Uncertain to Unreliable. Unreliable stays
+Unreliable. An otherwise ungraded Advanced fit is flagged Uncertain.
+For real triples the largest spread among B/A, C/A and C/B is reported.
+The check applies to a participating current reference or one selected from
+the comparison, including the fresh automatic fit. It uses the fixed preview
+settings. Opening a single file does not run this check. Editing the markers
+or fit settings clears the comparison. Run **Comparison** again to reassess.
+
+Changing target markers or source files invalidates cached application. References
+are fitted individually, never averaged. Cancellation keeps completed cards.
+If a fixed-setting fit exhausts its 250-evaluation budget, PastraStack retries
+once with a limit of 1,000 evaluations. The chooser labels successful retries.
+The model, tolerances and validity checks are unchanged; cancellation and failed
+retries still stop the fit. Applying or batch-running the same settings uses the
+same retry rule.
 
 1. Select the same saved stack/group calibrated in the astrometry tab, or use
    **Open stacked FITS** to reopen a previously calibrated image. Calibration
@@ -252,8 +348,9 @@ a marker clears the previous measurement.
    far the fitter can move each marker in x and y.
 3. For close binaries and both triple modes, choose **PSF reference** in the role selector
    and click an isolated star in the same preview. Alternatively,
-   **Choose PSF file…** opens a separate stacked reference-star image in the inset;
-   click the star there. Use the same filter and similar observing conditions.
+   open **Choose PSF…** and select a file from **Reference files** to pick the
+   star in the inset, or switch to **Comparison** for side-by-side results.
+   Use the same filter and similar observing conditions.
    The chooser shows the target filter when known, for example **Choose SDSSz PSF…**.
    PastraStack checks `FILTER` and `FILTER1` and recognises SDSS labels in filenames,
    including the original input name recorded for a saved stack. A mismatch leaves
@@ -284,11 +381,33 @@ a marker clears the previous measurement.
    and the same pixels around each marker. It also refits without each fainter
    star to check how much the companion improves the model.
 
+   Select **Fit details…** beside the quality rating to see all three trials,
+   including rejected filters and their reasons. Each successful trial shows
+   separation in output pixels and the brightness of the second star divided
+   by the first for each pair. For a fake triple, only the main table reports
+   the corrected candidate binary.
+
+   The marker columns divide local residual RMS by local image RMS using the
+   same high-pass filter and pixels for each trial. The local signal includes
+   light from nearby stars. Values can exceed 100%. The trial with the lowest
+   root mean square of those percentages wins. These diagnostics cannot tell
+   you how accurate B/A is. The formal ± values omit changes caused by
+   switching the reference, fit radius or filter. With only one successful
+   trial the stability across filters is unknown.
+
    - **Good** means all three trials passed the stability and residual checks.
      This rating alone cannot confirm a detection.
    - **Uncertain** calls for checking the reported warnings, sampling and residuals.
    - **Unreliable** means the measurement should be withheld pending further checks.
      If no trial passes the solver checks, the app returns no measurement.
+
+   If a fitted peak moves more than 90% of the search radius from its marker,
+   the fit is flagged at least Uncertain. This checks the full two-dimensional
+   distance, including diagonal motion. The solver still limits each axis
+   separately. Inspect the peak before using the measurement. **Fit details**
+   lists each marker distance for automatic fits. Both displacement and
+   reference disagreement warnings appear in the measurement CSV with
+   status **review**.
 
    **Advanced settings** opens the selected parameters after a successful
    automatic fit. You can adjust them and measure again.
@@ -296,8 +415,13 @@ a marker clears the previous measurement.
      pixels. Include wings while excluding other stars. The complete reference
      cutout must be finite and fit on the reference image.
    - **Target fit radius** independently sets the margin around the selected
-     components in output pixels. The solver adds the search radius and two guard
-     pixels. Both radii default to 20 px and accept whole numbers from 5 to 512.
+     components in output pixels. In **Selection preview**, **Fit radii** shows
+     this distance as dashed circles around A, B and C. The amber rectangle
+     outlines the shared fit area, including the search radius rounded up and
+     two guard pixels, clipped to the image. The circles are visual guides.
+     Automatic shows the chosen radius during fitting. Advanced updates it as
+     you edit. Uncheck **Fit radii** to hide both guides without changing a fit.
+     Both manual radii default to 20 px and accept whole numbers from 5 to 512.
      A 100 px reference can therefore be used with a 20 px target margin.
      The model can extend outside the target. Missing pixels are masked in
      the diagnostics, filtering, RMS, fit and formal errors.
@@ -315,8 +439,8 @@ a marker clears the previous measurement.
    is relative to the reference, not a physical stellar diameter or a correction
    for mismatched pixel scales. A fit at the width limit is rejected. Untick this
    option and measure again to compare with the original fixed-width method.
-   Data, model, 2D residual and a rotatable 3D
-   residual surface update in their respective tabs on improving model evaluations. Fast fits may finish
+   Fit data, the model and residuals update on improving model evaluations.
+   The model and residual each have a rotatable 3D view. Fast fits may finish
    before intermediate views can be drawn. Smoothing FWHM **10 px** follows the
    supplied method; **0** disables high-pass filtering and fits a constant
    background. The residual panels show the actual fitting domain (filtered

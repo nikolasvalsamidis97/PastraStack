@@ -22,6 +22,14 @@ class PSFFitError(ValueError):
     pass
 
 
+class PSFEvaluationLimitError(PSFFitError):
+    """The solver exhausted its budget, rather than rejecting a fitted model."""
+    def __init__(self, budget):
+        self.budget = int(budget)
+        super().__init__(f'The fit did not converge within {self.budget} solver evaluations. '
+                         'Improve the component guesses or PSF reference and try again.')
+
+
 def marker_position(image, xy, *, automatic=True, neighbours=(), reference=False):
     """Keep a faint-companion click when local centering is unreliable.
 
@@ -68,6 +76,8 @@ class BinaryFit:
     metadata: dict = field(default_factory=dict)
     psf_width_scale: float = 1.
     psf_width_scale_std: float = 0.
+    # Same fitted components before high-pass subtraction, in target pixel units.
+    unfiltered_model: np.ndarray | None = field(default=None, repr=False)
 
 
 def _image(value):
@@ -110,6 +120,11 @@ def _sample_reference(template, ratio):
     # A coarser reference can be interpolated but cannot supply lost detail.
     grid = np.stack(np.meshgrid(dest, dest, indexing='ij'))/ratio+radius+4
     return map_coordinates(np.pad(template, 4), grid, order=3)
+
+
+def target_fit_margin(fit_radius, search_radius):
+    """Target margin plus the full position search and two guard pixels."""
+    return int(fit_radius) + int(np.ceil(search_radius)) + 2
 
 
 def _fit_region(shape, positions, margin):
@@ -204,7 +219,7 @@ def _fit_components(image, components, psf_xy, *, psf_image, radius, fit_radius,
     if psf_image is None and psf_scale_ratio != 1.:
         raise PSFFitError('A reference from the target image already has the same pixel scale.')
     radius, fit_radius = int(radius), int(fit_radius)
-    margin = fit_radius + int(np.ceil(search_radius)) + 2
+    margin = target_fit_margin(fit_radius, search_radius)
     lo, hi = _fit_region(image.shape, positions, margin) if comparison_region is None else comparison_region
     rx, ry = np.rint(point).astype(int)
     if rx-radius < 0 or ry-radius < 0 or rx+radius >= reference.shape[1] or ry+radius >= reference.shape[0]:
@@ -324,7 +339,8 @@ def _fit_components(image, components, psf_xy, *, psf_image, radius, fit_radius,
             raise PSFFitError('PSF fitting cancelled.')
         stars = p[:3*n].reshape(n, 3)
         width = p[3*n] if fit_psf_width else 1.
-        model = filtered(np.einsum('i,ijk->jk', stars[:, 0], templates(stars[:, 1:], width)))
+        raw_model = np.einsum('i,ijk->jk', stars[:, 0], templates(stars[:, 1:], width))
+        model = filtered(raw_model)
         if not highpass_fwhm:
             model += p[-1]
         residual = target-model
@@ -334,8 +350,10 @@ def _fit_components(image, components, psf_xy, *, psf_image, radius, fit_radius,
             best = cost
             now = time.monotonic()
             if progress is not None and (now-last_event > .15 or calls == 1):
-                progress(dict(evaluation=calls, rms=np.sqrt(cost)*scale,
-                              data=target*scale, model=np.where(valid, model*scale, np.nan), residual=residual*scale,
+                displayed = np.where(valid, model*scale, np.nan)
+                unfiltered = np.where(valid, raw_model*scale, np.nan) if highpass_fwhm else displayed
+                progress(dict(evaluation=calls, rms=np.sqrt(cost)*scale, highpass_fwhm=highpass_fwhm,
+                              data=target*scale, model=displayed, unfiltered_model=unfiltered, residual=residual*scale,
                               origin=tuple(lo), psf_width_scale=float(width)))
                 last_event = now
         return residual[valid]
@@ -377,6 +395,8 @@ def _fit_components(image, components, psf_xy, *, psf_image, radius, fit_radius,
                                options={'xatol': 1e-5, 'maxiter': 24})
         fitted = solve(start, max_nfev-fitted.nfev-scan.nfev)
     if not fitted.success:
+        if fitted.status == 0:
+            raise PSFEvaluationLimitError(max_nfev)
         raise PSFFitError('The fit did not converge. Improve the component guesses or PSF reference and try again.')
     p = fitted.x
     if np.any(fitted.active_mask[:3*n:3]):
@@ -418,34 +438,56 @@ def _fit_components(image, components, psf_xy, *, psf_image, radius, fit_radius,
                            width_profile_restart=restarted,
                            uncertainty_model='formal; independent residuals; common PSF family'+
                            ('; fitted shared-width covariance included' if fit_psf_width else '; fixed width'))
+    # Bounds are per axis, but a diagonal move can take the fit far from
+    # the user's marker without either coordinate approaching its bound.
+    shifts = np.linalg.norm(result.positions-positions, axis=1)
+    result.metadata['marker_shifts_pixel'] = shifts.tolist()
+    moved = [f'{label} moved {distance:.2f} px from its marker'
+             for label, distance in zip('ABC', shifts) if distance > .9*search_radius]
+    if moved:
+        note = '. '.join(moved) + f'. Check the peak against the marker (search {search_radius:.2f} px).'
+        result.metadata['marker_warning'] = note
+        if comparison_region is None:
+            result.metadata.update(fit_quality='Uncertain', quality_notes=note)
+            result.warnings.insert(0, 'Uncertain. ' + note)
+    # Keep the comparison image unmasked for automatic scoring. The display
+    # uses the same valid pixels as the fitted model and never reruns the fit.
+    if highpass_fwhm or comparison_region is not None:
+        raw = np.einsum('i,ijk->jk', result.amplitudes, templates(xy-lo, result.psf_width_scale))
+    result.unfiltered_model = np.where(valid, raw, np.nan) if highpass_fwhm else result.model
     if progress is not None:
         progress(dict(evaluation=calls, rms=rms, data=result.data, model=result.model,
+                      unfiltered_model=result.unfiltered_model, highpass_fwhm=result.highpass_fwhm,
                       residual=result.residual, origin=result.origin,
                       psf_width_scale=result.psf_width_scale,
                       psf_width_scale_std=result.psf_width_scale_std))
     if comparison_region is not None:
         result.metadata.update(initial_positions=(initial_xy+lo).tolist(),
                                initial_psf_width=initial_width)
-        raw = np.einsum('i,ijk->jk', result.amplitudes, templates(xy-lo, result.psf_width_scale))
         return result, raw
     return result
+
+
+def _pixel_pair(result, i, j):
+    """Exact separation and flux ratio derivatives in (flux, x, y) blocks."""
+    delta = result.positions[j] - result.positions[i]
+    separation = float(np.linalg.norm(delta))
+    first, second = result.amplitudes[[i, j]]
+    if not np.isfinite([separation, first, second]).all() or min(separation, first, second) <= 0:
+        raise PSFFitError('Measurements require distinct positions and positive fluxes.')
+    ratio = second / first
+    jac = np.zeros((2, 3*len(result.positions)))
+    jac[0, 3*i+1:3*i+3] = -delta / separation
+    jac[0, 3*j+1:3*j+3] = delta / separation
+    jac[1, 3*i], jac[1, 3*j] = -ratio / first, 1 / first
+    return separation, ratio, jac
 
 
 def pixel_pair_measurements(result):
     """Separation and flux ratio available without a celestial calibration."""
     rows = []
-    n = len(result.positions)
-    for i, j in combinations(range(n), 2):
-        delta = result.positions[j] - result.positions[i]
-        separation = float(np.linalg.norm(delta))
-        first, second = result.amplitudes[[i, j]]
-        if separation <= 0 or first <= 0 or second <= 0:
-            raise PSFFitError('Measurements require distinct positions and positive fluxes.')
-        ratio = second / first
-        jac = np.zeros((2, 3*n))
-        jac[0, 3*i+1:3*i+3] = -delta / separation
-        jac[0, 3*j+1:3*j+3] = delta / separation
-        jac[1, 3*i], jac[1, 3*j] = -second / first**2, 1 / first
+    for i, j in combinations(range(len(result.positions)), 2):
+        separation, ratio, jac = _pixel_pair(result, i, j)
         errors = np.sqrt(np.maximum(np.diag(jac @ result.covariance @ jac.T), 0))
         rows.append(dict(component_1=chr(65+i), component_2=chr(65+j),
                          separation_pixel=separation, separation_std_pixel=errors[0],
@@ -469,31 +511,32 @@ def pair_measurements(result, wcs, *, scale_std=0., north_std=0., calibration_sc
         raise PSFFitError('Calibration standard deviations must be finite and nonnegative.')
     if calibration_scale is not None and (not np.isfinite(calibration_scale) or calibration_scale <= 0):
         raise PSFFitError('Calibration pixel scale must be finite and positive.')
-    p = np.column_stack((result.amplitudes, result.positions)).ravel()
+    celestial = None if scale_only else wcs.celestial
     rows = []
     for i, j in combinations(range(len(result.positions)), 2):
-        def metrics(values):
-            s = values.reshape(-1, 3)
-            if scale_only:
-                return np.array([np.linalg.norm(s[j, 1:]-s[i, 1:])*calibration_scale,
-                                 0., s[j, 0]/s[i, 0]])
-            sky = wcs.celestial.pixel_to_world(s[[i, j], 1], s[[i, j], 2]).icrs
-            return np.array([sky[0].separation(sky[1]).arcsec,
-                             sky[0].position_angle(sky[1]).deg % 360,
-                             s[j, 0]/s[i, 0]])
-        values = metrics(p)
-        if not np.isfinite(values).all() or values[0] <= 0 or values[2] <= 0:
-            raise PSFFitError('This calibration does not give finite, distinct sky positions and positive flux ratios.')
-        jac = np.zeros((3, len(p)))
-        for k in range(len(p)):
-            step = max(abs(p[k])*1e-5, 1e-4) if k % 3 == 0 else .001
-            plus, minus = p.copy(), p.copy()
-            plus[k] += step; minus[k] -= step
-            diff = metrics(plus)-metrics(minus)
+        sep_px, ratio, pixel_jac = _pixel_pair(result, i, j)
+        jac = np.zeros((3, pixel_jac.shape[1]))
+        jac[2] = pixel_jac[1]
+        if scale_only:
+            values = np.array([sep_px*calibration_scale, 0., ratio])
+            jac[0] = pixel_jac[0]*calibration_scale
+        else:
+            # One batched WCS transform for the nominal coordinates and the
+            # four relevant position derivatives. Flux never enters the WCS.
+            step = .001
+            offsets = np.eye(4)*step
+            samples = result.positions[[i, j]] + np.vstack(
+                [np.zeros(4), offsets, -offsets]).reshape(-1, 2, 2)
+            sky = celestial.pixel_to_world(samples[..., 0], samples[..., 1]).icrs
+            metrics = np.array([sky[:, 0].separation(sky[:, 1]).arcsec,
+                                sky[:, 0].position_angle(sky[:, 1]).deg % 360])
+            values = np.array([*metrics[:, 0], ratio])
+            diff = metrics[:, 1:5] - metrics[:, 5:]
             diff[1] = (diff[1]+180) % 360-180
-            jac[:, k] = diff/(2*step)
+            jac[:2, [3*i+1, 3*i+2, 3*j+1, 3*j+2]] = diff/(2*step)
+        if not np.isfinite(values).all() or not np.isfinite(jac).all() or values[0] <= 0 or values[2] <= 0:
+            raise PSFFitError('This calibration does not give finite, distinct sky positions and positive flux ratios.')
         errors2 = np.maximum(np.diag(jac @ result.covariance @ jac.T), 0)
-        sep_px = float(np.linalg.norm(result.positions[j]-result.positions[i]))
         effective_scale = calibration_scale or values[0]/sep_px
         errors2[0] += (values[0]*scale_std/effective_scale)**2
         errors2[1] += north_std**2

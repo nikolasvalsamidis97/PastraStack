@@ -68,3 +68,22 @@ def test_residual_surface_preserves_neighbouring_opposite_spikes():
     assert values.max() > 40 and values.min() < -40
     assert mesh.get_clim() == (-60, 60)
     np.testing.assert_array_equal(z, original)
+
+
+def test_model_surface_preserves_faint_companion_and_signed_heights_on_bounded_mesh():
+    from unittest.mock import patch
+    from pastrastack.gui_plot_controls import plot_model_surface
+    z = np.zeros((615, 803))
+    z[:3] = np.nan
+    z[291, 322] = 570.
+    z[294, 321] = -38.
+    z[341, 398] = 2.
+    original = z.copy()
+    ax = Figure().add_subplot(projection='3d')
+    with patch.object(ax, 'plot_surface') as surface:
+        plot_model_surface(ax, z, np.array([[322., 291.], [398.3, 340.9]]))
+    xx, yy, heights = surface.call_args.args
+    assert max(heights.shape) <= 81
+    assert {570., -38., 2.}.issubset(heights.ravel())
+    np.testing.assert_array_equal(heights, z[yy, xx])
+    np.testing.assert_array_equal(z, original)

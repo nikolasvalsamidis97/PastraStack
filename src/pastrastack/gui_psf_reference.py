@@ -52,7 +52,7 @@ class ReferencePicker:
         button = ttk.Button(controls, text='Save image', command=self.toolbar.save_figure)
         button.grid(row=0, column=0, sticky='w')
         self.buttons = {'Save image': button}
-        change = help_tip(ttk.Button(controls, text='Change file…', command=workspace.open_psf),
+        change = help_tip(ttk.Button(controls, text='Change file…', command=workspace.open_psf_file),
             'Replace the reference image while keeping A, B and C on the target.')
         change.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(4, 0))
         self.change_file_button = change

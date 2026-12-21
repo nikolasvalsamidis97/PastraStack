@@ -110,9 +110,7 @@ class ClusterCalibration:
         self.selected()
         o.status.set(o._pair_guidance() if len(o.points) == 2 and o._orientation_hint is None else
                      'Cluster scale applied. Use Measure or PSF fit for angular separation without another Gaia match. Sky position and north are not transferred.')
-        binary = getattr(o.app, 'binary', None)
-        if binary is not None and binary.current_path == o.current_path:
-            binary.show_measurements()
+        o.refresh_calibration_views()
 
     def selected(self):
         entry = self.applied.get(self.owner.current_path)

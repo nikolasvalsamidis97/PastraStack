@@ -340,6 +340,8 @@ def test_fake_triple_one_binary_and_correlated_errors(tmp_path, automatic):
         np.testing.assert_allclose(fit.positions, peaks[:2], atol=.01)
         assert fit.covariance.shape == (6, 6)
         assert len(fit.metadata['peak_positions']) == 3
+        if automatic:
+            assert all('pairs' not in trial for trial in fit.metadata['trial_details'])
         assert '180°' in fit.metadata['quality_notes']
         assert fit.metadata.get('fit_quality') != 'Good'
         table = pixel_pair_measurements(fit)

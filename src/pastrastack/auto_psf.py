@@ -4,7 +4,7 @@ from itertools import combinations
 import numpy as np
 
 from .binary_psf import (PSFFitError, _fit_components, _fit_region, _highpass, _image,
-                         _positions, pixel_pair_measurements)
+                         _positions, pixel_pair_measurements, target_fit_margin)
 
 
 def _profile(image, point, limit=160):
@@ -199,9 +199,16 @@ def _comparison(data, positions, origin, core):
     return compare
 
 
-def _quality(result, fits, core, source, error, improvements, search, clicks):
+def _quality(result, fits, core, source, error, improvements, search, clicks, diagnostics):
     """Checks are heuristics, not probabilities or independent measurements."""
     pairs = [pixel_pair_measurements(fit) for fit in fits]
+    for fit, table in zip(fits, pairs):
+        trial = diagnostics[fit.highpass_fwhm]
+        trial['selected'] = fit is result
+        trial['pairs'] = [
+            dict(pair=f"{row['component_1']}–{row['component_2']}",
+                 separation_pixel=float(row['separation_pixel']),
+                 brightness_ratio=float(row['brightness_ratio'])) for row in table]
     spread = float(np.ptp([p['separation_pixel'] for p in pairs], axis=0).max())
     flux = np.array([p['brightness_ratio'] for p in pairs])
     variation = float((np.ptp(flux, axis=0)/np.median(flux, axis=0)).max())
@@ -235,8 +242,8 @@ def _quality(result, fits, core, source, error, improvements, search, clicks):
         notes.append('Inspect the residuals around the stars.')
     if len(fits) == 2:
         notes.append('One trial failed.')
-    if np.max(abs(result.positions-clicks)) > .9*search:
-        notes.append('A position is near its search limit.')
+    if result.metadata.get('marker_warning'):
+        notes.insert(0, result.metadata['marker_warning'])
     lower, upper = result.metadata['psf_width_bounds']
     if min(result.psf_width_scale-lower, upper-result.psf_width_scale) < .03:
         notes.append('Shared width near its limit. Check the reference and pixel sizes.')
@@ -249,6 +256,7 @@ def _quality(result, fits, core, source, error, improvements, search, clicks):
                            successful_trials=len(fits), separation_range_pixel=spread,
                            flux_ratio_range_fraction=variation, min_companion_improvement=minimum,
                            core_residual_fraction=residual, comparison_fwhm_pixel=core,
+                           trial_details=list(diagnostics.values()),
                            search_radius_pixel=search)
     result.warnings.insert(0, f'{grade}. {summary}')
 
@@ -272,7 +280,7 @@ def automatic_fit(image, components, psf_xy, *, psf_image, psf_scale_ratio,
     point = _positions([psf_xy], reference.shape)[0]
     plan, core, source = _plan(image, positions, reference, point, psf_scale_ratio, psf_image is None)
     search = plan['search_radius']
-    lo, hi = _fit_region(image.shape, positions, plan['fit_radius']+int(np.ceil(search))+2)
+    lo, hi = _fit_region(image.shape, positions, target_fit_margin(plan['fit_radius'], search))
     if np.prod(hi-lo) > 500_000:
         raise PSFFitError('Stars too far apart for automatic PSF fitting. Try Wide binary.')
     compare = _comparison(image[lo[1]:hi[1], lo[0]:hi[0]], positions, lo, core)
@@ -281,18 +289,22 @@ def automatic_fit(image, components, psf_xy, *, psf_image, psf_scale_ratio,
     trials = []
     rejected = {}
     filters = (core, 2*core, 0.)
+    diagnostics = {f: dict(highpass_fwhm_pixel=f, selected=False) for f in filters}
     for index, fwhm in enumerate(filters, 1):
         stage(f'Trial {index}/{len(filters)} · '+(f'High-pass {fwhm:g} px' if fwhm else 'Unfiltered'))
         def preview(value):
-            progress(dict(value, highpass_fwhm=fwhm))
+            progress(dict(value, highpass_fwhm=fwhm, fit_radius_pixel=plan['fit_radius']))
         try:
             result, raw = _fit_components(image, positions, point, highpass_fwhm=fwhm,
                                           progress=preview if progress else None, **options)
         except (PSFFitError, np.linalg.LinAlgError) as exc:
             label = f'High-pass {fwhm:g} px' if fwhm else 'Unfiltered'
+            diagnostics[fwhm]['reason'] = str(exc)
             rejected.setdefault(str(exc), []).append(label)
             continue
         energy, error = compare(raw)
+        diagnostics[fwhm].update(core_residual_fractions=error.tolist(),
+                                 comparison_score=float(np.sqrt(np.mean(error**2))))
         trials.append((result, energy, error))
     reasons = [f'{", ".join(labels)} · {reason}' for reason, labels in rejected.items()]
     stage('Checking companion evidence…')
@@ -316,12 +328,13 @@ def automatic_fit(image, components, psf_xy, *, psf_image, psf_scale_ratio,
         simpler, _ = compare(raw)
         improvements.append(float(1-energy[drop]/max(simpler[drop], 1e-30)))
     stage('Checking stability across trials…')
-    _quality(result, [t[0] for t in trials], core, source, error, improvements, search, positions)
+    _quality(result, [t[0] for t in trials], core, source, error, improvements, search, positions, diagnostics)
     result.metadata.update(attempted_trials=len(filters), trial_errors=reasons)
     if reasons:
         result.warnings.append('Rejected trials · '+' '.join(reasons))
     if progress:
         progress(dict(evaluation=result.evaluations, rms=result.rms, data=result.data,
+                      unfiltered_model=result.unfiltered_model,
                       model=result.model, residual=result.residual, origin=result.origin,
                       psf_width_scale=result.psf_width_scale, highpass_fwhm=result.highpass_fwhm,
                       psf_width_scale_std=result.psf_width_scale_std))

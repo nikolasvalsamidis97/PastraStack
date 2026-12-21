@@ -69,11 +69,25 @@ def main():
             b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax,
                                           xdata=point[0], ydata=point[1]))
         assert b.active_marker == 'PSF reference'
+        def guides(name):
+            return [p for p in b.selection_ax.patches if p.get_gid() == name]
+        def check_radii(radius):
+            rings = guides('target-radius')
+            points = [b.points[k] for k in ('A','B','C') if k in b.points]
+            assert len(rings) == len(points)
+            for ring, point in zip(rings, points):
+                np.testing.assert_allclose(ring.center, point)
+                assert ring.radius == radius and not ring.get_fill()
+            assert f'{radius:g} px' in b.fit_radii_button.cget('text')
+            box, = guides('target-cutout')
+            return box.get_bbox().bounds
+        check_radii(20)
         b.measurement_type.set('Fake triple')
         b.type_changed()
         assert b.role.get() == 'C'
         b.select_star(SimpleNamespace(button=1, inaxes=b.selection_ax, xdata=57., ydata=69.))
         assert b.measurement_type.get() == 'Fake triple' and 'C' in b.points
+        check_radii(20)
         b.measurement_type.set('Close binary')
         b.type_changed()
         assert 'C' not in b.points
@@ -92,12 +106,14 @@ def main():
         assert b.selection_ax.xaxis_inverted()
         b.nudge_marker(SimpleNamespace(key='left'))
         np.testing.assert_allclose(b.points['A'], old+[.2,0])
+        check_radii(20)
         b.nudge_marker(SimpleNamespace(key='right'))
         np.testing.assert_allclose(b.points['A'], old)
         view.button.invoke(); root.update()
         assert not b.selection_ax.xaxis_inverted()
         b.active_marker = 'PSF reference'; b.draw_markers()
-        assert len(b.plot_tabs.tabs()) == 4
+        assert len(b.plot_tabs.tabs()) == 5
+        assert b.plot_tabs.index(b.plot_pages['model3d']) == b.plot_tabs.index(b.plot_pages['model'])+1
         assert str(b.plot_pages['selection']) not in b.plot_tabs.tabs()
         assert all(len(figure.axes) == 1 for figure in b.plot_figures.values())
         assert len(b.selection_ax.lines) == 4, (len(b.selection_ax.lines), b.points, b.active_marker)  # A, B and reference share one image.
@@ -112,10 +128,19 @@ def main():
         reference_header['ASTSCALE'] = .025
         fits.writeto(external, reference_image, reference_header)
         with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=str(external)):
-            b.open_psf()
+            b.open_psf_file()
         root.update()
         assert np.isclose(b.options()['psf_scale_ratio'], .5)
         b.scale_ratio.set('0.4')
+        b.fit_radius.set('')
+        assert not guides('target-radius') and not guides('target-cutout')
+        b.fit_radius.set('14')
+        bounds = check_radii(14)
+        b.search.set('4.5')
+        np.testing.assert_allclose(check_radii(14), np.asarray(bounds)+[-1,-1,2,2])
+        b.search.set('4')
+        b.fit_radius.set('512')
+        np.testing.assert_allclose(check_radii(512), [-.5,-.5,image.shape[1],image.shape[0]])
         b.fit_radius.set('14')
         assert b.options()['psf_scale_ratio'] == .4 and b.options()['fit_radius'] == 14
         picker = b.reference_picker
@@ -166,13 +191,13 @@ def main():
         before = b.points.copy()
         assert 'SDSSz' in b.reference_button.cget('text')
         with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=str(wrong)):
-            b.open_psf()
+            b.open_psf_file()
         error = errors.pop()
         assert 'SDSSz' in error and 'SDSSi' in error
         assert b.psf_path == str(external.resolve()) and b.points == before
         # Reloading and cancellation retain the current reference selection.
         with patch('pastrastack.gui_binary.filedialog.askopenfilename', return_value=''):
-            b.open_psf()
+            b.open_psf_file()
         assert b.points['PSF reference'] == reference_xy
         components = {key: b.points[key] for key in ('A', 'B')}
         b.change_reference_button.invoke(); root.update()
@@ -228,12 +253,23 @@ def main():
         np.testing.assert_allclose(b.selection_ax.get_xlim(), [-.5, image.shape[1]-.5])
         b.auto_button.invoke()
         assert b.options()['automatic']
+        assert not guides('target-radius') and not guides('target-cutout')
         b.fit()
         assert b.busy and b.selector.instate(['disabled'])
         def finish():
             if b.busy:
                 root.after(100, finish); return
             assert b.result is not None, errors
+            fit = b.result
+            bounds = check_radii(fit.metadata['fit_radius_pixel'])
+            np.testing.assert_allclose(bounds, [fit.origin[0]-.5, fit.origin[1]-.5,
+                                                fit.data.shape[1], fit.data.shape[0]])
+            b.fit_radii_button.invoke()
+            assert not guides('target-radius') and not guides('target-cutout')
+            assert b.result is fit and len(b.selection_ax.patches) == 1
+            b.fit_radii_button.invoke()
+            np.testing.assert_allclose(check_radii(fit.metadata['fit_radius_pixel']),bounds)
+            assert b.result is fit
             np.testing.assert_allclose(b.result.positions, xy, atol=.01)
             assert len(b.measurements.get_children()) == 1
             # Missing WCS must not hide measurements that are in pixel/flux units.
@@ -245,7 +281,23 @@ def main():
             assert float(row[3].split()[0]) > 0
             b.show_measurements()
             assert b.measurements.heading('sep', 'text') == 'Separation (arcsec)'
-            assert b.preview is not None and b.surface_ax.collections
+            assert b.preview is not None and b._surface_dirty and not b.surface_ax.collections
+            root.update_idletasks()
+            assert b.details_button.winfo_ismapped(), (b.quality.get(), b.details_button.grid_info())
+            b.details_button.invoke()
+            root.update()
+            details = b.details_window
+            assert details.winfo_ismapped()
+            b.details_button.invoke()
+            assert details is b.details_window
+            with patch.object(b, 'calibration', return_value=(None, None,
+                    dict(provisional=True, calibration_scale=.05))):
+                b.show_measurements()
+                b.show_quality(fit)
+                assert 'provisional' in b.measurements.heading('sep', 'text')
+                assert 'Requires north' in b.measurements.item(b.measurements.get_children()[0], 'values')[2]
+            b.show_measurements()
+            assert 'provisional' not in b.measurements.heading('sep', 'text')
             # Preview stays visible beside equally sized, tabbed results.
             for key, page in b.plot_pages.items():
                 if key == 'selection': continue
@@ -257,7 +309,41 @@ def main():
                 assert abs(b.selection_pane.winfo_width()-b.results_pane.winfo_width()) <= 1
                 assert len(b.figure.axes) == 1
                 assert b.figure.axes[0].get_subplotspec().get_gridspec().get_geometry() == (1, 1)
+            assert b.surface_ax.collections and not b._surface_dirty
+            b.draw_residual(b.preview)
+            assert not b._surface_dirty
+            np.testing.assert_allclose(b.surface_ax.collections[0].get_clim(),
+                                       b.residual_ax.images[0].get_clim())
             geometry = root.geometry()
+            b.plot_tabs.select(b.plot_pages['model3d'])
+            root.update()
+            assert b.model3d_ax.collections and b.model3d_ax is not b.surface_ax
+            assert b.model_filter_button.winfo_ismapped()
+            assert b.model_filtered.get() == bool(fit.highpass_fwhm)
+            assert b.model_filter_button.instate(['!disabled' if fit.highpass_fwhm else 'disabled'])
+            assert [text.get_text() for text in b.model3d_ax.texts] == ['A', 'B']
+            assert b.model3d_ax.collections[0].get_cmap().name == 'viridis'
+            zz = b.preview['model']
+            np.testing.assert_allclose(b.model3d_ax.collections[0].get_clim(), [np.nanmin(zz), np.nanmax(zz)])
+            b.model3d_ax.view_init(elev=49, azim=123)
+            b.draw_residual(b.preview)
+            np.testing.assert_allclose([b.model3d_ax.elev, b.model3d_ax.azim], [49,123])
+            if fit.highpass_fwhm:
+                before = b.model3d_ax.get_xlim()
+                b.model_filter_button.invoke()
+                assert 'Unfiltered' in b.model3d_ax.get_title()
+                np.testing.assert_allclose(b.model3d_ax.get_xlim(), before)
+                np.testing.assert_allclose([b.model3d_ax.elev, b.model3d_ax.azim], [49,123])
+                raw = fit.unfiltered_model
+                np.testing.assert_allclose(b.model3d_ax.collections[0].get_clim(), [np.nanmin(raw), np.nanmax(raw)])
+                b.model_filter_button.invoke()
+                assert 'Filtered' in b.model3d_ax.get_title()
+                assert b.result is fit
+                np.testing.assert_array_equal(b.preview['model'], zz)
+            with patch.object(b.plot_toolbars['model3d'], 'save_figure') as save_active:
+                b.navigation_buttons['Save image'].invoke()
+                save_active.assert_called_once()
+            b.plot_figures['model3d'].savefig(folder/'model-surface.png', dpi=100)
             root.geometry('1180x760'); root.update()
             assert abs(b.selection_pane.winfo_width()-b.results_pane.winfo_width()) <= 1
             for key in ('selection', b.result_plot_key()):
@@ -342,11 +428,24 @@ def main():
             assert b.result.metadata['fit_quality'] == 'Good' and 'Good' in b.quality.get()
             assert pairs['fit_quality'][0] == 'Good'
             b.advanced_button.invoke()
+            assert not details.winfo_exists() and not b.details_button.grid_info()
+            assert not b.model3d_ax.collections
             assert int(b.radius.get()) == result.radius and not b.quality.get()
             b.fit_width.set(False); assert b.result is None
             assert not b.options()['fit_psf_width']
             b.smoothing.set('0')
             assert all(btn.instate(['disabled']) for btn in b.export_buttons)
+            b.plot_tabs.select(b.plot_pages['model3d'])
+            b.fit()
+            root.after(100, unfiltered_done)
+        def unfiltered_done():
+            if b.busy:
+                root.after(100, unfiltered_done)
+                return
+            assert b.result is not None and b.result.highpass_fwhm == 0, errors
+            assert not b.model_filtered.get() and b.model_filter_button.instate(['disabled'])
+            assert 'Unfiltered' in b.model3d_ax.get_title()
+            np.testing.assert_array_equal(b.result.unfiltered_model, b.result.model)
             b.fit(); b.cancel()
             root.after(150, cancelled)
         def cancelled():

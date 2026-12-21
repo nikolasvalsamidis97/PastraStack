@@ -63,17 +63,27 @@ def main():
         with patch('pastrastack.gui_scale_calibration.filedialog.asksaveasfilename', return_value=str(reusable)):
             a.cluster.save()
         assert reusable.is_file()
+        # A ruler on the target should gain its sky units without redrawing
+        # the endpoints or fitting a PSF when the cluster scale is applied.
+        b = app.binary
+        b.add_result({'images':[{'path':str(target),'title':'Target'}], 'jobs':{}})
+        ruler = b.ruler
+        ruler.image = b.artists[0]
+        ruler.active_canvas = ruler.image.figure.canvas
+        ruler.points = [(10., 10.), (13., 14.)]
+        ruler.snapped = [False, False]
+        ruler.refresh()
+        assert 'angular scale unavailable' in b.measure_report.get()
         a.cluster.transfer()
         assert a.current_path == str(target)
         assert a.cluster.applied[str(target)][1]['calibration_scale'] == .1
+        assert '0.500 arcsec' in b.measure_report.get()
         assert not a.save_button.instate(['disabled'])
         saved = folder/'target_scaled.fits'
         with patch('pastrastack.gui_astrometry.filedialog.asksaveasfilename', return_value=str(saved)):
             a.save()
         assert fits.getheader(saved)['ASTMODE'] == 'SCALE'
         assert scales.discover(folder, fits.getheader(target)) == [reusable]
-        b = app.binary
-        b.add_result({'images':[{'path':str(target),'title':'Target'}], 'jobs':{}})
         _, refs, errors_live = b.calibration()
         assert errors_live['scale_only'] and len(refs) == 3
         b.add_result({'images':[{'path':str(saved),'title':'Scaled'}], 'jobs':{}})

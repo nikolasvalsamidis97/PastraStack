@@ -9,7 +9,7 @@ import numpy as np
 
 from .gui_tooltips import help_tip
 from .gui_shell import Card
-from .gui_plot_controls import PlotControlsMixin, plot_residual_surface
+from .gui_plot_controls import PlotControlsMixin, plot_model_surface, plot_residual_surface
 from .gui_worker import observation_folder, stack_display_label
 
 
@@ -35,6 +35,9 @@ class BinaryWorkspace(PlotControlsMixin):
         self.current_path = None
         self.data = self.header = self.psf_header = self.psf_data = self.psf_path = None
         self.reference_picker = None
+        self.comparison = None
+        self.multi_window = None
+        self.reference_spread = self.single_reference_fit = None
         self.points = {}
         self.active_marker = None
         self._marker_drag = None
@@ -89,8 +92,8 @@ class BinaryWorkspace(PlotControlsMixin):
         self.selector.bind('<<ComboboxSelected>>', self.show_selected)
         open_button = ttk.Button(controls, text='Open stacked FITS', command=self.open_image)
         open_button.grid(row=2,column=0,sticky='ew',padx=(0,3))
-        reference_button = help_tip(ttk.Button(controls, text='Choose PSF file…', command=self.open_psf),
-            'Open a reference FITS image with the same pixel sampling, filter and similar observing conditions. Click its star in the collapsible viewer over the target preview.')
+        reference_button = help_tip(ttk.Button(controls, text='Choose PSF…', command=self.open_psf),
+            'Open a reference file from the list or switch to Comparison to compare the folder side by side.')
         reference_button.grid(row=2,column=1,sticky='ew',padx=(3,0))
         self.reference_button = reference_button
         self.target_filter = ''
@@ -167,7 +170,7 @@ class BinaryWorkspace(PlotControlsMixin):
             ('Target fit radius', self.fit_radius, 'Margin around the components in output pixels (5–512), plus search padding. Only valid pixels inside the image are fitted.'),
             ('PSF / target scale', self.scale_ratio, 'Auto uses calibrated pixel sizes when available. Otherwise enter reference arcsec/pixel divided by target arcsec/pixel. Enter 0.5 for a reference with twice the sampling. This only resamples the PSF.'),
             ('High-pass FWHM', self.smoothing, 'Subtract a Gaussian-smoothed image from both data and model, following the supplied fitting method. FWHM in pixels; 0 disables filtering and fits a constant background. Flux ratios assume a shared PSF.'),
-            ('Search radius', self.search, 'Maximum x/y movement from each component click, in output pixels.')],1):
+            ('Search radius', self.search, 'Maximum movement per axis in output pixels. A total distance over 90% of this radius triggers a marker warning.')],1):
             caption = help_tip(ttk.Label(self.advanced,text=label),tip)
             caption.grid(row=index,column=0,sticky='w',padx=(0,8))
             widget = help_tip(entry(self.advanced, textvariable=variable, width=5), tip)
@@ -176,7 +179,10 @@ class BinaryWorkspace(PlotControlsMixin):
             if variable is not self.search: self.psf_widgets.append(widget)
             if variable is self.scale_ratio:
                 self.ratio_entry = widget
-            variable.trace_add('write', self.invalidate)
+            if variable in (self.fit_radius, self.search):
+                variable.trace_add('write', self.target_geometry_changed)
+            else:
+                variable.trace_add('write', self.invalidate)
         self.radius.trace_add('write', self.refresh_radius)
         clear_button = ttk.Button(fields, text='Clear selections', command=self.clear)
         self.width_button = width_button = help_tip(ttk.Checkbutton(self.advanced, text='Fit shared PSF width', variable=self.fit_width),
@@ -201,21 +207,25 @@ class BinaryWorkspace(PlotControlsMixin):
         self.fit_button.grid(row=0,column=0,sticky='ew',padx=(0,3))
         self.cancel_button = ttk.Button(actions, text='Cancel fit', command=self.cancel, state='disabled')
         self.cancel_button.grid(row=0,column=1,sticky='ew',padx=(3,0))
+        self.multi_button = help_tip(ttk.Button(actions, text='Multi-reference photometry…',
+            command=self.open_multi_reference, state='disabled'),
+            'Mark the components and choose a folder. Run independent automatic PSF fits and review the median brightness ratio.')
+        self.multi_button.grid(row=1,column=0,columnspan=2,sticky='ew',pady=(6,0))
         self.csv_button = help_tip(ttk.Button(actions, text='Export to CSV', command=self.export_csv, state='disabled'),
             'Save the current measurements in one file. Uncalibrated sky values are left blank.')
-        self.csv_button.grid(row=1,column=0,sticky='ew',padx=(0,3),pady=6)
+        self.csv_button.grid(row=2,column=0,sticky='ew',padx=(0,3),pady=6)
         self.append_button = help_tip(ttk.Button(actions, text='Add to existing CSV',
             command=lambda: self.export_csv(append=True), state='disabled'),
             'Add all pairs to a measurement CSV and sort by System ID. Repeated measurements are kept.')
-        self.append_button.grid(row=1,column=1,sticky='ew',padx=(3,0),pady=6)
+        self.append_button.grid(row=2,column=1,sticky='ew',padx=(3,0),pady=6)
         self.export_button = help_tip(ttk.Button(actions, text='Export two CSVs', command=self.export, state='disabled'),
             'Create a folder with reference_stars.csv and binary_measurements.csv. Requires calibration for this stack.')
-        self.export_button.grid(row=2,column=0,sticky='ew',padx=(0,3))
+        self.export_button.grid(row=3,column=0,sticky='ew',padx=(0,3))
         self.export_buttons = (self.csv_button, self.append_button, self.export_button)
         batch_button = ttk.Button(actions, text='Batch measurements…', command=self.open_batch)
-        batch_button.grid(row=2,column=1,sticky='ew',padx=(3,0))
+        batch_button.grid(row=3,column=1,sticky='ew',padx=(3,0))
         self.report = tk.StringVar()
-        ttk.Label(actions,textvariable=self.report,wraplength=300).grid(row=3,column=0,columnspan=2,sticky='w',pady=(8,0))
+        ttk.Label(actions,textvariable=self.report,wraplength=300).grid(row=4,column=0,columnspan=2,sticky='w',pady=(8,0))
         self.widgets += [self.selector, self.role_selector, self.pick_button, open_button, reference_button,
                          same_button, clear_button, self.fit_button, self.type_selector, id_entry,
                          *self.aperture_widgets, batch_button]
@@ -226,14 +236,23 @@ class BinaryWorkspace(PlotControlsMixin):
         self.plot_area.columnconfigure((0, 1), weight=1, uniform='plot_panes')
         self.selection_pane = Card(self.plot_area,padding=12)
         self.selection_pane.grid(row=0, column=0, sticky='nsew',padx=(0,12))
-        ttk.Label(self.selection_pane, text='Selection preview', padding=(6, 5)).pack(fill='x')
+        heading = ttk.Frame(self.selection_pane)
+        heading.pack(fill='x')
+        ttk.Label(heading, text='Selection preview', padding=(6, 5)).pack(side='left')
+        self.show_fit_radii = tk.BooleanVar(value=True)
+        self.fit_radii_button = help_tip(ttk.Checkbutton(
+            heading, text='Fit radii · auto', variable=self.show_fit_radii, command=self.draw_markers),
+            'Dashed circles show the target radius around each marker. The amber box shows '
+            'the shared fit area, including search padding. Automatic chooses the radius '
+            'during fitting. Hiding these guides leaves the measurement unchanged.')
+        self.fit_radii_button.pack(side='right', padx=6)
         self.results_pane = Card(self.plot_area,padding=12)
         self.results_pane.grid(row=0,column=1,sticky='nsew',padx=(12,0))
         self.plot_tabs = ttk.Notebook(self.results_pane, style='Plot.TNotebook')
         self.plot_tabs.pack(fill='both',expand=True)
         self.plot_pages, self.plot_figures, self.plot_canvases = {}, {}, {}
         for key, title in [('selection', 'Select stars'), ('data', 'Fit data'), ('model', 'PSF model'),
-                           ('residual', 'Residual'), ('surface', '3D residual')]:
+                           ('model3d', '3D PSF'), ('residual', 'Residual'), ('surface', '3D residual')]:
             page = self.selection_pane if key == 'selection' else ttk.Frame(self.plot_tabs)
             if key != 'selection':
                 self.plot_tabs.add(page, text=title)
@@ -248,7 +267,8 @@ class BinaryWorkspace(PlotControlsMixin):
         plot_settings.grid(row=1,column=0,sticky='ew',pady=(24,0))
         plot_settings.columnconfigure(0,weight=1)
         ttk.Label(plot_settings,text='Plot settings',style='Section.TLabel').grid(row=0,column=0,sticky='w')
-        self.build_plot_controls(plot_settings,navigation_row=1,display_row=2,selection=self.pick,compact=True,
+        self.build_plot_controls(plot_settings, navigation_row=1, display_row=2,
+            selection=self.pick, compact=True,
             display_tip='Adjust target, reference, fit data and model visualization. Data and model share intensity limits; '
                         'the reference has its own percentile limits. Residuals keep a signed colour scale centred on zero. '
                         'Display changes do not alter fitting or saved measurements.')
@@ -265,8 +285,17 @@ class BinaryWorkspace(PlotControlsMixin):
                                     variable=self.navigation_pane, command=self.navigation_pane_changed),
                      'Choose which pane Save image exports. Clicking a plot also selects its pane.').pack(side='left', padx=4)
         from .gui_plot_gestures import install_plot_gestures
+        self._prefer_filtered = True
+        self.model_filtered = tk.BooleanVar(value=True)
         for key, canvas in self.plot_canvases.items():
-            install_plot_gestures(canvas)
+            gestures = install_plot_gestures(canvas)
+            if key == 'model3d':
+                self.model_filter_button = help_tip(ttk.Checkbutton(
+                    gestures.view.button.master, text='Filtered', variable=self.model_filtered,
+                    command=self.toggle_model_filter, state='disabled'),
+                    'Show the high-pass filtered PSF model. Uncheck to see the same fitted stars before '
+                    'filtering. This changes only the 3D plot. Disabled when the fit used no filter.')
+                self.model_filter_button.pack(side='left', padx=4)
             canvas.mpl_connect('button_press_event', lambda event, key=key: self.plot_pressed(key, event))
         self.plot_canvases['selection'].mpl_connect('key_press_event', self.nudge_marker)
         self.plot_canvases['selection'].mpl_connect('motion_notify_event', self.move_marker)
@@ -276,6 +305,7 @@ class BinaryWorkspace(PlotControlsMixin):
                  'Click to place a marker; Automatic centering optionally refines it. Drag an existing marker for exact positioning, or select it and use arrow keys for 0.2-pixel steps. Right-drag to pan; scroll to zoom.')
         self._last_result_tab = self.plot_tabs.select()
         self.plot_tabs.bind('<<NotebookTabChanged>>', self.plot_changed)
+        self.plot_tabs.bind('<Configure>', self.resize_plot_tabs)
         self.plot_tabs.bind('<ButtonRelease-1>', lambda event: self.plot_changed())
         self.statistics_panel = Card(parent, padding=8)
         self.statistics_panel.grid(row=1, column=0, sticky='ew', pady=(24,0))
@@ -286,11 +316,17 @@ class BinaryWorkspace(PlotControlsMixin):
             'Empirical checks of residuals, stability and companion evidence. A Good rating cannot confirm a detection or calibrate sky coordinates.')
         self.quality_label.grid(row=0, column=0, sticky='w', padx=6, pady=(0, 5))
         self.quality_label.grid_remove()
+        self.details_window = None
+        self.details_button = ttk.Button(self.statistics_panel, text='Fit details…', command=self.show_details)
+        self.details_button.grid(row=0, column=1, padx=6, pady=(0, 5), sticky='e')
+        self.details_button.grid_remove()
+        self.statistics_panel.bind('<Configure>', lambda event:
+            self.quality_label.configure(wraplength=max(240, event.width-self.details_button.winfo_reqwidth()-60)))
         self.measurements = ttk.Treeview(self.statistics_panel, columns=('pair', 'sep', 'pa', 'ratio'), show='headings', height=1)
         for key, title in [('pair', 'Pair'), ('sep', 'Separation (arcsec)'), ('pa', 'Position angle (deg E of N)'), ('ratio', 'Brightness ratio (second / first)')]:
             self.measurements.heading(key, text=title)
             self.measurements.column(key, width=200, anchor='center')
-        self.measurements.grid(row=1, column=0, sticky='ew')
+        self.measurements.grid(row=1, column=0, columnspan=2, sticky='ew')
         self.status = tk.StringVar(value='Produce or open a stack to start.')
         ttk.Label(parent, textvariable=self.status, padding=10, wraplength=1150).grid(row=2, column=0, sticky='w')
         self.app.root.after(150, self.poll)
@@ -301,7 +337,24 @@ class BinaryWorkspace(PlotControlsMixin):
         selected = self.plot_tabs.select()
         return next((key for key, page in self.plot_pages.items() if str(page) == selected), 'data')
 
+    def resize_plot_tabs(self, event):
+        compact = event.width < 450*self.root.ui_font_scale
+        if compact == getattr(self, '_compact_result_tabs', False):
+            return
+        self._compact_result_tabs = compact
+        titles = ('Data', 'Model', '3D PSF', 'Resid.', '3D res.') if compact else (
+            'Fit data', 'PSF model', '3D PSF', 'Residual', '3D residual')
+        for i, title in enumerate(titles):
+            self.plot_tabs.tab(i, text=title)
+
     def activate_plot(self, key):
+        if self.preview is not None and key in ('model3d', 'surface'):
+            if key == 'model3d' and self._model_dirty:
+                self.draw_model_surface()
+            elif key == 'surface' and self._surface_dirty:
+                self.draw_residual_surface()
+        if key != 'selection' and self.plot_figures[key].stale:
+            self.plot_canvases[key].draw_idle()
         self.figure, self.canvas = self.plot_figures[key], self.plot_canvases[key]
         self.toolbar = self.plot_toolbars[key]
         self.navigation_pane.set('selection' if key == 'selection' else 'results')
@@ -327,10 +380,10 @@ class BinaryWorkspace(PlotControlsMixin):
         super().select_mode()
 
     def mode_changed(self):
-        if self.result is not None and self.automatic.get() == ('fit_quality' in self.result.metadata):
+        if self.result is not None and self.automatic.get() == ('trial_details' in self.result.metadata):
             return
         fit = self.result
-        if not self.automatic.get() and fit and 'fit_quality' in fit.metadata:
+        if not self.automatic.get() and fit and 'trial_details' in fit.metadata:
             # Populate the manual controls with a reproducible starting point.
             self.radius.set(str(fit.radius))
             self.fit_radius.set(str(fit.metadata['fit_radius_pixel']))
@@ -362,6 +415,12 @@ class BinaryWorkspace(PlotControlsMixin):
         visible(self.fake_hint, self.measurement_type.get() == 'Fake triple')
         visible(self.mode_panel, not wide)
         visible(self.advanced, wide or not self.automatic.get())
+        visible(self.multi_button, not wide)
+        self.multi_button.configure(state='normal' if self.data is not None and not self.busy and not wide else 'disabled')
+        if wide:
+            self.fit_radii_button.pack_forget()
+        elif not self.fit_radii_button.winfo_manager():
+            self.fit_radii_button.pack(side='right', padx=6)
         for row in self.parameter_rows[:-1]:
             for widget in row:
                 visible(widget, not wide)
@@ -420,7 +479,7 @@ class BinaryWorkspace(PlotControlsMixin):
 
     def set_target_filter(self, band):
         self.target_filter = band
-        label = f'Choose {band} PSF…' if band and len(band) <= 7 else 'Choose PSF file…'
+        label = f'Choose {band} PSF…' if band and len(band) <= 7 else 'Choose PSF…'
         self.reference_button.configure(text=label)
 
     def load(self, path):
@@ -459,20 +518,59 @@ class BinaryWorkspace(PlotControlsMixin):
             self.load(path)
 
     def open_psf(self):
+        """Open the file list without starting a comparison."""
         if self.busy or self.data is None: return
+        folder = (self.app.history.start('psf') if 'psf' in self.app.history.locations else
+                  str(Path(self.psf_path).parent) if self.psf_path else None)
+        self.show_reference_chooser(folder)
+
+    def open_multi_reference(self):
+        if self.busy or self.data is None or self.measurement_type.get() == 'Wide binary':
+            return
+        if self.multi_window is not None:
+            self.multi_window.show()
+            return
+        roles = [k for k in self.required_markers() if k != 'PSF reference']
+        if any(k not in self.points for k in roles):
+            messagebox.showinfo('Multi-reference photometry',
+                'Mark '+', '.join(roles)+' on the target first. No PSF marker is required.', parent=self.root)
+            return
+        from .gui_multi_reference import MultiReferenceWindow
+        folder = filedialog.askdirectory(parent=self.root, title='Choose a folder of PSF reference images',
+                                         initialdir=self.app.history.start('psf'))
+        if folder:
+            self.multi_window = MultiReferenceWindow(self, roles)
+            self.multi_window.start(folder)
+
+    def show_reference_chooser(self, folder):
+        if self.busy or self.data is None: return
+        try:
+            from .gui_reference_comparison import ReferenceComparisonWindow
+            if self.comparison is not None: self.comparison.close()
+            self.comparison = ReferenceComparisonWindow(self,folder)
+        except (OSError,ValueError,KeyError) as exc:
+            messagebox.showerror('Cannot choose a reference',str(exc),parent=self.root)
+
+    def open_psf_file(self, path=None, *, parent=None):
+        """Load a single PSF for manual star selection, with no comparison."""
+        if self.busy or self.data is None or self.measurement_type.get() == 'Wide binary':
+            return False
         from .measurement_batch import check_psf_filters, psf_filter
-        title = f'Choose a {self.target_filter} PSF reference' if self.target_filter else 'Choose empirical PSF reference'
-        path = filedialog.askopenfilename(parent=self.app.root, title=title,
-            initialdir=self.app.history.start('psf'), filetypes=_FITS_FILETYPES)
-        if not path: return
+        parent = parent or self.app.root
+        if path is None:
+            title = f'Choose a {self.target_filter} PSF reference' if self.target_filter else 'Choose empirical PSF reference'
+            path = filedialog.askopenfilename(parent=parent, title=title,
+                initialdir=self.app.history.start('psf'), filetypes=_FITS_FILETYPES)
+        if not path: return False
         if str(Path(path).resolve()) == self.current_path:
             self.same_psf()
-            return
+            return True
         try:
             data, header = self.read_image(path)
             check_psf_filters(self.target_filter, psf_filter(path, header))
         except (OSError, ValueError) as exc:
-            messagebox.showerror('Cannot load PSF', str(exc), parent=self.app.root); return
+            messagebox.showerror('Cannot load PSF', str(exc), parent=parent)
+            return False
         self.psf_data, self.psf_path, self.psf_header = data, str(Path(path).resolve()), header
         self.scale_ratio.set('Auto')
         self.update_modes()
@@ -482,6 +580,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.pick.set(True); self.select_mode()
         self.reference_picker.show(self.psf_path, self.psf_data, expand=True)
         self.status.set('Click the reference star in the upper-right PSF viewer. Minimize it to uncover the target.')
+        return True
 
     def change_reference(self):
         """Enter reference picking without clearing components or a valid fit."""
@@ -493,14 +592,16 @@ class BinaryWorkspace(PlotControlsMixin):
         self.role_changed()
         location = 'reference viewer' if self.psf_data is not None else 'target image'
         self.status.set(f'Click another PSF star in the {location}, or drag its marker. '
-                        'A, B and C are kept. Choose PSF file / Change file to use another image.')
+                        'A, B and C are kept. Choose PSF / Change file to use another image.')
 
     def refresh_radius(self, *_):
-        if 'PSF reference' in self.points:
-            if self.psf_data is not None:
-                self.reference_picker.mark()
-            else:
-                self.draw_markers()
+        self.draw_markers()
+        if self.psf_data is not None and 'PSF reference' in self.points:
+            self.reference_picker.mark()
+
+    def target_geometry_changed(self, *_):
+        self.invalidate()
+        self.draw_markers()
 
     def same_psf(self):
         if self.busy or self.data is None: return
@@ -542,9 +643,17 @@ class BinaryWorkspace(PlotControlsMixin):
             note = str(exc)
         self.status.set('Reference PSF selected from '+Path(self.psf_path).name+'. '+note)
 
-    def invalidate(self, *_):
+    def invalidate(self, *_, keep_comparison=False):
+        if getattr(self, 'multi_window', None) is not None:
+            self.multi_window.discard()
+        clear_auto_guides = self.automatic.get() and (self.result is not None or self.preview is not None)
+        self.single_reference_fit = None
+        if not keep_comparison:
+            self.reference_spread = None
         self.result = None
         self.preview = None
+        if clear_auto_guides:
+            self.refresh_radius()
         self._fit_artists = []
         self.arrays, self.artists = self.arrays[:1], self.artists[:1]
         if hasattr(self, '_display_levels'):
@@ -555,6 +664,10 @@ class BinaryWorkspace(PlotControlsMixin):
         if hasattr(self, 'quality_label'):
             self.quality.set('')
             self.quality_label.grid_remove()
+            self.details_button.grid_remove()
+            if self.details_window is not None and self.details_window.winfo_exists():
+                self.details_window.destroy()
+            self.details_window = None
             self.status.set('')
         if hasattr(self, 'measurements'): self.measurements.delete(*self.measurements.get_children())
         if hasattr(self, 'surface_ax'):
@@ -562,10 +675,14 @@ class BinaryWorkspace(PlotControlsMixin):
             self.apply_theme()
 
     def clear_diagnostics(self, message='Run Measure system to display this plot.'):
-        for key in ('data', 'model', 'residual', 'surface'):
+        self._model_dirty = False
+        self._surface_dirty = False
+        self.model_filter_button.configure(state='disabled')
+        self.model_filtered.set(self._prefer_filtered)
+        for key in ('data', 'model', 'model3d', 'residual', 'surface'):
             ax = getattr(self, key+'_ax')
             ax.clear(); ax.set_axis_off()
-            if key == 'surface':
+            if ax.name == '3d':
                 ax.text2D(.5, .5, message, transform=ax.transAxes, ha='center', va='center')
             else:
                 ax.text(.5, .5, message, transform=ax.transAxes, ha='center', va='center')
@@ -599,8 +716,13 @@ class BinaryWorkspace(PlotControlsMixin):
         role = self.role.get()
         if (event.inaxes is not self.selection_ax or event.xdata is None or event.ydata is None
                 or self._selection_source != self.selection_source()): return
+        toolbar = getattr(event.inaxes.figure.canvas, 'toolbar', None)
+        if toolbar is not None and toolbar.mode: return
         xy = (event.xdata, event.ydata)
-        self.plot_canvases['selection'].get_tk_widget().focus_set()
+        if not (np.isfinite(xy).all() and 0 <= xy[0] < self.data.shape[1] and 0 <= xy[1] < self.data.shape[0]):
+            return
+        canvas = event.inaxes.figure.canvas
+        if hasattr(canvas, 'get_tk_widget'): canvas.get_tk_widget().focus_set()
         if self.pick_existing_marker(event):
             self.begin_marker_drag(event)
             return
@@ -622,7 +744,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.status.set('Selected: '+', '.join(self.points)+'. Choose a role to edit it; click Measure system when ready.')
 
     def pick_existing_marker(self, event, *, external=False):
-        ax = self.reference_picker.ax if external else self.selection_ax
+        ax = self.reference_picker.ax if external else getattr(event, 'inaxes', self.selection_ax)
         allowed = {key: xy for key, xy in self.points.items()
                    if (key == 'PSF reference') == external or
                    (not external and key == 'PSF reference' and self.psf_data is None)}
@@ -645,7 +767,7 @@ class BinaryWorkspace(PlotControlsMixin):
         return True
 
     def begin_marker_drag(self, event, *, external=False):
-        ax = self.reference_picker.ax if external else self.selection_ax
+        ax = self.reference_picker.ax if external else event.inaxes
         self._marker_drag = dict(role=self.active_marker, external=external, ax=ax,
             data=self.psf_data if external else self.data,
             start=np.array([event.xdata, event.ydata]),
@@ -660,8 +782,9 @@ class BinaryWorkspace(PlotControlsMixin):
             return
         ax = drag['ax']
         toolbar = self.reference_picker.toolbar if external else self.plot_toolbars['selection']
+        local_toolbar = getattr(ax.figure.canvas, 'toolbar', None)
         data = self.psf_data if external else self.data
-        if self.busy or self.measuring() or not self.pick.get() or toolbar.mode or data is not drag['data']:
+        if self.busy or self.measuring() or not self.pick.get() or toolbar.mode or (local_toolbar is not None and local_toolbar.mode) or data is not drag['data']:
             self._marker_drag = None
             return
         if event.inaxes is not ax or event.xdata is None or event.ydata is None:
@@ -714,6 +837,46 @@ class BinaryWorkspace(PlotControlsMixin):
         if self.psf_data is not None: self.reference_picker.mark()
         self.status.set(f'{role}: x={x:.3f}, y={y:.3f} pixels. Arrow keys move 0.2 pixel.')
 
+    def draw_fit_radii(self, ax):
+        """Show per-marker radius guides and the single, pixel-aligned solver cutout."""
+        from matplotlib.patches import Circle, Rectangle
+        from .binary_psf import _fit_region, target_fit_margin
+
+        centres = [self.points[k] for k in ('A', 'B', 'C') if k in self.points]
+        if self.automatic.get():
+            meta = getattr(self.result, 'metadata', None) or self.preview or {}
+            radius = meta.get('fit_radius_pixel')
+            if radius is None:
+                self.fit_radii_button.configure(text='Fit radii · auto')
+                return
+            # Use the actual cutout even when it was clipped at an image edge.
+            if self.result is not None:
+                lo, shape = self.result.origin, self.result.data.shape
+            else:
+                lo, shape = self.preview['origin'], self.preview['data'].shape
+            lo = np.asarray(lo)
+            hi = lo + shape[::-1]
+        else:
+            try:
+                radius = float(self.fit_radius.get())
+                search = float(self.search.get())
+                if not (radius.is_integer() and 5 <= radius <= 512 and 0 < search <= 20):
+                    raise ValueError
+            except ValueError:
+                self.fit_radii_button.configure(text='Fit radii')
+                return
+            if centres:
+                lo, hi = _fit_region(self.data.shape, np.asarray(centres), target_fit_margin(radius, search))
+        self.fit_radii_button.configure(text=f'Fit radii · {radius:g} px')
+        if not centres or not self.show_fit_radii.get():
+            return
+        for xy in centres:
+            ax.add_patch(Circle(xy, radius, fill=False, edgecolor='#00bcd4', linewidth=1.1,
+                                linestyle=(0, (4, 3)), gid='target-radius'))
+        if all(k in self.points for k in self.required_markers() if k != 'PSF reference'):
+            ax.add_patch(Rectangle(lo-.5, *(hi-lo), fill=False, edgecolor='#e7a94b',
+                                   linewidth=1, alpha=.9, gid='target-cutout'))
+
     def draw_markers(self):
         from matplotlib.patches import Circle
         if not hasattr(self, 'selection_ax'):
@@ -751,6 +914,8 @@ class BinaryWorkspace(PlotControlsMixin):
                         if np.isfinite(radius) and radius > 0:
                             ax.add_patch(Circle(self.points[role], radius, fill=False, edgecolor='#00a6c8'))
                     except ValueError: pass
+        else:
+            self.draw_fit_radii(ax)
         self._marker_artists = [artist for artist in ax.get_children() if artist not in before]
         self.app.theme.figure(self.plot_figures['selection'])
         self.plot_canvases['selection'].draw_idle()
@@ -784,8 +949,11 @@ class BinaryWorkspace(PlotControlsMixin):
         self.data_ax = self.plot_figures['data'].add_subplot()
         self.model_ax = self.plot_figures['model'].add_subplot()
         self.residual_ax = self.plot_figures['residual'].add_subplot()
-        self.surface_ax = self.plot_figures['surface'].add_subplot(projection='3d')
-        self.surface_ax.mouse_init(rotate_btn=1, pan_btn=[2, 3], zoom_btn=[])
+        for key in ('model3d', 'surface'):
+            ax = self.plot_figures[key].add_subplot(projection='3d')
+            ax.mouse_init(rotate_btn=1, pan_btn=[2, 3], zoom_btn=[])
+            setattr(self, key+'_ax', ax)
+        ax = self.selection_ax
         self.clear_diagnostics()
         toolbar = self.plot_toolbars['selection']
         toolbar.update()
@@ -801,6 +969,7 @@ class BinaryWorkspace(PlotControlsMixin):
             self.reference_picker.show(self.psf_path, self.psf_data)
         else:
             self.reference_picker.hide()
+        self.faint.attach(self.artists[:1], [data])
 
     def display_groups(self):
         groups = [(self.arrays[0], self.artists[:1])]
@@ -808,27 +977,56 @@ class BinaryWorkspace(PlotControlsMixin):
             groups.append((np.ma.masked_invalid(self.preview['data']), self._fit_artists))
         return groups
 
-    def draw_residual(self, values):
-        self.preview = values
-        self._fit_artists = []
-        fwhm = values['highpass_fwhm'] if 'highpass_fwhm' in values else float(self.smoothing.get())
-        label = 'Fit data (high-pass)' if fwhm else 'Fit data (unfiltered)'
-        for ax, key, title in [(self.data_ax, 'data', label), (self.model_ax, 'model', 'PSF model'),
-                               (self.residual_ax, 'residual', 'Residual: data − model')]:
-            previous_view = (ax.get_xlim(), ax.get_ylim()) if ax.images else None
-            ax.clear(); ax.set_axis_on()
-            if key == 'residual':
-                limit = max(float(np.nanmax(abs(values[key]))), 1e-8)
-                ax.imshow(values[key], origin='lower', cmap='RdBu_r', vmin=-limit, vmax=limit)
-            else: self._fit_artists.append(ax.imshow(values[key], origin='lower', interpolation='nearest'))
-            self.register_measurement(ax.images[-1], header=self.header, path=self.current_path,
-                                      origin=values.get('origin', (0, 0)))
-            ax.set_title(title, fontsize=11); ax.set_xlabel('Cutout x (pixels)', fontsize=9)
-            ax.tick_params(labelsize=8)
-            if previous_view is not None:
-                ax.set_xlim(previous_view[0]); ax.set_ylim(previous_view[1])
-            else:
-                self.plot_toolbars[key].update(); self.plot_toolbars[key].push_current()
+    def toggle_model_filter(self):
+        self._prefer_filtered = self.model_filtered.get()
+        self.draw_model_surface(keep_view=True)
+        self.activate_plot('model3d')
+        self.plot_canvases['model3d'].draw_idle()
+
+    def draw_model_surface(self, *, keep_view=False):
+        from matplotlib.ticker import MaxNLocator
+        ax, values = self.model3d_ax, self.preview
+        view = ax.elev, ax.azim, ax.roll
+        had_surface = bool(ax.collections)
+        limits = (ax.get_xlim(), ax.get_ylim()) if keep_view and had_surface else None
+        ax.clear()
+        ax.set_axis_on()
+        fit = self.result
+        peaks = (fit.metadata.get('peak_positions', fit.positions) if fit is not None else
+                 [self.points[k] for k in ('A','B','C') if k in self.points])
+        centres = np.asarray(peaks).reshape(-1, 2) - values.get('origin', (0, 0))
+        fwhm = values.get('highpass_fwhm', 0.)
+        filtered = bool(fwhm and self.model_filtered.get())
+        model = values['model'] if filtered or not fwhm else values['unfiltered_model']
+        plot_model_surface(ax, model, centres)
+        if fit is not None:
+            for name, (x, y) in zip('ABC', centres):
+                ix, iy = np.rint([x, y]).astype(int)
+                core = model[max(0, iy-1):iy+2, max(0, ix-1):ix+2]
+                if np.isfinite(core).any():
+                    ax.text(x, y, np.nanmax(core), name, ha='center', va='bottom', zorder=10,
+                            color='#64e7fa', fontsize=9, fontweight='bold')
+        ax.view_init(*view)
+        mode = f'Filtered · {fwhm:g} px' if filtered else 'Unfiltered'
+        ax.set_title(f'3D PSF model · {mode}', fontsize=10)
+        ax.set_xlabel('x (px)', fontsize=9, labelpad=5)
+        ax.set_ylabel('y (px)', fontsize=9, labelpad=5)
+        for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+            axis.set_major_locator(MaxNLocator(nbins=5))
+        ax.tick_params(labelsize=7, pad=3)
+        if not had_surface or keep_view:
+            toolbar = self.plot_toolbars['model3d']
+            toolbar.update()
+            toolbar.push_current()
+        if limits is not None:
+            ax.set_xlim(limits[0])
+            ax.set_ylim(limits[1])
+        self._model_dirty = False
+        self.theme.figure(self.plot_figures['model3d'])
+
+    def draw_residual_surface(self):
+        values = self.preview
+        limit = self.residual_ax.images[0].get_clim()[1]
         ax = self.surface_ax
         elev, azim = ax.elev, ax.azim
         had_surface = bool(ax.collections)
@@ -841,6 +1039,54 @@ class BinaryWorkspace(PlotControlsMixin):
         ax.tick_params(labelsize=7)
         if not had_surface:
             self.plot_toolbars['surface'].update(); self.plot_toolbars['surface'].push_current()
+        self._surface_dirty = False
+        self.theme.figure(self.plot_figures['surface'])
+
+    def draw_residual(self, values):
+        first_geometry = 'fit_radius_pixel' in values and 'fit_radius_pixel' not in (self.preview or {})
+        self.preview = values
+        can_filter = bool(values.get('highpass_fwhm') and values.get('unfiltered_model') is not None)
+        self.model_filtered.set(self._prefer_filtered if can_filter else bool(values.get('highpass_fwhm')))
+        self.model_filter_button.configure(state='normal' if can_filter else 'disabled')
+        # Only mesh the visible 3D tab. Hidden plots pick up the latest preview
+        # on activation, even if several trial filters ran in the meantime.
+        self._model_dirty = self._surface_dirty = True
+        visible = self.result_plot_key()
+        if first_geometry and self.result is None:
+            self.draw_markers()
+        self._fit_artists = []
+        fwhm = values['highpass_fwhm'] if 'highpass_fwhm' in values else float(self.smoothing.get())
+        label = f'Fit data (high-pass {fwhm:g} px)' if fwhm else 'Fit data (unfiltered)'
+        limit = max(float(np.nanmax(abs(values['residual']))), 1e-8)
+        for ax, key, title in [(self.data_ax, 'data', label), (self.model_ax, 'model', 'PSF model'),
+                               (self.residual_ax, 'residual', 'Residual: data − model')]:
+            if ax.images and ax.images[0].get_array().shape == values[key].shape:
+                artist = ax.images[0]
+                artist.set_data(values[key])
+                if key == 'residual':
+                    artist.set_clim(-limit, limit)
+                ax.title.set_text(title)
+            else:
+                ax.clear()
+                ax.set_axis_on()
+                if key == 'residual':
+                    artist = ax.imshow(values[key], origin='lower', cmap='RdBu_r', vmin=-limit, vmax=limit)
+                else:
+                    artist = ax.imshow(values[key], origin='lower', interpolation='nearest')
+                ax.set_title(title, fontsize=11)
+                ax.set_xlabel('Cutout x (pixels)', fontsize=9)
+                ax.tick_params(labelsize=8)
+                self.plot_toolbars[key].update()
+                self.plot_toolbars[key].push_current()
+                self.theme.figure(self.plot_figures[key])
+            if key != 'residual':
+                self._fit_artists.append(artist)
+            self.register_measurement(artist, header=self.header, path=self.current_path,
+                                      origin=values.get('origin', (0, 0)))
+        if visible == 'model3d':
+            self.draw_model_surface()
+        elif visible == 'surface':
+            self.draw_residual_surface()
         width = values.get('psf_width_scale', 1.)
         width_text = f" · PSF width {width:.4f}×"
         if values.get('psf_width_scale_std', 0.) > 0:
@@ -856,8 +1102,8 @@ class BinaryWorkspace(PlotControlsMixin):
         # large target/reference images retain cached limits and user settings.
         levels = np.percentile(np.ma.masked_invalid(values['data']).compressed(), self._display_percentiles)
         self._display_levels = self._display_levels[:1]+[(self._fit_artists, levels)]
-        self.update_display()
-        self.apply_theme()  # Newly created residual artists need initial styling.
+        self.apply_display_groups(self._display_levels[1:])
+        self.plot_canvases[visible].draw_idle()
 
     def update_display(self, _=None):
         super().update_display(_)
@@ -871,6 +1117,8 @@ class BinaryWorkspace(PlotControlsMixin):
         self.plot_canvases[self.result_plot_key()].draw_idle()
         if self.batch is not None: self.batch.apply_theme()
         if self.reference_picker is not None: self.reference_picker.apply_theme()
+        if self.comparison is not None: self.comparison.apply_theme()
+        if self.multi_window is not None: self.theme.apply_widgets(self.multi_window.window)
 
     def set_busy(self, busy):
         self._marker_drag = None
@@ -892,6 +1140,11 @@ class BinaryWorkspace(PlotControlsMixin):
             except ValueError:
                 raise ValueError('Enter Auto or a positive PSF / target pixel scale ratio.') from None
         from .measurement_batch import psf_sampling
+        target, scale = self.sampling_target()
+        return psf_sampling(target, self.psf_header, target_scale=scale)
+
+    def sampling_target(self):
+        """Target header/scale shared by single and folder reference fitting."""
         from astropy.io import fits
         target, scale = self.header, None
         a = self.app.astrometry
@@ -902,7 +1155,7 @@ class BinaryWorkspace(PlotControlsMixin):
         elif (self.captured_calibration and self.captured_calibration['source'] == self.current_path
               and self.captured_calibration.get('header')):
             target = fits.Header.fromstring(self.captured_calibration['header'], sep='\n')
-        return psf_sampling(target, self.psf_header, target_scale=scale)
+        return target, scale
 
     def options(self):
         from .measurement_batch import DEFAULTS
@@ -931,7 +1184,7 @@ class BinaryWorkspace(PlotControlsMixin):
             messagebox.showerror('Cannot fit PSFs', str(exc), parent=self.app.root); return
         components = [self.points[k] for k in ('A', 'B', 'C') if k in self.points]
         reference = self.points.get('PSF reference')
-        self.invalidate(); self.draw(); self.cancel_event = threading.Event(); self.set_busy(True)
+        self.invalidate(keep_comparison=True); self.draw(); self.cancel_event = threading.Event(); self.set_busy(True)
         self.status.set('Fitting common empirical PSFs… residuals update as the fit improves.')
         if options['automatic']:
             self.status.set('Measuring the reference and target profiles…')
@@ -975,11 +1228,19 @@ class BinaryWorkspace(PlotControlsMixin):
                     self.set_busy(False); self.status.set(value)
                     messagebox.showerror('PSF fitting', value, parent=self.app.root)
                 else:
-                    self.result = value; self.set_busy(False)
-                    self.status.set('Fit complete. '+ ' '.join(value.warnings))
+                    self.set_fit_result(value, self.reference_spread)
+                    value = self.result
+                    if 'trial_details' not in value.metadata:
+                        self.status.set('Fit complete. '+ ' '.join(value.warnings))
+                    self.set_busy(False)
+                    if preview is None and self.preview is not None:
+                        # The last progress event may have arrived on an earlier poll.
+                        self._model_dirty = True
+                        if self.result_plot_key() == 'model3d':
+                            self.draw_model_surface()
+                            self.apply_theme()
                     self.show_measurements()
-                    if 'fit_quality' in value.metadata:
-                        self.show_quality(value)
+                    if 'trial_details' in value.metadata:
                         self.refresh_radius()
                     if value.method == 'wide_aperture':
                         self.clear_diagnostics('Aperture photometry\nNo fitted PSF residual')
@@ -989,11 +1250,41 @@ class BinaryWorkspace(PlotControlsMixin):
             self.draw_residual(preview)
         self.app.root.after(150, self.poll)
 
+    def set_fit_result(self, fit, spread):
+        """Always grade from the single fit, even on repeated comparisons."""
+        from .reference_comparison import assess_reference
+        self.single_reference_fit = fit
+        self.reference_spread = spread
+        self.result = assess_reference(fit, spread)
+        if self.details_window is not None and self.details_window.winfo_exists():
+            self.details_window.destroy()
+            self.details_window = None
+        if 'fit_quality' in self.result.metadata:
+            self.show_quality(self.result)
+        else:
+            self.quality.set('')
+            self.quality_label.grid_remove()
+
+    def show_details(self):
+        if self.result is None or 'trial_details' not in self.result.metadata:
+            return
+        if self.details_window is None or not self.details_window.winfo_exists():
+            from .gui_fit_details import open_details
+            self.details_window = open_details(self)
+        self.details_window.deiconify()
+        self.details_window.lift()
+
     def show_quality(self, fit):
         meta = fit.metadata
+        if 'trial_details' not in meta:
+            self.quality.set(f"Fit quality · {meta['fit_quality']}    |    {meta['quality_notes']}")
+            self.quality_label.grid()
+            return
         count = f"{meta['successful_trials']}/{meta['attempted_trials']} trials converged"
         self.quality.set(f"Fit quality · {meta['fit_quality']}    |    {count}    |    {meta['quality_notes']}")
         self.quality_label.grid()
+        if meta.get('trial_details'):
+            self.details_button.grid()
         details = []
         if meta.get('fake_triple'):
             details.append(f"Opposite peak distance {meta['opposite_separation_pixel']:.3f} px.")
@@ -1003,8 +1294,10 @@ class BinaryWorkspace(PlotControlsMixin):
         gain = meta.get('min_companion_improvement', np.nan)
         if np.isfinite(gain):
             details.append(f"Local squared error reduction vs simpler model {gain:.1%}")
-        if meta['trial_errors']:
-            details.append('Rejected trial · '+meta['trial_errors'][0])
+        if meta.get('trial_details'):
+            trial = next(t for t in meta['trial_details'] if t['selected'])
+            details.append('Local residual RMS / signal RMS · ' + ' · '.join(
+                f'{name} {value:.1%}' for name, value in zip('ABC', trial['core_residual_fractions'])))
         details.append('Errors are formal. Inspect residuals before using the measurement.')
         if any('masked target' in message for message in fit.warnings):
             details.append('Masked pixels excluded.')
@@ -1033,7 +1326,8 @@ class BinaryWorkspace(PlotControlsMixin):
                     '180° ambiguity' if ambiguous else 'Requires sky calibration',
                     f"{row['brightness_ratio']:.4f} ± {row['brightness_ratio_std']:.4f}"))
             return
-        self.measurements.heading('sep', text='Separation (arcsec)')
+        self.measurements.heading('sep', text=('Separation (arcsec, provisional)' if errors.get('provisional')
+                                               else 'Separation (arcsec)'))
         self.measurements.configure(height=max(1,len(rows)))
         if errors.get('provisional'):
             self.status.set('Provisional Gaia identification: angular separation assumes the candidate '

@@ -95,10 +95,11 @@ def header_orientation_hint(header, source_header=None):
     Source-header orientation survives alignment to a reference exposure; its
     pixel scale must include the output/input sampling factor exactly once.
     """
-    if header.get('ASTPROV', False):
+    if header.get('ASTPROV', False) or header.get('ASTMODE') == 'SCALE':
         return None
     for candidate, factor in ((header, 1.), (source_header, header.get('OUTSCALE'))):
-        if candidate is None or factor is None or candidate.get('ASTPROV', False):
+        if (candidate is None or factor is None or candidate.get('ASTPROV', False)
+                or candidate.get('ASTMODE') == 'SCALE'):
             continue
         try:
             factor = float(factor)

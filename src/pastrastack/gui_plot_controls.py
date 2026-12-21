@@ -9,6 +9,26 @@ import numpy as np
 from .gui_tooltips import help_tip
 
 
+def plot_model_surface(ax, model, centres):
+    """Keep the original fitted heights and sample densely around stellar cores."""
+    from matplotlib.colors import AsinhNorm
+    z = np.asarray(model)
+    low, high = float(np.nanmin(z)), float(np.nanmax(z))
+    # Keep both extrema, even if the brightest peak is between coarse mesh lines.
+    tips = np.array(np.unravel_index([np.nanargmin(z), np.nanargmax(z)], z.shape))
+    axes = []
+    for i, size in enumerate(z.shape):
+        samples = np.linspace(0, size-1, min(size, 65), dtype=int)
+        near = np.rint(centres[:, 1-i, None]).astype(int) + np.arange(-3, 4)
+        axes.append(np.unique(np.r_[samples, tips[i], near.ravel().clip(0, size-1)]))
+    iy, ix = axes
+    xx, yy = np.meshgrid(ix, iy)
+    norm = AsinhNorm(linear_width=max((high-low)*.01, 1e-12), vmin=low, vmax=high)
+    ax.plot_surface(xx, yy, z[np.ix_(iy, ix)], rstride=1, cstride=1, cmap='viridis',
+                    norm=norm, linewidth=0, antialiased=False)
+    ax.set_box_aspect((z.shape[1], z.shape[0], .7*max(z.shape)), zoom=.8)
+
+
 def plot_residual_surface(ax, residual, limit):
     """Keep narrow extrema visible on a bounded, zero-centred 3D mesh."""
     from scipy.ndimage import map_coordinates
@@ -32,7 +52,8 @@ def plot_residual_surface(ax, residual, limit):
 
 
 class PlotControlsMixin:
-    def build_plot_controls(self, parent, *, navigation_row, display_row, selection, display_tip=None, compact=False):
+    def build_plot_controls(self, parent, *, navigation_row, display_row, selection,
+                            display_tip=None, compact=False):
         from .gui_plot_toolbar import PlotToolbar
         from .gui import entry
         self._navigation_pick = selection
@@ -48,6 +69,9 @@ class PlotControlsMixin:
                           'Save the displayed plot. Right-drag to pan; scroll to zoom around the pointer.')
         button.grid(row=0, column=0, sticky='w')
         self.navigation_buttons = {'Save image': button}
+        from .gui_companion_display import FaintDetail
+        self.faint = FaintDetail(self, toolbar_frame)
+        toolbar_frame.columnconfigure(1, weight=1)
         self.navigation_hint = tk.StringVar(value='Right-drag to pan · Scroll to zoom')
         from .gui_measure import ImageRuler
         self.measure_enabled = tk.BooleanVar(value=False)
@@ -57,7 +81,7 @@ class PlotControlsMixin:
             report=self.measure_report.set, calibration=self.measure_calibration,
             color=lambda: self.root.appearance_colors.get('accent', '#49ced0'))
         ruler_controls = ttk.Frame(toolbar_frame)
-        ruler_controls.grid(row=1, column=0, sticky='ew', pady=(8, 0))
+        ruler_controls.grid(row=2, column=0, columnspan=2, sticky='ew', pady=(8, 0))
         ruler_controls.columnconfigure(1, weight=1)
         help_tip(ttk.Checkbutton(ruler_controls, text='Measure', variable=self.measure_enabled,
                                 command=self.toggle_measure),
@@ -95,7 +119,7 @@ class PlotControlsMixin:
         ttk.Scale(controls, variable=self.brightness, from_=-1, to=1, command=self.update_display).grid(row=1, column=1, columnspan=2, sticky='ew', padx=5)
         help_tip(ttk.Label(controls, text='Contrast'), 'Expand or narrow the displayed intensity range.').grid(row=1, column=3, sticky='e')
         ttk.Scale(controls, variable=self.contrast, from_=.25, to=4, command=self.update_display).grid(row=1, column=4, columnspan=2, sticky='ew', padx=5)
-        ttk.Button(controls, text='Reset display', command=self.reset_display).grid(row=1, column=6, padx=4)
+        ttk.Button(controls, text='Reset display', command=self.reset_all_display).grid(row=1, column=6, padx=4)
         self.black_slider, self.white_slider = tk.DoubleVar(value=5), tk.DoubleVar(value=99.9)
         help_tip(ttk.Label(controls, text='Black %'), 'Pixels below this percentile are displayed as black.').grid(row=2, column=0, sticky='w', pady=4)
         ttk.Scale(controls, variable=self.black_slider, from_=0, to=99.99,
@@ -272,9 +296,14 @@ class PlotControlsMixin:
     def update_display(self, _=None):
         if not self.artists or not hasattr(self, 'levels'):
             return
+        self.apply_display_groups(self._display_levels)
+        self.canvas.draw_idle()
+
+    def apply_display_groups(self, groups):
+        """Only update normalization for the images whose display levels changed."""
         from astropy.visualization import ImageNormalize, LinearStretch, LogStretch, AsinhStretch, SqrtStretch, PowerStretch
         stretches = {'Linear': LinearStretch, 'Log': LogStretch, 'Asinh': AsinhStretch, 'Sqrt': SqrtStretch}
-        for artists, (low, high) in self._display_levels:
+        for artists, (low, high) in groups:
             width = max(high-low, max(abs(low), 1)*1e-8)
             centre = (low+high)/2 - self.brightness.get()*width
             half = width/(2*self.contrast.get())
@@ -287,10 +316,10 @@ class PlotControlsMixin:
                     # Restore the latest palette when leaving observation mode.
                     self.theme.artists.setdefault(artist, {})['cmap'] = artist.get_cmap()
                     artist.set_cmap(self.theme.cmap.reversed() if self.invert.get() else self.theme.cmap)
-        # Only image normalization/palette changed. The rest of the figure is
-        # already themed; walking/restyling every tick on each slider event is
-        # unnecessary and can allocate new text/tick artists during dragging.
-        self.canvas.draw_idle()
+
+    def reset_all_display(self):
+        self.faint.reset()
+        self.reset_display()
 
     def reset_display(self):
         self.toolbar.reset_view()

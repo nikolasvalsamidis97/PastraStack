@@ -27,6 +27,24 @@ def scene(triple=False, noise=.2):
     return image, xy, amps, ref
 
 
+@pytest.mark.parametrize('automatic', [False, True])
+def test_diagonal_displacement_uses_original_marker_and_marks_csv_for_review(automatic):
+    from pastrastack.binary_psf import measurement_table
+    image, xy, _, ref = scene()
+    markers = xy.copy()
+    markers[1] -= [1.45, 1.25]
+    fit = fit_binary(image, markers, ref, automatic=automatic, search_radius=2., radius=16)
+    meta = fit.metadata
+    shift = fit.positions[1]-markers[1]
+    assert max(abs(shift)) < .9*meta['search_radius_pixel'] < np.linalg.norm(shift)
+    assert meta['marker_shifts_pixel'][1] == pytest.approx(np.linalg.norm(shift))
+    assert 'B moved' in meta['quality_notes'] and 'A moved' not in meta['quality_notes']
+    assert meta['fit_quality'] == 'Uncertain'
+    table = measurement_table(fit, system_id='diagonal', system_type='Close binary', source='stars.fits')
+    assert table['status'][0] == 'review' and 'B moved' in table['message'][0]
+    np.testing.assert_allclose(fit.positions, xy, atol=.01)
+
+
 def test_uncalibrated_pixel_separation_and_ratio_include_covariance():
     from types import SimpleNamespace
     from pastrastack.binary_psf import pixel_pair_measurements
@@ -52,8 +70,41 @@ def test_recovers_positions_flux_and_live_residual(triple, smoothing):
     np.testing.assert_allclose(result.amplitudes/result.amplitudes[0], amps/amps[0], atol=.002)
     assert len(events) >= 2 and events[-1]['rms'] < events[0]['rms']*.01
     np.testing.assert_allclose(result.data-result.model, result.residual)
+    np.testing.assert_array_equal(events[-1]['unfiltered_model'], result.unfiltered_model)
+    from scipy.ndimage import gaussian_filter
+    for event in events:
+        raw = event['unfiltered_model']
+        expected = raw - gaussian_filter(raw, smoothing / np.sqrt(8*np.log(2))) if smoothing else raw
+        np.testing.assert_allclose(expected, event['model'], atol=1e-9)
+    if smoothing:
+        # The reference-star background is removed before fitting.
+        x, y = result.origin
+        h, w = result.model.shape
+        np.testing.assert_allclose(result.unfiltered_model, image[y:y+h, x:x+w]-80., atol=3.)
     assert np.isfinite(result.covariance).all()
     assert result.warnings and result.rms < .5
+
+
+@pytest.mark.parametrize('scale_only', [True, False])
+def test_sky_flux_uncertainty_is_independent_of_count_units(scale_only):
+    from dataclasses import replace
+    from pastrastack.binary_psf import pixel_pair_measurements
+    image, xy, _, ref = scene(True)
+    fit = fit_binary(image, xy, ref, radius=16)
+    wcs = _wcs(np.array([.03, .04, 0, 0]), np.array([100, 100]), 1,
+               SkyCoord(359.999*u.deg, 70*u.deg))
+    expected = pixel_pair_measurements(fit)
+    factor = 1.e-4 / fit.amplitudes[0]
+    units = np.tile([factor, 1., 1.], 3)
+    faint = replace(fit, amplitudes=fit.amplitudes*factor,
+                    covariance=fit.covariance*np.outer(units, units))
+    with np.errstate(divide='raise', invalid='raise'):
+        measured = pair_measurements(faint, wcs, scale_only=scale_only, calibration_scale=.05)
+    for key in ('brightness_ratio', 'brightness_ratio_std'):
+        np.testing.assert_allclose(measured[key], expected[key], rtol=1e-12)
+    if scale_only:
+        np.testing.assert_allclose(measured['separation_std_arcsec'], .05*expected['separation_std_pixel'])
+        assert np.isnan(measured['position_angle_deg']).all()
 
 
 @pytest.mark.parametrize('parity', [-1, 1])
@@ -98,8 +149,10 @@ def test_guards_cancellation_and_no_false_success():
     cancel = threading.Event(); cancel.set()
     with pytest.raises(PSFFitError, match='cancelled'):
         fit_binary(image, xy, ref, radius=16, cancel=cancel)
-    with pytest.raises(PSFFitError, match='converge'):
+    from pastrastack.binary_psf import PSFEvaluationLimitError
+    with pytest.raises(PSFEvaluationLimitError, match='within 1 solver evaluations') as timeout:
         fit_binary(image, xy+.9, ref, radius=16, max_nfev=1)
+    assert timeout.value.budget == 1
     with pytest.raises(PSFFitError, match='bound'):
         fit_binary(image, xy+2, ref, radius=16, search_radius=.1)
     with pytest.raises(PSFFitError, match='isolated'):
@@ -201,7 +254,7 @@ def test_large_reference_clipped_masked_target_and_sampling(ratio, smoothing):
     assert np.isfinite(result.covariance).all()
     assert result.rms == pytest.approx(np.sqrt(np.mean(result.residual[valid]**2)))
     for event in events:
-        for key in ('data', 'model', 'residual'):
+        for key in ('data', 'model', 'unfiltered_model', 'residual'):
             np.testing.assert_array_equal(np.isfinite(event[key]), valid)
 
 
@@ -232,10 +285,26 @@ def test_automatic_selects_and_reports_fit_on_common_grid(triple):
     assert fit.metadata['sampling_source'] == 'same image'
     assert fit.metadata['min_companion_improvement'] > .95
     assert fit.metadata['successful_trials'] == fit.metadata['attempted_trials'] == 3
+    details = fit.metadata['trial_details']
+    assert len(details) == 3 and sum(t['selected'] for t in details) == 1
+    selected = next(t for t in details if t['selected'])
+    assert selected['highpass_fwhm_pixel'] == fit.highpass_fwhm
+    assert selected['comparison_score'] == min(t['comparison_score'] for t in details)
+    assert max(selected['core_residual_fractions']) == fit.metadata['core_residual_fraction']
+    assert len(selected['core_residual_fractions']) == len(xy)
+    assert [r['pair'] for r in selected['pairs']] == (['A–B', 'A–C', 'B–C'] if triple else ['A–B'])
+    assert selected['pairs'][0]['brightness_ratio'] == pytest.approx(fit.amplitudes[1]/fit.amplitudes[0])
     assert len([e for e in events if e.get('stage', '').startswith('Checking component')]) == len(xy)-1
     assert len({e['highpass_fwhm'] for e in events if 'data' in e}) == 3
     assert all(e['data'].shape == fit.data.shape for e in events if 'data' in e)
     np.testing.assert_equal(events[-1]['residual'], fit.residual)
+    np.testing.assert_equal(events[-1]['unfiltered_model'], fit.unfiltered_model)
+    for e in events:
+        if 'model' in e:
+            from pastrastack.binary_psf import _highpass
+            valid = np.isfinite(e['model'])
+            filtered = _highpass(valid, e['highpass_fwhm'])(e['unfiltered_model'])
+            np.testing.assert_allclose(filtered[valid], e['model'][valid], atol=1e-9)
     assert events[-1]['highpass_fwhm'] == fit.highpass_fwhm
 
 
@@ -417,6 +486,10 @@ def test_one_surviving_trial_exports_unknown_stability(tmp_path, monkeypatch):
     image, xy, _, ref = scene()
     result = fit_binary(image, xy, ref, automatic=True)
     assert result.metadata['successful_trials'] == 1
+    chosen, second, third = result.metadata['trial_details']
+    assert chosen['selected'] and not second['selected'] and not third['selected']
+    assert second['reason'] == third['reason'] == 'Rejected trial for this regression case.'
+    assert third['highpass_fwhm_pixel'] == 0 and 'pairs' not in third
     assert result.metadata['fit_quality'] == 'Uncertain'
     assert np.isnan(result.metadata['separation_range_pixel'])
     assert np.isnan(result.metadata['flux_ratio_range_fraction'])

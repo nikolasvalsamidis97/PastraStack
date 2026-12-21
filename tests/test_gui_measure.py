@@ -165,6 +165,9 @@ def test_angular_separation_uses_full_wcs_and_cutout_origin():
     assert arcsec == pytest.approx(sky[0].separation(sky[1]).arcsec, abs=1e-10)
     assert arcsec == pytest.approx(np.hypot(.3, .8), rel=1e-5)
     assert header_calibration(w.to_header())[0].has_celestial
+    provisional = w.to_header()
+    provisional.update(ASTPROV=True, ASTSCALE=.25)
+    assert header_calibration(provisional) == (None, .25)
 
 
 def test_known_scale_is_not_multiplied_by_drizzle_scale_twice():

@@ -24,12 +24,12 @@ def main():
             assert app.theme.mode=='dark'
             assert not app.dark_switch.winfo_manager()
             assert len(app.shell.buttons)==3
-            assert app.shell.buttons[1][0].instate(['disabled'])
+            assert app.shell.buttons[1][0].instate(['!disabled'])
             app.workspaces.tab(app.astrometry_workspace,state='normal')
             app.shell.refresh_navigation()
             app.shell.buttons[1][0].invoke();root.update()
             assert app.workspaces.select()==str(app.astrometry_workspace)
-            assert app.shell.title.cget('text')=='Astrometric calibration'
+            assert app.shell.title.cget('text')=='Astrometry'
             app.shell.buttons[0][0].invoke();root.update()
             assert app.workspaces.select()==str(app.align_workspace)
             assert app.shell.title.cget('text')=='Align and stack'
@@ -76,6 +76,7 @@ def main():
                 for child in widget.winfo_children():
                     yield child
                     yield from descendants(child)
+            app.layout.show("setup"); root.update()
             edge=app.settings_scroller.winfo_rootx()+app.settings_scroller.winfo_width()
             for box in descendants(app.new_settings_panel):
                 if isinstance(box,ttk.Combobox):

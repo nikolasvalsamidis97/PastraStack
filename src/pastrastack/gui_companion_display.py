@@ -29,27 +29,27 @@ class FaintDetail:
                             command=self.toggle, state='disabled'),
             'Subtract local glow for display only. Red is above the local background, '
             'blue below and white near zero. Rings and spikes can be PSF artifacts.')
-        self.checkbox.grid(row=0, column=1, sticky='w', padx=(8, 0))
+        self.checkbox.grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 5))
         box = self.controls = ttk.Frame(parent)
         box.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(8, 0))
-        box.columnconfigure(1, weight=1)
+        box.columnconfigure(0, weight=1)
         self.values = []
         for row, (label, var, low, high, callback, tip) in enumerate((
             ('Strength', self.strength, 0, 2, self.style_changed, 'Increase contrast for small differences near white.'),
             ('Detail size', self.sigma, .5, 12, self.filter_changed, 'Blur radius (Gaussian sigma) in image pixels.'),
         )):
-            ttk.Label(box, text=label).grid(row=row, column=0, sticky='w')
+            ttk.Label(box, text=label).grid(row=2*row, column=0, sticky='w')
             slider = ttk.Scale(box, variable=var, from_=low, to=high, command=callback)
-            help_tip(slider, tip).grid(row=row, column=1, padx=6, pady=4, sticky='ew')
+            help_tip(slider, tip).grid(row=2*row+1, column=0, columnspan=2, sticky='ew')
             value = ttk.Label(box, width=8, anchor='e')
-            value.grid(row=row, column=2, sticky='e')
+            value.grid(row=2*row, column=1, sticky='e')
             self.values.append(value)
         row = ttk.Frame(box)
-        row.grid(row=2, column=0, columnspan=3, sticky='ew', pady=(4, 0))
+        row.grid(row=4, column=0, columnspan=2, sticky='ew', pady=(4, 0))
         self.auto = help_tip(ttk.Button(row, text='Auto levels in view', command=self.auto_levels),
                              'Stretch the visible pixels to emphasize faint detail. Zoom or pan and press again to rescale.')
         self.auto.grid(row=0, column=0)
-        ttk.Label(row, textvariable=self.notice, wraplength=135).grid(row=0, column=1, padx=(8, 0))
+        ttk.Label(row, textvariable=self.notice, wraplength=190,style='Small.TLabel').grid(row=1, column=0, sticky='w')
         box.grid_remove()
 
     def attach(self, artists, arrays):
@@ -70,11 +70,11 @@ class FaintDetail:
     def toggle(self):
         self._stop()
         if self.enabled.get() and self.originals:
-            self.workspace.display_controls.configure(text='Display · Original image')
+            self.checkbox.configure(text='Faint detail · active')
             self.controls.grid()
             self.filter_changed(immediate=True)
         else:
-            self.workspace.display_controls.configure(text='Display')
+            self.checkbox.configure(text='Faint detail')
             self.controls.grid_remove()
             self._remove()
 

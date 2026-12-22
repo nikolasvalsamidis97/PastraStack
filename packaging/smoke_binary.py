@@ -179,9 +179,9 @@ def main():
         picker.ax.set_xlim(30, 55); picker.ax.set_ylim(40, 65)
         picker.toggle_button.invoke(); root.update()
         assert picker.collapsed and not picker.body.winfo_ismapped()
-        assert picker.panel.winfo_height() >= picker.header.winfo_reqheight() + 36
+        assert not picker.panel.winfo_ismapped() and b.restore_reference.winfo_ismapped()
         assert b.points['PSF reference'] == reference_xy
-        picker.toggle_button.invoke(); root.update()
+        b.restore_reference.invoke(); root.update()
         assert picker.body.winfo_ismapped()
         np.testing.assert_allclose(picker.ax.get_xlim(), [30, 55])
         assert picker.panel.winfo_x()+picker.panel.winfo_width() <= b.selection_pane.winfo_width()

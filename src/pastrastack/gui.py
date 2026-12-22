@@ -81,7 +81,7 @@ class PastraStackApp(PlotControlsMixin):
             pass
         root.title(f'PastraStack {app_version} · Imaging workbench')
         root.geometry(f'{min(1640, root.winfo_screenwidth()-40)}x{min(940, root.winfo_screenheight()-100)}')
-        root.minsize(1180, 720)
+        root.minsize(1000, 620)
         root.columnconfigure(0, weight=1)
         root.rowconfigure(0, weight=1)
         root.configure(background='#eef2f6')
@@ -98,13 +98,14 @@ class PastraStackApp(PlotControlsMixin):
         # The alternate light appearance is retained internally, but the new
         # interface always starts in its native charcoal palette.
         self.dark_mode = tk.BooleanVar(value=True)
-        self.theme_switch = help_tip(ttk.Checkbutton(self.shell.header, text='Observation mode  ',
+        self.theme_switch = help_tip(ttk.Checkbutton(self.shell.rail, text='',
             variable=self.observation_mode, command=self.change_theme, style='ObservationSwitch.TCheckbutton'),
             'Red-only interface and image display for observing. Turn off to return to the charcoal workspace. Saved pixels stay unchanged.')
-        self.theme_switch.pack(side='right')
+        ttk.Label(self.shell.rail,text='Night',style='Small.TLabel').grid(row=6,column=0)
+        self.theme_switch.grid(row=7,column=0,pady=(4,8))
         from .gui_appearance import AppearanceSettings
         self.appearance_settings = AppearanceSettings(self)
-        ttk.Button(self.shell.header, text='Settings', command=self.appearance_settings.open).pack(side='right', padx=(0, 20))
+        ttk.Button(self.shell.rail,text='Settings',padding=(4,5),command=self.appearance_settings.open).grid(row=8,column=0)
         self.dark_switch = ttk.Checkbutton(self.shell.header,variable=self.dark_mode,command=self.change_theme)
         self.workspaces = self.shell.notebook
         self.align_workspace = ttk.Frame(self.workspaces)
@@ -112,20 +113,18 @@ class PastraStackApp(PlotControlsMixin):
         self.align_workspace.rowconfigure(0, weight=1)
         self.workspaces.add(self.align_workspace, text='Align and stack')
         self.astrometry_workspace = ttk.Frame(self.workspaces)
-        self.workspaces.add(self.astrometry_workspace, text='Astrometric calibration', state='disabled')
+        self.workspaces.add(self.astrometry_workspace, text='Astrometric calibration')
         self.binary_workspace = ttk.Frame(self.workspaces)
-        self.workspaces.add(self.binary_workspace, text='PSF fitting', state='disabled')
+        self.workspaces.add(self.binary_workspace, text='PSF fitting')
         self.shell.connect((self.align_workspace,self.astrometry_workspace,self.binary_workspace),self.theme)
-        body = ttk.Panedwindow(self.align_workspace, orient='horizontal')
-        body.grid(row=0, column=0, sticky='nsew')
+        from .gui_shell import WorkspaceLayout
         from .gui_browser import FileBrowser
-        self.browser = FileBrowser(body, self)
-        body.add(self.browser, weight=0)
-        sidebar = ttk.Frame(body, width=380)
-        body.add(sidebar, weight=0)
-        sidebar.pack_propagate(False)
-        viewer = Card(body,padding=16)
-        body.add(viewer, weight=1)
+        self.layout = WorkspaceLayout(self,self.align_workspace)
+        files, self.files_button = self.layout.drawer('files','Files',310)
+        self.browser = FileBrowser(files,self)
+        self.browser.pack(fill='both',expand=True)
+        sidebar,self.setup_button = self.layout.drawer('setup','Stack settings',390)
+        viewer = self.layout.plot
         self._build_setup(sidebar)
         if startup_progress: startup_progress('Preparing image viewer…')
         self._build_viewer(viewer)
@@ -137,17 +136,8 @@ class PastraStackApp(PlotControlsMixin):
         from .gui_binary import BinaryWorkspace
         self.binary = BinaryWorkspace(self.binary_workspace, self)
         self.change_theme(save=False)
-        # Windows can map the body after the startup timer has fired. Setting
-        # sashes at width 1 collapses the fixed-width settings pane permanently.
-        self._stack_panes_initialized = False
-        def initialize_stack_panes():
-            if self._stack_panes_initialized or not body.winfo_ismapped() or body.winfo_width() < 900:
-                return
-            self._stack_panes_initialized = True
-            body.sashpos(0, 240)
-            body.sashpos(1, 630)
-        for event in ('<Map>', '<Configure>'):
-            body.bind(event, lambda _: root.after_idle(initialize_stack_panes), add='+')
+        self.layout.show('files')
+        self.shell.refresh_navigation()
         root.after(100, self.poll)
         if initial_result and Path(initial_result).is_dir():
             root.after(300, lambda: self.start_job({'action': 'open', 'path': str(initial_result),
@@ -183,12 +173,13 @@ class PastraStackApp(PlotControlsMixin):
 
     def _build_setup(self, parent):
         from .gui_shell import Card
-        actions = ttk.Frame(parent)
-        actions.pack(side='bottom', fill='x', pady=(8, 0))
-        self.start_button = ttk.Button(actions, text='Align & stack', style='Primary.TButton', command=self.start_stack)
+        actions = ttk.Frame(self.layout.actions)
+        actions.grid(row=0,column=3,padx=(5,0))
+        self.start_button = ttk.Button(actions, text='Align & stack', style='Primary.TButton', command=self.prepare_stack)
         self.start_button.pack(side='left', fill='x', expand=True)
         self.cancel_button = ttk.Button(actions, text='Cancel', command=self.cancel, state='disabled')
         self.cancel_button.pack(side='left', padx=(6, 0))
+        self.cancel_button.pack_forget()
         scroller = tk.Canvas(parent, background='#eef2f6', highlightthickness=0, yscrollincrement=20)
         self.sidebar_scroller = scroller
         scrollbar = ttk.Scrollbar(parent, orient='vertical', command=scroller.yview)
@@ -288,7 +279,23 @@ class PastraStackApp(PlotControlsMixin):
                  'Single-star alignment only. Needs an optical PSF from metadata; otherwise uses normal measurements. Science pixels remain unfiltered. Not validated on sky.').pack(anchor='w')
         self.bind_sidebar_wheel(scroller)
 
+    def prepare_stack(self):
+        if not self.source:
+            self.layout.show('files')
+            self.status.set('Choose an input file or folder before stacking.')
+        elif self.layout.current != 'setup' or not self.new_settings_panel.winfo_manager():
+            self.show_settings_panel(False)
+            self.layout.show('setup')
+        else:
+            self.start_stack()
+
     def show_settings_panel(self, saved):
+        self.setup_button.configure(text='Opened result' if saved else 'Stack settings')
+        self.start_button.configure(text='New stack' if saved else 'Align & stack')
+        if hasattr(self, 'preview_bar'):
+            self.preview_bar.grid_remove() if saved else self.preview_bar.grid()
+            self.group_panel.grid() if saved or self.jobs else self.group_panel.grid_remove()
+
         self.new_settings_panel.grid_remove() if saved else self.new_settings_panel.grid()
         self.saved_settings_panel.grid() if saved else self.saved_settings_panel.grid_remove()
         self.settings_scroller.yview_moveto(0)
@@ -374,19 +381,22 @@ class PastraStackApp(PlotControlsMixin):
         from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
         from .gui_plot_toolbar import PlotToolbar
         parent.columnconfigure(0, weight=1)
-        parent.rowconfigure(3, weight=1)
-        top = ttk.Frame(parent)
-        top.grid(row=0, column=0, sticky='ew', pady=(0, 8))
+        top = self.group_panel = Card(self.sidebar_contents, padding=14)
+        top.grid(row=0,column=0,sticky='ew')
+        self.new_settings_panel.grid_configure(row=2)
+        self.saved_settings_panel.grid(row=2,column=0,sticky='ew')
+        self.saved_settings_panel.grid_remove()
+        top.grid_remove()
         row = ttk.Frame(top)
         row.pack(fill='x')
-        row.columnconfigure(1, weight=1)
+        row.columnconfigure(0, weight=1)
         self.selected = tk.StringVar()
         self.observation_selection = tk.StringVar()
-        ttk.Label(row, text='Observation').grid(row=0, column=0, padx=(0, 4))
+        actions = self.layout.actions
         self.observation_selector = help_tip(ttk.Combobox(
-            row, textvariable=self.observation_selection, state='disabled', width=16),
+            actions, textvariable=self.observation_selection, state='disabled', width=16),
             'Choose an input observation to preview, or a saved observation to display. Switching saved observations only loads existing images.')
-        self.observation_selector.grid(row=0, column=1, columnspan=2, sticky='ew')
+        self.observation_selector.grid(row=0,column=0,sticky='ew')
         self.observation_selector.bind('<<ComboboxSelected>>', self.choose_observation)
         groups_help = ('Try 5, auto, 100 or a range like 10-20. Auto checks for a quality drop '
                        'and compares the stacked core with the top 5% after each additional frame.')
@@ -394,16 +404,18 @@ class PastraStackApp(PlotControlsMixin):
         self.groups = tk.StringVar(value='5, 30, 100')
         self.groups_entry = entry(row, textvariable=self.groups, width=12)
         help_tip(self.groups_entry, groups_help)
-        self.groups_entry.grid(row=1, column=1, sticky='ew', pady=(8, 0), padx=(0, 8))
+        self.groups_entry.grid(row=2, column=0, sticky='ew', pady=(8, 0), padx=(0, 8))
         self.show_button = help_tip(ttk.Button(row, text='Show / create groups', command=self.show_groups, state='disabled'),
             'Load saved percentages or calculate missing ones using this result’s original method and rejection settings. Compact results resample originals for new groups. Open result only reads saved images.')
-        self.show_button.grid(row=1, column=2, pady=(8, 0))
+        self.show_button.grid(row=2, column=1, pady=(8, 0))
         self.saved_settings = tk.StringVar()
-        ttk.Label(top, textvariable=self.saved_settings).pack(anchor='w', pady=(4, 0))
+        ttk.Label(top, textvariable=self.saved_settings,wraplength=310).pack(anchor='w', pady=(4, 0))
         self.summary = tk.StringVar(value='Open a saved result to explore it without running stacking again.')
-        preview_bar = ttk.Frame(parent)
+        preview_bar = Card(self.sidebar_contents,padding=14)
         self.preview_bar = preview_bar
-        preview_bar.grid(row=1, column=0, sticky='ew', pady=(0, 6))
+        preview_bar.grid(row=1, column=0, sticky='ew')
+        preview_bar.columnconfigure((0,1), weight=1,uniform='preview')
+        preview_bar.grid_remove()
         self.preview_selected = tk.StringVar()
         self.preview_buttons = []
         for col, text, command in [(0, 'Previous', lambda: self.move_preview(-1)),
@@ -411,15 +423,15 @@ class PastraStackApp(PlotControlsMixin):
                                    (2, 'Input preview', lambda: self.load_preview()),
                                    (3, 'Use as reference', self.use_reference)]:
             button = ttk.Button(preview_bar, text=text, command=command, state='disabled')
-            button.grid(row=0, column=col, padx=2)
+            button.grid(row=col//2, column=col%2, padx=2,pady=2,sticky='ew')
             self.preview_buttons.append(button)
         self.show_reference = tk.BooleanVar(value=True)
-        help_tip(ttk.Checkbutton(preview_bar, text='Circle reference stars', variable=self.show_reference,
-                        command=self.draw_anchors), 'Show numbered circles around the alignment reference stars.').grid(row=1, column=0, columnspan=2, sticky='w')
+        help_tip(ttk.Checkbutton(self.layout.settings, text='Circle reference stars', variable=self.show_reference,
+                        command=self.draw_anchors), 'Show numbered circles around the alignment reference stars.').grid(row=4, column=0, sticky='w',pady=4)
         self.pick_anchors = tk.BooleanVar(value=False)
         help_tip(ttk.Checkbutton(preview_bar, text='Select anchors by clicking', variable=self.pick_anchors,
-                        command=self.select_mode), lambda: self.anchor_hint.get()+'\nClick stars to add or remove anchors; three or more are recommended for rotation.').grid(row=1, column=2, columnspan=3, sticky='w')
-        ttk.Button(preview_bar, text='Clear anchors', command=self.clear_anchors).grid(row=1, column=5, padx=2)
+                        command=self.select_mode), lambda: self.anchor_hint.get()+'\nClick stars to add or remove anchors; three or more are recommended for rotation.').grid(row=2, column=0, columnspan=2, sticky='w',pady=4)
+        ttk.Button(preview_bar, text='Clear anchors', command=self.clear_anchors).grid(row=3, column=0, columnspan=2,sticky='ew')
         self.anchor_hint = tk.StringVar(value='Preview an exposure to choose reference stars; three or more are recommended for rotation.')
         for button in self.preview_buttons:
             help_tip(button, lambda: self.anchor_hint.get())
@@ -430,8 +442,11 @@ class PastraStackApp(PlotControlsMixin):
                 transform=ax.transAxes, color='#63758a', fontsize=14)
         ax.text(.5,.30,'Choose an input or open\na saved result in Files.',
                 ha='center',va='center',transform=ax.transAxes,color='#63758a',fontsize=11)
-        self.tabs = ttk.Notebook(parent)
-        self.tabs.grid(row=3, column=0, sticky='nsew')
+        self.tabs = ttk.Notebook(parent,style='Plot.TNotebook')
+        self.tabs.grid(row=0, column=0, sticky='nsew')
+        self.expand_button = self.layout.maximize_button(parent,'stack')
+        self.expand_button.place(relx=1,x=-4,y=0,anchor='ne')
+        self.expand_button.lift()
         self.image_tab = ttk.Frame(self.tabs)
         self.tabs.add(self.image_tab, text='Images')
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.image_tab)
@@ -455,13 +470,7 @@ class PastraStackApp(PlotControlsMixin):
         from .gui_psf_views import PSFViews
         self.psf_views = PSFViews(self)
         self.canvas.mpl_connect('button_press_event', self.select_anchor)
-        self.plot_settings = Card(self.sidebar_contents, padding=16)
-        self.plot_settings.grid(row=1, column=0, sticky='ew', pady=(24, 0))
-        self.plot_settings.columnconfigure(0, weight=1)
-        ttk.Label(self.plot_settings, text='Plot settings', style='Section.TLabel').grid(
-            row=0, column=0, sticky='w')
-        self.build_plot_controls(self.plot_settings, navigation_row=1, display_row=2,
-                                 selection=self.pick_anchors, compact=True)
+        self.build_plot_controls(selection=self.pick_anchors)
         self.bind_sidebar_wheel(self.sidebar_scroller)
         self.comparison_help = 'Compare the unaligned mean with the aligned stack of the same accepted exposures. Widths are descriptive Gaussian fits, not atmospheric seeing.'
         help_tip(self.tabs, self.tab_help)
@@ -481,10 +490,14 @@ class PastraStackApp(PlotControlsMixin):
                 'Observed stellar intensity as a rotatable surface. Heights are original pixel values, not the display stretch.'][index]
 
     def change_view_tab(self, _=None):
-        images = self.tabs.select() == str(self.image_tab)
-        for widget in (self.preview_bar, self.display_controls):
-            widget.grid() if images else widget.grid_remove()
+        # Display controls remain in place when switching diagnostics.
         self.psf_views.show()
+
+    def fit_view(self):
+        key = self.psf_views.active()
+        toolbar = self.psf_views.toolbars[key] if key else (
+            self.toolbar,self.quality_toolbar,self.comparison_toolbar)[self.tabs.index('current')]
+        toolbar.reset_view()
 
     def save_plot(self):
         key = self.psf_views.active()
@@ -495,8 +508,9 @@ class PastraStackApp(PlotControlsMixin):
         (self.toolbar, self.quality_toolbar, self.comparison_toolbar)[index].save_figure()
 
     def _build_status(self, parent):
-        footer = ttk.Frame(parent, padding=(12, 8, 12, 4))
+        footer = ttk.Frame(parent, padding=(8, 1, 8, 0))
         footer.grid(row=2, column=0, sticky='ew')
+        self.layout.summary.append(footer)
         status_row=ttk.Frame(footer)
         status_row.pack(fill='x')
         self.status = tk.StringVar(value='Ready')
@@ -508,26 +522,30 @@ class PastraStackApp(PlotControlsMixin):
         self.step_status = tk.StringVar(value='No processing job running')
         step_label = help_tip(ttk.Label(footer, textvariable=self.step_status,
             style='Small.TLabel', width=1, anchor='w', justify='left'), self.step_status.get)
-        step_label.pack(fill='x', pady=(3,0))
+        self.step_label=step_label
         def wrap_step(event):
             width = max(100, event.width)
             if int(step_label.cget('wraplength') or 0) != width:
                 step_label.configure(wraplength=width)
         step_label.bind('<Configure>', wrap_step)
         self.current_path = tk.StringVar(value='No input selected')
-        help_tip(ttk.Label(footer,textvariable=self.current_path,style='Small.TLabel',width=1,anchor='w'),
-                 self.current_path.get).pack(fill='x',pady=(2,0))
+        self.path_label=help_tip(ttk.Label(footer,textvariable=self.current_path,style='Small.TLabel',width=1,anchor='w'),
+                 self.current_path.get)
         self.progress = help_tip(ttk.Progressbar(footer,maximum=100),
             'Overall workflow completion. Stages are equally weighted, not an estimate of remaining time; the detail line names the current group, pass and exposure.')
-        self.progress.pack(fill='x',pady=(6,2))
+
         self.log_panel = ttk.Frame(footer,style='Field.TFrame',padding=9)
         self.log_panel._appearance_field = True
         self.log = tk.Text(self.log_panel,height=4,font='TkFixedFont',relief='flat',borderwidth=0,highlightthickness=0,state='disabled')
         self.log.pack(fill='both',expand=True)
 
     def toggle_log(self):
-        if self.show_log.get(): self.log_panel.pack(fill='x',pady=(8,0))
-        else: self.log_panel.pack_forget()
+        for widget,visible in ((self.step_label,self.busy or self.show_log.get()),
+                               (self.progress,self.busy),(self.path_label,self.show_log.get()),
+                               (self.log_panel,self.show_log.get())):
+            widget.pack_forget()
+            if visible:
+                widget.pack(fill='x',pady=(2,0))
 
     def append_log(self, text):
         self.log.configure(state='normal')
@@ -696,6 +714,8 @@ class PastraStackApp(PlotControlsMixin):
     def render_preview(self, info):
         self.clear_measurement()
         self.show_settings_panel(False)
+        if self.layout.current == 'files':
+            self.layout.show('setup')
         self.saved_settings.set('')
         self.tabs.select(self.image_tab)
         self.current_path.set('Preview: '+info.get('source_path', ''))
@@ -975,6 +995,11 @@ class PastraStackApp(PlotControlsMixin):
         for button in (self.start_button, self.open_button):
             button.configure(state='disabled' if busy or self.watching else 'normal')
         self.cancel_button.configure(state='normal' if busy else 'disabled')
+        if busy:
+            self.cancel_button.pack(side='left',padx=(5,0))
+        else:
+            self.cancel_button.pack_forget()
+        self.toggle_log()
         self.browser.set_busy(busy or self.watching)
         for button in [self.stack_all_button, *self.observation_buttons]:
             button.configure(state='disabled' if busy or self.watching else 'normal')
@@ -1138,6 +1163,7 @@ class PastraStackApp(PlotControlsMixin):
                     f"\n\nAuto · {info['frames']} of {result['accepted']} accepted frames\n{info['auto_summary']}")
                 break
         self.show_settings_panel(True)
+        self.layout.show(None)
         self.saved_settings.set(f"Saved: {result['method']} · " +
                                 ('no alignment · ' if result.get('alignment') == 'none' else '') + 'outlier rejection ' +
                                 ('off' if sigma is None else f'on ({sigma:g}σ)'))
@@ -1184,9 +1210,7 @@ class PastraStackApp(PlotControlsMixin):
         self.status.set('Opened saved images. Not saved: '+', '.join(missing)+
                         '. Enter those groups and use Show / create groups to calculate them.' if missing else 'Ready')
         self.astrometry.add_result(result)
-        self.workspaces.tab(self.astrometry_workspace, state='normal')
         self.binary.add_result(result)
-        self.workspaces.tab(self.binary_workspace, state='normal')
         self.shell.refresh_navigation()
 
     def render_diagnostics(self, result):

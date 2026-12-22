@@ -49,12 +49,13 @@ class BinaryWorkspace(PlotControlsMixin):
         self.events = queue.Queue()
         self.preview = None
         self.widgets = []
-        parent.columnconfigure(0, weight=1); parent.rowconfigure(0, weight=1)
-        self.workspace_panes = ttk.Panedwindow(parent,orient='horizontal')
-        self.workspace_panes.grid(row=0,column=0,sticky='nsew')
-        sidebar=ttk.Frame(self.workspace_panes,width=380)
-        sidebar.columnconfigure(0,weight=1);sidebar.rowconfigure(0,weight=1)
-        self.workspace_panes.add(sidebar,weight=0)
+        from .gui_shell import WorkspaceLayout
+        self.layout = WorkspaceLayout(app,parent)
+        self.layout.min_plot_width = 650
+        header = self.layout.actions
+        sidebar,self.system_button = self.layout.drawer('system','System',388)
+        sidebar.columnconfigure(0,weight=1)
+        sidebar.rowconfigure(0,weight=1)
         self.controls_scroller=tk.Canvas(sidebar,highlightthickness=0,yscrollincrement=20)
         self.controls_scroller.grid(row=0,column=0,sticky='nsew')
         scrollbar=ttk.Scrollbar(sidebar,orient='vertical',command=self.controls_scroller.yview)
@@ -73,32 +74,26 @@ class BinaryWorkspace(PlotControlsMixin):
                     self.root.after_idle(lambda:self.controls_scroller.itemconfigure(window,state='normal'))
             self.root.after_idle(remap)
         self.controls_scroller.bind('<Map>',restore)
-        viewer=ttk.Frame(self.workspace_panes)
-        viewer.columnconfigure(0,weight=1);viewer.rowconfigure(0,weight=1)
-        self.workspace_panes.add(viewer,weight=1)
-        self._panes_initialized=False
-        def initialize(_=None):
-            if not self._panes_initialized and self.workspace_panes.winfo_ismapped() and self.workspace_panes.winfo_width()>600:
-                self.workspace_panes.sashpos(0,380);self._panes_initialized=True
-        self.workspace_panes.bind('<Map>',initialize)
-        self.workspace_panes.bind('<Configure>',initialize)
+        viewer=self.layout.plot
         controls = Card(left, padding=16)
         controls.grid(row=0, column=0, sticky='ew'); controls.columnconfigure((0,1), weight=1)
         ttk.Label(controls, text='System settings',style='Section.TLabel').grid(row=0,column=0,columnspan=2,sticky='w',pady=(0,8))
         self.selected = tk.StringVar()
-        self.selector = ttk.Combobox(controls, textvariable=self.selected, state='readonly',width=22)
+        self.selector = ttk.Combobox(header, textvariable=self.selected, state='readonly',width=22)
         help_tip(self.selector, lambda: f'{self.selected.get()}\n{self.current_path}' if self.current_path else 'Choose a stacked image.')
-        self.selector.grid(row=1,column=0,columnspan=2,sticky='ew',pady=(0,8))
+        self.selector.grid(row=0,column=0,sticky='ew')
         self.selector.bind('<<ComboboxSelected>>', self.show_selected)
-        open_button = ttk.Button(controls, text='Open stacked FITS', command=self.open_image)
-        open_button.grid(row=2,column=0,sticky='ew',padx=(0,3))
-        reference_button = help_tip(ttk.Button(controls, text='Choose PSF…', command=self.open_psf),
+        open_button = help_tip(ttk.Button(header,text='Files…',command=self.open_image),
+                               'Open a stacked FITS image for PSF fitting.')
+        open_button.grid(row=0,column=1,padx=(5,0))
+        self.system_button.grid_configure(column=2)
+        reference_button = help_tip(ttk.Button(header, text='Choose PSF…', command=self.open_psf),
             'Open a reference file from the list or switch to Comparison to compare the folder side by side.')
-        reference_button.grid(row=2,column=1,sticky='ew',padx=(3,0))
+        reference_button.grid(row=0,column=3,padx=(5,0))
         self.reference_button = reference_button
         self.target_filter = ''
         same_button = ttk.Button(controls, text='PSF from this image', command=self.same_psf)
-        same_button.grid(row=3,column=0,columnspan=2,sticky='ew',pady=6)
+        same_button.grid(row=2,column=0,columnspan=2,sticky='ew')
         classification = ttk.Frame(controls)
         classification.grid(row=4,column=0,columnspan=2,sticky='ew',pady=8)
         classification.columnconfigure(1,weight=1)
@@ -133,14 +128,27 @@ class BinaryWorkspace(PlotControlsMixin):
         self.role = tk.StringVar(value='A')
         self.pick = tk.BooleanVar(value=True)
         self.auto_center = tk.BooleanVar(value=True)
-        self.pick_button = help_tip(ttk.Checkbutton(fields, text='Select stars', variable=self.pick,
+        self.plot_area = ttk.Frame(viewer)
+        self.plot_area.grid(row=0,column=0,sticky='nsew')
+        self.plot_area.rowconfigure(0,weight=1)
+        self.plot_area.columnconfigure((0,1),weight=1,uniform='plot_panes')
+        self.selection_pane = ttk.Frame(self.plot_area)
+        self.selection_pane.grid(row=0,column=0,sticky='nsew',padx=(0,4))
+        heading = ttk.Frame(self.selection_pane)
+        heading.pack(fill='x')
+        self.expand_target=self.layout.maximize_button(heading,'target',self.selection_pane)
+        self.expand_target.pack(side='right')
+        markers=ttk.Frame(self.layout.settings)
+        markers.grid(row=4,column=0,sticky='ew',pady=(4,0))
+        markers.columnconfigure(1,weight=1)
+        self.pick_button = help_tip(ttk.Checkbutton(heading, text='Select stars', variable=self.pick,
                                                    command=self.select_mode),
             'Enable clicking to select the chosen component or PSF reference. This exits Pan or Zoom mode.')
-        self.pick_button.grid(row=0,column=0,sticky='w')
-        self.role_selector = help_tip(ttk.Combobox(fields, textvariable=self.role,
-            values=('A', 'B', 'C', 'PSF reference'), state='readonly', width=14),
+        self.pick_button.pack(side='left')
+        self.role_selector = help_tip(ttk.Combobox(heading, textvariable=self.role,
+            values=('A', 'B', 'C', 'PSF reference'), state='readonly', width=5),
             'Choose A, B, optional C, or PSF reference, then click the star. References from another file are selected in the smaller reference viewer. Labels retain click order; brightness ratio is second / first.')
-        self.role_selector.grid(row=0,column=1,sticky='ew',pady=4)
+        self.role_selector.pack(side='left',padx=3,fill='x',expand=True)
         self.role_selector.bind('<<ComboboxSelected>>', self.role_changed)
         self.radius = tk.StringVar(value='20')
         self.fit_radius = tk.StringVar(value='20')
@@ -190,9 +198,9 @@ class BinaryWorkspace(PlotControlsMixin):
         width_button.grid(row=6,column=0,columnspan=2,sticky='w',pady=(6,0))
         self.widgets.append(width_button); self.psf_widgets.append(width_button)
         self.fit_width.trace_add('write', self.invalidate)
-        centering = help_tip(ttk.Checkbutton(fields, text='Automatic centering', variable=self.auto_center),
+        centering = help_tip(ttk.Checkbutton(markers, text='Automatic centering', variable=self.auto_center),
             'Refine clicks locally when a reliable centre is found. Turn off to place markers exactly where you click, including faint companions. Arrow keys always move by 0.2 output pixel without recentering.')
-        centering.grid(row=3,column=0,columnspan=2,sticky='w',pady=(6,0))
+        centering.grid(row=1,column=0,columnspan=2,sticky='w')
         self.widgets.append(centering)
         self.change_reference_button = help_tip(ttk.Button(fields, text='Change reference',
             command=self.change_reference),
@@ -203,14 +211,15 @@ class BinaryWorkspace(PlotControlsMixin):
         clear_button.grid(row=4,column=1,sticky='ew',padx=(3,0),pady=(6,0))
         actions = ttk.Frame(controls); actions.grid(row=6,column=0,columnspan=2,sticky='ew')
         actions.columnconfigure((0,1),weight=1)
-        self.fit_button = ttk.Button(actions, text='Measure system', style='Primary.TButton',command=self.fit, state='disabled')
-        self.fit_button.grid(row=0,column=0,sticky='ew',padx=(0,3))
-        self.cancel_button = ttk.Button(actions, text='Cancel fit', command=self.cancel, state='disabled')
-        self.cancel_button.grid(row=0,column=1,sticky='ew',padx=(3,0))
-        self.multi_button = help_tip(ttk.Button(actions, text='Multi-reference photometry…',
+        self.fit_button = ttk.Button(header, text='Measure system', style='Primary.TButton',command=self.fit, state='disabled')
+        self.fit_button.grid(row=0,column=5,padx=(5,0))
+        self.cancel_button = ttk.Button(header, text='Cancel fit', command=self.cancel, state='disabled')
+        self.cancel_button.grid(row=0,column=5,padx=(5,0))
+        self.cancel_button.grid_remove()
+        self.multi_button = help_tip(ttk.Button(header, text='Multi-reference…',
             command=self.open_multi_reference, state='disabled'),
             'Mark the components and choose a folder. Run independent automatic PSF fits and review the median brightness ratio.')
-        self.multi_button.grid(row=1,column=0,columnspan=2,sticky='ew',pady=(6,0))
+        self.multi_button.grid(row=0,column=4,padx=(5,0))
         self.csv_button = help_tip(ttk.Button(actions, text='Export to CSV', command=self.export_csv, state='disabled'),
             'Save the current measurements in one file. Uncalibrated sky values are left blank.')
         self.csv_button.grid(row=2,column=0,sticky='ew',padx=(0,3),pady=6)
@@ -230,25 +239,25 @@ class BinaryWorkspace(PlotControlsMixin):
                          same_button, clear_button, self.fit_button, self.type_selector, id_entry,
                          *self.aperture_widgets, batch_button]
         self.batch = None
-        self.plot_area = ttk.Frame(viewer)
-        self.plot_area.grid(row=0,column=0,sticky='nsew')
-        self.plot_area.rowconfigure(0, weight=1)
-        self.plot_area.columnconfigure((0, 1), weight=1, uniform='plot_panes')
-        self.selection_pane = Card(self.plot_area,padding=12)
-        self.selection_pane.grid(row=0, column=0, sticky='nsew',padx=(0,12))
-        heading = ttk.Frame(self.selection_pane)
-        heading.pack(fill='x')
-        ttk.Label(heading, text='Selection preview', padding=(6, 5)).pack(side='left')
         self.show_fit_radii = tk.BooleanVar(value=True)
         self.fit_radii_button = help_tip(ttk.Checkbutton(
-            heading, text='Fit radii · auto', variable=self.show_fit_radii, command=self.draw_markers),
+            markers, text='Fit radii · auto', variable=self.show_fit_radii, command=self.draw_markers),
             'Dashed circles show the target radius around each marker. The amber box shows '
             'the shared fit area, including search padding. Automatic chooses the radius '
             'during fitting. Hiding these guides leaves the measurement unchanged.')
-        self.fit_radii_button.pack(side='right', padx=6)
-        self.results_pane = Card(self.plot_area,padding=12)
-        self.results_pane.grid(row=0,column=1,sticky='nsew',padx=(12,0))
-        self.plot_tabs = ttk.Notebook(self.results_pane, style='Plot.TNotebook')
+        self.fit_radii_button.grid(row=2,column=0,columnspan=2,sticky='w',pady=3)
+        self.results_pane = ttk.Frame(self.plot_area)
+        self.results_pane.grid(row=0,column=1,sticky='nsew',padx=(4,0))
+        result_bar=ttk.Frame(self.results_pane)
+        result_bar.pack(fill='x')
+        self.expand_result=self.layout.maximize_button(result_bar,'results',self.results_pane)
+        self.expand_result.pack(side='right')
+        self.result_selector=ttk.Combobox(result_bar,state='readonly',width=11,
+            values=('Fit data','PSF model','3D PSF','Residual','3D residual'))
+        self.result_selector.current(0)
+        self.result_selector.pack(side='left')
+        self.result_selector.bind('<<ComboboxSelected>>',lambda _:self.plot_tabs.select(self.result_selector.current()))
+        self.plot_tabs = ttk.Notebook(self.results_pane, style='Workspace.TNotebook')
         self.plot_tabs.pack(fill='both',expand=True)
         self.plot_pages, self.plot_figures, self.plot_canvases = {}, {}, {}
         for key, title in [('selection', 'Select stars'), ('data', 'Fit data'), ('model', 'PSF model'),
@@ -263,12 +272,9 @@ class BinaryWorkspace(PlotControlsMixin):
         self.figure, self.canvas = self.plot_figures['selection'], self.plot_canvases['selection']
         from .gui_psf_reference import ReferencePicker
         self.reference_picker = ReferencePicker(self.selection_pane, self)
-        plot_settings=Card(left,padding=16)
-        plot_settings.grid(row=1,column=0,sticky='ew',pady=(24,0))
-        plot_settings.columnconfigure(0,weight=1)
-        ttk.Label(plot_settings,text='Plot settings',style='Section.TLabel').grid(row=0,column=0,sticky='w')
-        self.build_plot_controls(plot_settings, navigation_row=1, display_row=2,
-            selection=self.pick, compact=True,
+        self.restore_reference = help_tip(ttk.Button(heading,text='PSF',padding=(5,4),
+            command=self.reference_picker.toggle),'Restore the reference PSF viewer.')
+        self.build_plot_controls(selection=self.pick,
             display_tip='Adjust target, reference, fit data and model visualization. Data and model share intensity limits; '
                         'the reference has its own percentile limits. Residuals keep a signed colour scale centred on zero. '
                         'Display changes do not alter fitting or saved measurements.')
@@ -277,9 +283,9 @@ class BinaryWorkspace(PlotControlsMixin):
             if key != 'selection':
                 self.plot_toolbars[key] = PlotToolbar(canvas, self.image_toolbar_frame, pack_toolbar=False)
         self.navigation_pane = tk.StringVar(value='selection')
-        navigation_targets=ttk.Frame(plot_settings)
-        navigation_targets.grid(row=3,column=0,sticky='ew',pady=8)
-        ttk.Label(navigation_targets,text='Save:').pack(side='left',padx=(0,6))
+        navigation_targets=ttk.Frame(controls)
+        navigation_targets.grid(row=7,column=0,columnspan=2,sticky='ew',pady=(4,0))
+        ttk.Label(navigation_targets,text='Save image:').pack(side='left',padx=(0,6))
         for text, value in [('Preview', 'selection'), ('Results', 'results')]:
             help_tip(ttk.Radiobutton(navigation_targets, text=text, value=value,
                                     variable=self.navigation_pane, command=self.navigation_pane_changed),
@@ -305,30 +311,46 @@ class BinaryWorkspace(PlotControlsMixin):
                  'Click to place a marker; Automatic centering optionally refines it. Drag an existing marker for exact positioning, or select it and use arrow keys for 0.2-pixel steps. Right-drag to pan; scroll to zoom.')
         self._last_result_tab = self.plot_tabs.select()
         self.plot_tabs.bind('<<NotebookTabChanged>>', self.plot_changed)
-        self.plot_tabs.bind('<Configure>', self.resize_plot_tabs)
+        self.layout.after_focus=self.focus_plot
         self.plot_tabs.bind('<ButtonRelease-1>', lambda event: self.plot_changed())
-        self.statistics_panel = Card(parent, padding=8)
-        self.statistics_panel.grid(row=1, column=0, sticky='ew', pady=(24,0))
+        self.statistics_panel = ttk.Frame(parent,padding=(4,1))
+        self.statistics_panel.grid(row=1,column=0,sticky='ew')
+        self.statistics_panel.grid_remove()
         self.statistics_panel.columnconfigure(0, weight=1)
         self.quality = tk.StringVar()
         self.quality_label = help_tip(ttk.Label(self.statistics_panel, textvariable=self.quality,
-            style='Section.TLabel', wraplength=980),
-            'Empirical checks of residuals, stability and companion evidence. A Good rating cannot confirm a detection or calibrate sky coordinates.')
-        self.quality_label.grid(row=0, column=0, sticky='w', padx=6, pady=(0, 5))
+            width=1,anchor='w'),
+            self.quality.get)
+        self.quality_label.grid(row=0, column=0, sticky='ew', padx=6)
         self.quality_label.grid_remove()
         self.details_window = None
         self.details_button = ttk.Button(self.statistics_panel, text='Fit details…', command=self.show_details)
         self.details_button.grid(row=0, column=1, padx=6, pady=(0, 5), sticky='e')
         self.details_button.grid_remove()
-        self.statistics_panel.bind('<Configure>', lambda event:
-            self.quality_label.configure(wraplength=max(240, event.width-self.details_button.winfo_reqwidth()-60)))
+        self.table_button=ttk.Button(self.statistics_panel,text='Table',padding=(7,3),command=self.toggle_table)
+        self.table_button.grid(row=0,column=2)
+        self.quick_result=ttk.Label(self.statistics_panel)
+        self.quick_result.grid(row=0,column=1,padx=6)
+        self.details_button.grid_configure(column=3,pady=0)
+        self.details_button.grid_remove()
         self.measurements = ttk.Treeview(self.statistics_panel, columns=('pair', 'sep', 'pa', 'ratio'), show='headings', height=1)
         for key, title in [('pair', 'Pair'), ('sep', 'Separation (arcsec)'), ('pa', 'Position angle (deg E of N)'), ('ratio', 'Brightness ratio (second / first)')]:
             self.measurements.heading(key, text=title)
             self.measurements.column(key, width=200, anchor='center')
-        self.measurements.grid(row=1, column=0, columnspan=2, sticky='ew')
-        self.status = tk.StringVar(value='Produce or open a stack to start.')
-        ttk.Label(parent, textvariable=self.status, padding=10, wraplength=1150).grid(row=2, column=0, sticky='w')
+        self.measurements.grid(row=1, column=0, columnspan=4, sticky='ew')
+        self.measurements.grid_remove()
+        self.status = tk.StringVar(value='Open a stacked FITS with Files or select an observation.')
+        for key in ('data','model','model3d','residual','surface'):
+            placeholder=self.plot_figures[key].add_subplot()
+            placeholder.set_axis_off()
+            placeholder.text(.5,.5,'Measure a system to view the fit',ha='center',transform=placeholder.transAxes)
+        ax=self.figure.add_subplot()
+        ax.set_axis_off()
+        ax.text(.5,.5,'Open a stacked FITS with Files',ha='center',transform=ax.transAxes)
+        status=help_tip(ttk.Label(parent,textvariable=self.status,width=1,padding=(6,3),style='Small.TLabel'),self.status.get)
+        status.grid(row=2,column=0,sticky='ew')
+        self.layout.summary.extend((self.statistics_panel,status))
+        self.app.bind_sidebar_wheel(self.layout.settings_canvas)
         self.app.root.after(150, self.poll)
         self.app.bind_sidebar_wheel(self.controls_scroller)
         self.update_modes()
@@ -337,15 +359,24 @@ class BinaryWorkspace(PlotControlsMixin):
         selected = self.plot_tabs.select()
         return next((key for key, page in self.plot_pages.items() if str(page) == selected), 'data')
 
-    def resize_plot_tabs(self, event):
-        compact = event.width < 450*self.root.ui_font_scale
-        if compact == getattr(self, '_compact_result_tabs', False):
-            return
-        self._compact_result_tabs = compact
-        titles = ('Data', 'Model', '3D PSF', 'Resid.', '3D res.') if compact else (
-            'Fit data', 'PSF model', '3D PSF', 'Residual', '3D residual')
-        for i, title in enumerate(titles):
-            self.plot_tabs.tab(i, text=title)
+    def focus_plot(self, name):
+        for index,key in enumerate(('target','results')):
+            enabled = not name or key == name
+            self.plot_area.columnconfigure(index,weight=int(enabled),uniform='plot_panes' if enabled else '')
+        if name:
+            self.activate_plot('selection' if name=='target' else self.result_plot_key())
+        elif self.result is not None:
+            self.statistics_panel.grid()
+        else:
+            self.statistics_panel.grid_remove()
+
+    def toggle_table(self):
+        if self.measurements.winfo_manager():
+            self.measurements.grid_remove()
+            self.table_button.configure(text='Table')
+        else:
+            self.measurements.grid()
+            self.table_button.configure(text='Hide table')
 
     def activate_plot(self, key):
         if self.preview is not None and key in ('model3d', 'surface'):
@@ -362,6 +393,8 @@ class BinaryWorkspace(PlotControlsMixin):
 
     def plot_changed(self, event=None):
         selected = self.plot_tabs.select()
+        if selected:
+            self.result_selector.current(self.plot_tabs.index(selected))
         if event is None or selected != self._last_result_tab:
             self.activate_plot(self.result_plot_key())
         self._last_result_tab = selected
@@ -418,9 +451,9 @@ class BinaryWorkspace(PlotControlsMixin):
         visible(self.multi_button, not wide)
         self.multi_button.configure(state='normal' if self.data is not None and not self.busy and not wide else 'disabled')
         if wide:
-            self.fit_radii_button.pack_forget()
+            self.fit_radii_button.grid_remove()
         elif not self.fit_radii_button.winfo_manager():
-            self.fit_radii_button.pack(side='right', padx=6)
+            self.fit_radii_button.grid()
         for row in self.parameter_rows[:-1]:
             for widget in row:
                 visible(widget, not wide)
@@ -516,6 +549,7 @@ class BinaryWorkspace(PlotControlsMixin):
             self.update_selector()
             self.selected.set(next(k for k, v in self.labels.items() if v == str(Path(path).resolve())))
             self.load(path)
+            self.layout.show(None)
 
     def open_psf(self):
         """Open the file list without starting a comparison."""
@@ -575,6 +609,7 @@ class BinaryWorkspace(PlotControlsMixin):
         self.scale_ratio.set('Auto')
         self.update_modes()
         self.points.pop('PSF reference', None)
+        self.layout.show(None)
         self.role.set('PSF reference'); self.invalidate(); self.draw()
         self.app.history.remember('psf', Path(path).parent)
         self.pick.set(True); self.select_mode()
@@ -588,6 +623,7 @@ class BinaryWorkspace(PlotControlsMixin):
             return
         self._marker_drag = None
         self.role.set('PSF reference')
+        self.layout.show(None)
         self.active_marker = 'PSF reference' if 'PSF reference' in self.points else None
         self.role_changed()
         location = 'reference viewer' if self.psf_data is not None else 'target image'
@@ -662,6 +698,8 @@ class BinaryWorkspace(PlotControlsMixin):
             button.configure(state='disabled')
         if hasattr(self, 'report'): self.report.set('')
         if hasattr(self, 'quality_label'):
+            self.statistics_panel.grid_remove()
+            self.quick_result.configure(text='')
             self.quality.set('')
             self.quality_label.grid_remove()
             self.details_button.grid_remove()
@@ -940,7 +978,7 @@ class BinaryWorkspace(PlotControlsMixin):
                   and self.role.get() == 'PSF reference' else 'Click to select: '+self.role.get())
         if all(k in self.points for k in self.required_markers()):
             prompt = 'Ready to measure'
-        ax.set_title('Target image\n'+prompt, fontsize=11)
+        ax.set_title('Select reference PSF' if prompt.startswith('Choose reference') else prompt, fontsize=10)
         ax.set_xlabel('x (output pixels)', fontsize=9); ax.set_ylabel('y (output pixels)', fontsize=9)
         ax.tick_params(labelsize=8)
         self._marker_artists = []
@@ -1126,6 +1164,13 @@ class BinaryWorkspace(PlotControlsMixin):
         for widget in self.widgets:
             widget.configure(state='disabled' if busy else ('readonly' if widget in (self.selector, self.role_selector, self.type_selector) else 'normal'))
         self.cancel_button.configure(state='normal' if busy else 'disabled')
+        if busy:
+            self.layout.restore()
+            self.cancel_button.grid()
+            self.fit_button.grid_remove()
+        else:
+            self.cancel_button.grid_remove()
+            self.fit_button.grid()
         for button in self.export_buttons:
             button.configure(state='normal' if not busy and self.result is not None else 'disabled')
         self.update_modes()
@@ -1184,6 +1229,9 @@ class BinaryWorkspace(PlotControlsMixin):
             messagebox.showerror('Cannot fit PSFs', str(exc), parent=self.app.root); return
         components = [self.points[k] for k in ('A', 'B', 'C') if k in self.points]
         reference = self.points.get('PSF reference')
+        self.layout.show(None)
+        if self.psf_data is not None and not self.reference_picker.collapsed:
+            self.reference_picker.toggle()
         self.invalidate(keep_comparison=True); self.draw(); self.cancel_event = threading.Event(); self.set_busy(True)
         self.status.set('Fitting common empirical PSFs… residuals update as the fit improves.')
         if options['automatic']:
@@ -1304,6 +1352,23 @@ class BinaryWorkspace(PlotControlsMixin):
         self.status.set('   '.join(details))
 
     def show_measurements(self):
+        self.populate_measurements()
+        items = self.measurements.get_children()
+        if not items:
+            self.statistics_panel.grid_remove()
+            return
+        if not self.layout.focused:
+            self.statistics_panel.grid()
+        pair,sep,_,ratio = self.measurements.item(items[0],'values')
+        label = self.measurements.heading('sep','text')
+        unit = 'px' if 'pixels' in label else 'arcsec'
+        if 'provisional' in label:
+            unit += ' (provisional)'
+        self.quick_result.configure(text=f'{pair}   {sep} {unit}   ·   B/A {ratio}')
+        if len(items)>1 and not self.measurements.winfo_manager():
+            self.toggle_table()
+
+    def populate_measurements(self):
         from .binary_psf import pair_measurements, pixel_pair_measurements
         self.measurements.delete(*self.measurements.get_children())
         self.measurements.configure(height=1)

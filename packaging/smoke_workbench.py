@@ -37,7 +37,7 @@ def main():
         assert app.storage.get() == 'Compact'
         assert app.workspaces.tab(app.align_workspace, 'text') == 'Align and stack'
         assert app.workspaces.tab(app.astrometry_workspace, 'text') == 'Astrometric calibration'
-        assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'disabled'
+        assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'normal'
         errors, done = [], []
         def fail(exc_type, value, tb):
             errors.append(str(value))
@@ -60,7 +60,7 @@ def main():
                 return
             if state == 0:
                 assert app.preview_info['count'] == 12
-                assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'disabled'
+                assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'normal'
                 assert app.stack_all.get()
                 assert not app.observation_list.winfo_manager()
                 assert app.selected_observations() is None
@@ -69,11 +69,12 @@ def main():
                 assert app.observation_selector.winfo_manager() == 'grid'
                 assert int(app.groups_entry.grid_info()['row']) > int(app.observation_selector.grid_info()['row'])
                 assert list(app.navigation_buttons) == ['Save image']
-                assert app.plot_settings.master is app.sidebar_contents
+                assert app.plot_settings.master is app.layout.settings_canvas
+                assert app.layout.current == 'setup' and app.layout.settings_canvas.winfo_ismapped()
                 assert app.display_controls.master is app.plot_settings
                 assert app.image_toolbar_frame.master is app.plot_settings
                 assert app.new_settings_panel.winfo_manager() == 'grid'
-                assert app.plot_settings.winfo_manager() == 'grid'
+                assert app.layout.settings_canvas.winfo_manager() == 'grid'
                 assert app.observation_selector.instate(['readonly'])
                 assert app.observation_selection.get() == app.preview_selected.get()
                 if not app.browser.tree.exists(str(folder/'science.fits')):
@@ -205,10 +206,11 @@ def main():
                 state = 1
             elif state == 1:
                 assert app.jobs and len(app.quality_figure.axes) == 4
+                assert app.layout.current is None and not app.preview_bar.winfo_ismapped()
                 assert app.settings_scroller.itemcget(app.settings_content, 'window') == str(app.sidebar_contents)
                 assert app.saved_settings_panel.winfo_manager() == 'grid'
                 assert not app.new_settings_panel.winfo_manager()
-                assert app.plot_settings.winfo_manager() == 'grid'
+                assert app.layout.settings_canvas.winfo_manager() == 'grid'
                 assert 'Outlier rejection: Off' in app.saved_details.get()
                 assert 'Auto · ' in app.saved_details.get()
                 assert 'Auto' in app.figure.axes[1].get_title()
@@ -216,7 +218,7 @@ def main():
                 app.show_settings_panel(False)
                 assert app.new_settings_panel.winfo_manager() == 'grid'
                 assert not app.saved_settings_panel.winfo_manager()
-                assert app.plot_settings.winfo_manager() == 'grid'
+                assert app.layout.settings_canvas.winfo_manager() == 'grid'
                 app.show_settings_panel(True)
                 assert app.workspaces.tab(app.astrometry_workspace, 'state') == 'normal'
                 app.workspaces.select(app.astrometry_workspace)

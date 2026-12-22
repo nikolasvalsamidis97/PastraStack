@@ -52,117 +52,132 @@ def plot_residual_surface(ax, residual, limit):
 
 
 class PlotControlsMixin:
-    def build_plot_controls(self, parent, *, navigation_row, display_row, selection,
-                            display_tip=None, compact=False):
+    def build_plot_controls(self, *, selection, display_tip=None):
         from .gui_plot_toolbar import PlotToolbar
-        from .gui import entry
+        from .gui_plot_gestures import install_plot_gestures
+        from .gui_companion_display import FaintDetail
+        from .gui_measure import ImageRuler
         self._navigation_pick = selection
         self.levels_timer = None
-        toolbar_frame = ttk.Frame(parent,padding=(0,7,0,2))
-        self.image_toolbar_frame = toolbar_frame
-        toolbar_frame.grid(row=navigation_row, column=0, sticky='ew')
-        # Hidden toolbar retains figure export and programmatic view history.
-        self.toolbar = PlotToolbar(self.canvas, toolbar_frame, pack_toolbar=False)
-        from .gui_plot_gestures import install_plot_gestures
-        install_plot_gestures(self.canvas)
-        button = help_tip(ttk.Button(toolbar_frame, text='Save image', command=self.save_plot),
-                          'Save the displayed plot. Right-drag to pan; scroll to zoom around the pointer.')
-        button.grid(row=0, column=0, sticky='w')
-        self.navigation_buttons = {'Save image': button}
-        from .gui_companion_display import FaintDetail
-        self.faint = FaintDetail(self, toolbar_frame)
-        toolbar_frame.columnconfigure(1, weight=1)
-        self.navigation_hint = tk.StringVar(value='Right-drag to pan · Scroll to zoom')
-        from .gui_measure import ImageRuler
-        self.measure_enabled = tk.BooleanVar(value=False)
-        self.measure_mode = tk.StringVar(value='Free click')
-        self.measure_report = tk.StringVar(value='Measure distances on the image.')
-        self.ruler = ImageRuler(enabled=lambda: self.measuring() and not getattr(self, 'busy', False), mode=self.measure_mode.get,
-            report=self.measure_report.set, calibration=self.measure_calibration,
-            color=lambda: self.root.appearance_colors.get('accent', '#49ced0'))
-        ruler_controls = ttk.Frame(toolbar_frame)
-        ruler_controls.grid(row=2, column=0, columnspan=2, sticky='ew', pady=(8, 0))
-        ruler_controls.columnconfigure(1, weight=1)
-        help_tip(ttk.Checkbutton(ruler_controls, text='Measure', variable=self.measure_enabled,
-                                command=self.toggle_measure),
-                 'Click two points in the same image. Drag a free-click point to adjust it; red points are snapped centres. '
-                 'Click elsewhere to start a new measurement after placing both points. '
-                 'Distances use displayed image pixels, including drizzle sampling; right-drag and scroll still navigate.').grid(row=0, column=0, sticky='w')
-        modes = ttk.Combobox(ruler_controls, textvariable=self.measure_mode, state='readonly',
-                            values=['Free click', 'Snap to centre'], width=14)
-        modes.grid(row=0, column=1, padx=5, sticky='ew')
-        help_tip(modes, 'Choose how the next endpoint is placed. Switch modes between clicks to mix '
-                        'a snapped star centre and a free point; existing points are kept.')
-        ttk.Button(ruler_controls, text='Clear', width=5, command=self.ruler.clear).grid(row=0, column=2)
-        ttk.Label(ruler_controls, textvariable=self.measure_report, wraplength=310).grid(
-            row=1, column=0, columnspan=3, sticky='w', pady=(5, 0))
-        controls = help_tip(ttk.LabelFrame(parent, text='Display', padding=10), display_tip or 'Display settings change the visualization only; saved pixel values stay unchanged.')
-        self.display_controls = controls
-        controls.grid(row=display_row, column=0, sticky='ew', pady=(6, 0))
+        parent = self.plot_settings = self.layout.settings
+        header = ttk.Frame(parent)
+        header.grid(row=0,column=0,sticky='ew',pady=(0,4))
+        help_tip(ttk.Label(header,text='Plot settings',style='Section.TLabel'),
+                 display_tip or 'Display adjustments leave the original pixels unchanged.').pack(side='left')
+        ttk.Button(header,text='Reset',command=self.reset_all_display,padding=(7,3)).pack(side='right')
+
+        controls = self.display_controls = ttk.Frame(parent)
+        controls.grid(row=1,column=0,sticky='ew')
+        controls.columnconfigure((0,1), weight=1, uniform='scale')
         self.stretch = tk.StringVar(value='Asinh')
         self.palette = tk.StringVar(value='gray')
-        self.black, self.white = tk.StringVar(value='5'), tk.StringVar(value='99.9')
-        help_tip(ttk.Label(controls, text='Scale'), 'Choose a linear, logarithmic, asinh or square-root display stretch.').grid(row=0, column=0, sticky='w')
-        for col, variable, values in [(1, self.stretch, ['Linear', 'Log', 'Asinh', 'Sqrt']),
-                                      (2, self.palette, ['gray', 'magma', 'viridis'])]:
-            field = ttk.Combobox(controls, textvariable=variable, values=values, state='readonly', width=8)
-            field.grid(row=0, column=col, padx=5)
+        for col, variable, values in [(0, self.stretch, ['Linear', 'Log', 'Asinh', 'Sqrt']),
+                                      (1, self.palette, ['gray', 'magma', 'viridis'])]:
+            field = ttk.Combobox(controls,textvariable=variable,values=values,state='readonly',width=5)
+            field.grid(row=0,column=col,sticky='ew',padx=2)
             field.bind('<<ComboboxSelected>>', self.update_display)
-        help_tip(ttk.Label(controls, text='Black / white %'), 'Set the pixel-value percentiles mapped to black and white. This changes visualization only.').grid(row=0, column=3, padx=(10, 4))
-        for col, variable in [(4, self.black), (5, self.white)]:
-            field = entry(controls, textvariable=variable, width=5)
-            field.grid(row=0, column=col, padx=2)
-            field.bind('<Return>', self.apply_levels)
-        ttk.Button(controls, text='Apply', command=self.apply_levels).grid(row=0, column=6, padx=4)
-        self.brightness, self.contrast = tk.DoubleVar(value=0), tk.DoubleVar(value=1)
-        help_tip(ttk.Label(controls, text='Brightness'), 'Shift the display brightness without changing saved pixels.').grid(row=1, column=0, sticky='w', pady=7)
-        ttk.Scale(controls, variable=self.brightness, from_=-1, to=1, command=self.update_display).grid(row=1, column=1, columnspan=2, sticky='ew', padx=5)
-        help_tip(ttk.Label(controls, text='Contrast'), 'Expand or narrow the displayed intensity range.').grid(row=1, column=3, sticky='e')
-        ttk.Scale(controls, variable=self.contrast, from_=.25, to=4, command=self.update_display).grid(row=1, column=4, columnspan=2, sticky='ew', padx=5)
-        ttk.Button(controls, text='Reset display', command=self.reset_all_display).grid(row=1, column=6, padx=4)
-        self.black_slider, self.white_slider = tk.DoubleVar(value=5), tk.DoubleVar(value=99.9)
-        help_tip(ttk.Label(controls, text='Black %'), 'Pixels below this percentile are displayed as black.').grid(row=2, column=0, sticky='w', pady=4)
-        ttk.Scale(controls, variable=self.black_slider, from_=0, to=99.99,
-                  command=lambda value: self.slide_percentile('black', value)).grid(row=2, column=1, columnspan=2, sticky='ew', padx=5)
-        help_tip(ttk.Label(controls, text='White %'), 'Pixels above this percentile are displayed as white.').grid(row=2, column=3, sticky='e')
-        ttk.Scale(controls, variable=self.white_slider, from_=.01, to=100,
-                  command=lambda value: self.slide_percentile('white', value)).grid(row=2, column=4, columnspan=3, sticky='ew', padx=5)
-        if not compact:
-            # Keep all controls inside narrower viewers; actions get their own row.
-            for widget in controls.winfo_children():
-                info=widget.grid_info()
-                row,column=int(info['row']),int(info['column'])
-                if column==6:
-                    widget.grid_configure(row=3,column=4 if row==0 else 5,pady=(6,0))
-                elif row==2 and column==4:
-                    widget.grid_configure(columnspan=2)
-            controls.columnconfigure((1,2,4,5),weight=1)
-        if compact:
-            # Keep the same widgets/callbacks in a narrow, vertically arranged panel.
-            original = {(int(w.grid_info()['row']),int(w.grid_info()['column'])):w
-                        for w in controls.winfo_children()}
-            for widget in original.values():
-                widget.grid_forget()
-            placements = [((0,0),0,0,1),((0,1),0,1,1),((0,2),0,2,1),
-                          ((0,3),1,0,1),((0,4),1,1,1),((0,5),1,2,1),
-                          ((1,0),2,0,1),((1,1),2,1,2),
-                          ((1,3),3,0,1),((1,4),3,1,2),
-                          ((2,0),4,0,1),((2,1),4,1,2),
-                          ((2,3),5,0,1),((2,4),5,1,2),
-                          ((0,6),6,1,1),((1,6),6,2,1)]
-            original[(0,3)].configure(text='Black / white %')
-            controls.columnconfigure((1,2),weight=1)
-            for old,row,column,span in placements:
-                original[old].grid(row=row,column=column,columnspan=span,sticky='ew',padx=3,pady=4)
+            help_tip(field, 'Image stretch' if col==0 else 'Colour map')
+        self.black, self.white = tk.StringVar(value='5'), tk.StringVar(value='99.9')
+        self.brightness = tk.DoubleVar(value=0)
+        self.contrast = tk.DoubleVar(value=1)
+        self.black_slider = tk.DoubleVar(value=5)
+        self.white_slider = tk.DoubleVar(value=99.9)
         self.gamma = tk.DoubleVar(value=1.)
         self.invert = tk.BooleanVar(value=False)
-        extra = ttk.Frame(controls)
-        extra.grid(row=7 if compact else 4, column=0, columnspan=3 if compact else 7, sticky='ew', pady=(8, 0))
-        extra.columnconfigure(1, weight=1)
-        help_tip(ttk.Label(extra, text='Gamma'), 'Adjust midtone brightness after the display stretch; 1 leaves it unchanged.').grid(row=0, column=0)
-        ttk.Scale(extra, variable=self.gamma, from_=.2, to=3, command=self.update_display).grid(row=0, column=1, sticky='ew', padx=8)
-        ttk.Checkbutton(extra, text='Invert', variable=self.invert, command=self.update_display).grid(row=1, column=0, columnspan=2, sticky='w', pady=4)
-        ttk.Button(extra, text='Histogram…', command=self.show_histogram).grid(row=1, column=2)
+        self.level_sliders = []
+        self.level_rows = []
+        levels = ttk.Frame(controls)
+        levels.grid(row=1,column=0,columnspan=2,sticky='ew')
+        levels.columnconfigure(1,weight=1)
+        for name,var,low,high,tip in (
+                ('Brightness',self.brightness,-1,1,'Shift the display brightness.'),
+                ('Contrast',self.contrast,.25,4,'Expand or narrow the intensity range.'),
+                ('Black %',self.black_slider,0,99.99,'Pixels below this percentile appear black. Enter an exact value and press Return.'),
+                ('White %',self.white_slider,.01,100,'Pixels above this percentile appear white. Enter an exact value and press Return.'),
+                ('Gamma',self.gamma,.2,3,'Adjust the midtones after stretching. 1 leaves them unchanged.')):
+            caption = help_tip(ttk.Label(levels,text=name,style='Small.TLabel'),tip)
+            command = self.update_display
+            if var in (self.black_slider,self.white_slider):
+                which = 'black' if var is self.black_slider else 'white'
+                value = ttk.Entry(levels,textvariable=getattr(self,which),justify='right',width=6)
+                value.configure(style='Level.TEntry')
+                value.bind('<Return>',self.apply_levels)
+                command = lambda v,k=which:self.slide_percentile(k,v)
+            else:
+                value = ttk.Label(levels,text=f'{var.get():.2f}',style='Small.TLabel')
+                var.trace_add('write',lambda *_,v=var,label=value:label.configure(text=f'{v.get():.2f}'))
+            help_tip(value,tip)
+            slider = ttk.Scale(levels,variable=var,from_=low,to=high,command=command)
+            self.level_rows.append((caption,slider,value))
+            self.level_sliders.append(slider)
+        ttk.Checkbutton(controls,text='Invert',variable=self.invert,command=self.update_display).grid(row=11,column=0,sticky='w')
+        ttk.Button(controls,text='Histogram…',padding=(5,3),command=self.show_histogram).grid(row=11,column=1,sticky='e')
+
+        tools = self.image_toolbar_frame = ttk.Frame(parent)
+        tools.grid(row=2,column=0,sticky='ew',pady=(6,0))
+        tools.columnconfigure((0,1),weight=1,uniform='tools')
+        self.toolbar = PlotToolbar(self.canvas, tools, pack_toolbar=False)
+        install_plot_gestures(self.canvas,mirror_parent=tools,
+                              mirror_grid=dict(row=2,column=0,sticky='ew',padx=(0,2)))
+        self.faint = FaintDetail(self, tools)
+        self.navigation_hint = tk.StringVar(value='Right-drag to pan · Scroll to zoom')
+        help_tip(ttk.Button(tools,text='Fit view',padding=(5,4),command=self.fit_view),
+                 'Restore the view of the active plot.').grid(row=2,column=1,sticky='ew',padx=(2,0))
+        button = help_tip(ttk.Button(tools,text='Save image',padding=(5,4),command=self.save_plot),
+                          'Save the displayed plot. Right-drag to pan and scroll to zoom.')
+        button.grid(row=3,column=1,sticky='ew',padx=(2,0),pady=(4,0))
+        self.navigation_buttons = {'Save image':button}
+        self.measure_enabled = tk.BooleanVar(value=False)
+        self.measure_mode = tk.StringVar(value='Free click')
+        self.measure_report = tk.StringVar(value='Click two points to measure.')
+        self.ruler = ImageRuler(enabled=lambda: self.measuring() and not getattr(self,'busy',False),
+            mode=self.measure_mode.get,report=self.measure_report.set,calibration=self.measure_calibration,
+            color=lambda:self.root.appearance_colors.get('accent','#49ced0'))
+        ruler = self.ruler_panel = ttk.Frame(tools)
+        ruler.grid(row=4,column=0,columnspan=2,sticky='ew',pady=(4,0))
+        ruler.grid_remove()
+        ruler.columnconfigure(0,weight=1)
+        help_tip(ttk.Checkbutton(tools,text='Measure',variable=self.measure_enabled,command=self.toggle_measure),
+                 'Click two points to measure distance. Drag a free point to adjust it.').grid(row=3,column=0,sticky='w')
+        ttk.Combobox(ruler,textvariable=self.measure_mode,state='readonly',width=9,
+                     values=['Free click','Snap to centre']).grid(row=0,column=0,sticky='ew')
+        ttk.Button(ruler,text='Clear',padding=(6,4),command=self.ruler.clear).grid(row=0,column=1)
+        ttk.Label(ruler,textvariable=self.measure_report,wraplength=190).grid(row=1,column=0,columnspan=2,sticky='w')
+        self.measure_enabled.trace_add('write',lambda *_:ruler.grid() if self.measure_enabled.get() else ruler.grid_remove())
+        self.show_axes = tk.BooleanVar(value=True)
+        ttk.Checkbutton(parent,text='Show axes',variable=self.show_axes,
+                        command=self.sync_axes).grid(row=3,column=0,sticky='w')
+        self.image_canvases = list(getattr(self,'plot_canvases',{}).values()) or [self.canvas]
+        if hasattr(self, 'comparison_canvas'):
+            self.image_canvases.extend([self.comparison_canvas,self.psf_views.canvases['2d']])
+        for canvas in self.image_canvases:
+            install_plot_gestures(canvas).view.show_axes=self.show_axes.get
+        self.layout.settings_canvas.bind('<Configure>', self.arrange_levels, add='+')
+        self.faint.enabled.trace_add('write',self.arrange_levels)
+        self.arrange_levels()
+        self.layout.app.bind_sidebar_wheel(self.layout.settings_canvas)
+
+    def arrange_levels(self, *_):
+        # On short screens reserve room for the optional detail sliders.
+        height = self.layout.settings_canvas.winfo_height()
+        compact = height < (680 if self.faint.enabled.get() else 550)*self.root.ui_font_scale
+        if getattr(self,'_compact_levels',None)==compact:
+            return
+        self._compact_levels = compact
+        for i,(label,slider,value) in enumerate(self.level_rows):
+            row = i*2
+            label.grid(row=row,column=0,sticky='w',pady=(4,0))
+            value.grid(row=row,column=2,sticky='e',pady=(4,0))
+            slider.grid(row=row if compact else row+1,column=int(compact),columnspan=1 if compact else 3,
+                        sticky='ew',padx=4 if compact else 0,pady=(4,0) if compact else 0)
+
+    def fit_view(self):
+        self.toolbar.reset_view()
+
+    def sync_axes(self):
+        for canvas in self.image_canvases:
+            if canvas._pastra_gestures.view.sync():
+                canvas.draw_idle()
 
     def show_histogram(self):
         if not self.arrays:

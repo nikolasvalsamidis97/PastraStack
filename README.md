@@ -20,24 +20,23 @@ See the [release checklist](RELEASE_STATUS.md) for publication status and deferr
 
 ## Desktop interface
 
-The main **Align and stack** tab contains the file browser, stacking settings,
-image viewer and processing log. **Astrometric calibration** is a separate tab,
-disabled until a stack has been produced or a saved result opened. Its selector
-lists the available saved stacks and percentage groups, with an independent
-image view and pan/zoom controls. Opening raw input does not discard an already
-loaded calibration image. Coordinates in this view are actual output pixels,
-including any drizzle resampling.
+Use the left rail to switch between **Stack**, **Astrometry** and **PSF fit**.
+Each workspace keeps its own image, zoom and plot settings. In Astrometry or
+PSF fit, choose a saved stack from the selector or use **Files…** to open a
+FITS image directly. Astrometry uses output pixel coordinates, including
+any drizzle resampling.
 
-The desktop has light and **Dark mode** themes, selected at the top right.
-**Observation mode** uses red tones and returns to your previous light/dark theme
-when switched off. Appearance is remembered across launches; changing themes
-never changes saved pixels, calibration, or PSF measurements. The **Activity log**
-control expands processing details when needed, and errors reveal it automatically.
+**Plot settings** stays beside the image. Use the expand button in the
+upper-right corner of a plot to give it more room. Press **Esc** or click
+**Restore** to return. In PSF fit you can expand either pane independently.
+**Night** on the left rail switches to red tones. Display changes leave
+saved pixels, calibration and PSF measurements unchanged. In Stack,
+**Activity log** expands processing details and opens automatically on errors.
 
 To calibrate a stack:
 
-1. Select the stacked image and percentage group in **Astrometric calibration**.
-2. Check **Field centre / target** and **Observation date (UTC)**, filled from the
+1. Select the stacked image and percentage group in **Astrometry**.
+2. Open **Search settings**. Check **Field centre / target** and **Observation date (UTC)**, filled from the
    saved FITS/source headers where available. Enter missing coordinates as
    `202.4696, 47.1952`, sexagesimal RA/Dec, or a target name such as `M51`.
 3. **Search options** holds optional radius, Gaia magnitude limit and pixel-scale
@@ -92,14 +91,14 @@ To calibrate a stack:
    existing celestial FITS WCS; uncalibrated images show no guessed sky coordinates.
    Right-drag to pan and scroll to zoom around the pointer. Zooming out stops
    when the view spans five image widths/heights; close-up zoom remains available.
-   **Mirror**, at the bottom right of each image plot, reverses the displayed x
+   **Mirror**, in Plot settings or below a secondary plot, reverses the displayed x
    direction. Its highlighted **Mirror: on** state makes the flip explicit.
    Markers, selection and rulers follow the mirrored view; FITS pixels, fitted
    coordinates and sky calibration are unchanged. Each plot keeps its own mirror
    state, including the floating reference PSF viewer. **Save image** and
-   **Display** controls are shared with Align and stack. Stretch, palette, brightness,
+   **Plot settings** are shared with Align and stack. Stretch, palette, brightness,
    contrast and black/white percentiles change visualization only.
-   **North up**, beside **Copy ICRS coordinates**, toggles north up and east left
+   **North up**, beside **Copy ICRS**, toggles north up and east left
    at the image centre. It becomes available with a Gaia solution or celestial
    FITS WCS; click again to restore camera orientation. The full image and star
    overlays rotate together, including a reflection if needed for camera parity.
@@ -229,11 +228,11 @@ Disable **Automatic centering** for exact clicks on faint companions. Automatic
 centering keeps the click when a local fit would jump toward a nearby bright star;
 the subsequent PSF fit still optimizes component positions jointly.
 
-The **PSF fitting** tab becomes available after opening/producing a stack.
-Its plot area has two equally sized panes: a permanent selection preview on the
-left and **Fit data**, **PSF model**, **3D PSF**, **Residual**, and **3D residual** tabs on the
-right. **Save: Preview / Results** chooses which pane **Save image** exports;
-clicking a plot also selects its pane. Right-drag pans and scrolling zooms the
+**PSF fit** shows the target on the left. The dropdown above the right pane
+selects **Fit data**, **PSF model**, **3D PSF**, **Residual** or **3D residual**.
+Open **System** for system type, fit options, batch measurements and exports.
+Choose **Preview** or **Results** there to select which pane **Save image** exports.
+Clicking a plot also selects its pane. Right-drag pans and scrolling zooms the
 plot under the pointer. Left-drag rotates either 3D view. **3D PSF** shows the
 combined fitted model at the same cutout coordinates as **PSF model**. Heights
 are linear model intensities, including negative values after high-pass filtering.
@@ -244,7 +243,7 @@ the 3D model display and its image export. If the fit used no high-pass filter,
 the checkbox is unchecked and disabled. Fit updates preserve the selected result tab
 and 2D zoom; the 3D view retains its rotation. Choosing a selection role activates
 the left preview without changing the right-hand result tab.
-It uses the same mouse navigation and **Display** controls as the
+It uses the same mouse navigation and **Plot settings** as the
 other tabs: stretch, palette, brightness, contrast and black/white percentiles.
 The selection preview always shows the target image. **Choose PSF…** (for example,
 **Choose SDSSi PSF…**) opens a popup on **Reference files**. Choose a folder
@@ -338,9 +337,9 @@ retries still stop the fit. Applying or batch-running the same settings uses the
 same retry rule.
 
 1. Select the same saved stack/group calibrated in the astrometry tab, or use
-   **Open stacked FITS** to reopen a previously calibrated image. Calibration
+   **Files…** to reopen a previously calibrated image. Calibration
    is tied to that exact output grid; it is not borrowed from another stack.
-2. Set **System type** to **Close binary**, **Real triple**, **Fake triple**, or **Wide binary**,
+2. Open **System**. Set **System type** to **Close binary**, **Real triple**, **Fake triple**, or **Wide binary**,
    and give it a unique **System ID**. Click component **A**, then **B**, in the
    target panel. For **Real triple**, select the third star as **C**.
    For **Fake triple**, mark the central peak as **A** and the two opposite
@@ -689,28 +688,30 @@ hints, display explanations and diagnostic notes are provided as tooltips rather
 than permanent help paragraphs. Live progress and error messages remain visible.
 
 The desktop workbench uses a charcoal theme with rounded panels and a left
-navigation rail for **Stack**, **Astrometry**, and **PSF fit**. Astrometry and PSF
-fitting become available after producing or opening a stack. The separate
-dark-mode switch is archived; the workbench opens in its native dark appearance.
+navigation rail for **Stack**, **Astrometry**, and **PSF fit**. Use **Settings**
+at the bottom of the rail to adjust the appearance.
 The rounded controls and inset lists use bundled [Poppins fonts](https://github.com/google/fonts/tree/main/ofl/poppins),
 licensed under the SIL Open Font License (included with the font files). Fonts are
 registered privately for the app; no system-wide font installation is needed.
 
-The **Observation mode** switch in the top-right corner applies a dark red theme
+The **Night** switch on the left rail applies a dark red theme
 to the interface, plots, image display, reference markers and hover help. Switch
 it off to restore normal colors. It preserves display levels, zoom and scientific
 pixel values, and remembers the appearance for the next launch. Native operating
 system dialogs and window decorations retain their system appearance.
 
-The **Files** column is an embedded browser. **Choose working folder…** opens a
+The **Files** panel is an embedded browser. **Choose working folder…** opens a
 folder chooser at the currently displayed location. **Working folder** shows
 the folder name; hover over it to see the full path. Choosing a working folder
 changes the browser location; **Use as input** selects data for processing.
 Double-click folders to navigate,
 select a cube (or several 2-D FITS files) and click **Use as input**. With nothing
 selected, that button uses the displayed folder. **Open result** opens a saved
-run. Back, Up, Home and Refresh stay inside the app. Drag the column dividers
-to make more room for plots. The footer shows the full input path currently being
+run. Back, Up, Home and Refresh stay inside the app. Use **−** to minimize
+the open panel. **Files** and **Stack settings** close automatically when a
+result opens or stacking finishes. On narrow windows a panel opens over the
+right edge of the plot, keeping the display sliders accessible.
+The footer shows the full input path currently being
 searched/read, and matching visible files are highlighted blue.
 
 After processing or opening a result, **Quality** shows the quality histogram,
@@ -757,7 +758,7 @@ with `config=AlignmentConfig(model='core', core=CoreConfig(optics_filter=True))`
 `ideal_psf=` or the existing `instrument=` metadata can supply the optical model.
 
 Choosing input automatically previews one exposure. **Previous/Next** browse
-exposures within the previewed cube. Use the left file browser to choose another
+exposures within the previewed cube. Use **Files** to choose another
 cube or open an individual saved observation; the viewer has no observation
 dropdowns. **Stack all available observations** in Stack settings is checked by
 default. Untick it to reveal a checklist and choose which observations to align
@@ -789,13 +790,14 @@ alignment/ranking, resampling and saving for each observation, then preparing th
 display groups. Steps are equally weighted, so the percentage is not a remaining
 time estimate and reaches 100% only after the requested groups are ready.
 
-Use **Open saved result** to reopen a result or batch folder. Enter groups such
-as `5, 30, 100` or `lucky, 10-20, 43`, then click **Show**. New selections use the
+Use **Files → Open result** to reopen a result or batch folder. Click
+**Opened result** to enter groups such
+as `5, 30, 100` or `lucky, 10-20, 43`, then click **Show / create groups**. New selections use the
 saved alignment and ranking. Compact storage resamples original exposures for new
 groups; Cached storage reads saved aligned pixels. Choose Storage in the stacking
 settings (Compact is the default). Pan, zoom, scaling, brightness and contrast affect only the
 display. Right-drag pans and scrolling zooms without changing anchor selections.
-The Groups field is below the observation selector. Black and white percentile
+Black and white percentile
 sliders remain synchronized with the numeric entries and histogram markers.
 Exact percentile samples are cached within a 32 MiB limit per viewer for repeated
 adjustments; larger images retain the ordinary exact calculation.
@@ -828,7 +830,7 @@ starts a new measurement; **Clear** removes
 it. Measuring leaves scientific data and star selections unchanged. Pan, zoom,
 north-up and image export retain the ruler overlay.
 
-The left settings menu supports mouse-wheel/trackpad scrolling. Folder dialogs
+The settings panels support mouse-wheel/trackpad scrolling. Folder dialogs
 remember their locations across launches. After selecting `Test_files/Zorro`,
 **Choose parent folder** starts at `Test_files`; subsequent choices remember the
 last destination. **Open saved result** remembers the results location separately.

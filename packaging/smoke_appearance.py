@@ -52,7 +52,8 @@ def main():
             assert len(app.theme.style.theme_names()) == theme_count
             assert saved_appearance(DialogHistory(path).locations) == custom
             assert int(app.theme.style.lookup('Sash','sashthickness')) == 24
-            assert int(app.binary.statistics_panel.grid_info()['pady'][0]) == 24
+            assert not app.binary.statistics_panel.winfo_ismapped()
+            assert app.binary.layout.settings_canvas.winfo_reqwidth() >= 210
             settings.defaults(); settings.apply(); root.update()
             assert saved_appearance(DialogHistory(path).locations) == DEFAULTS
             assert not errors, errors

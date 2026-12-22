@@ -39,7 +39,7 @@ class FileBrowser(Card):
         self.active_path = ''
         self.columnconfigure(0, weight=1)
         self.rowconfigure(3, weight=1)
-        ttk.Label(self, text='Files', style='Section.TLabel').grid(row=0, column=0, sticky='w')
+
         self.location = tk.StringVar(value=str(self.directory))
         working = ttk.Frame(self)
         working.grid(row=1, column=0, sticky='ew', pady=6)

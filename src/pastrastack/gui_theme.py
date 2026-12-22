@@ -185,6 +185,7 @@ class ObservationTheme:
             s.configure(name,background=p['bg'],foreground=p['fg'])
         s.configure('Small.TLabel',font=font(11),foreground=p['muted'])
         s.configure('Header.TLabel',font=font(22,'bold'))
+        s.configure('WorkspaceTitle.TLabel',font=font(17,'bold'),foreground=p['fg'])
         s.configure('PageTitle.TLabel',font=font(24),foreground=p['fg'])
         s.configure('Eyebrow.TLabel',font=font(9,'bold'),foreground=p['muted'])
         s.configure('Section.TLabel',font=font(14))
@@ -244,7 +245,7 @@ class ObservationTheme:
             focus=self._image(fill,p['accent'])
             image_element(element,normal,('disabled',normal),('active',hover),('focus',focus),border=8,sticky='nsew')
             s.layout(name,[(element,{'sticky':'nsew','children':[('Button.padding',{'sticky':'nsew','children':[('Button.label',{'sticky':'nsew'})]})]})])
-            s.configure(name,padding=(3,14),font=font(10),anchor='center',background=p['bg'])
+            s.configure(name,padding=(2,10),font=font(10),anchor='center',background=p['bg'])
             s.map(name,foreground=[('disabled',p['disabled']),('!disabled',p['accent'] if name.startswith('Selected') else p['muted'])])
         for kind,name in [('check','TCheckbutton'),('radio','TRadiobutton')]:
             self._drawing_fg=p['on_accent']
@@ -278,6 +279,7 @@ class ObservationTheme:
                   foreground=[('disabled',p['disabled']),('!disabled',p['fg'])],
                   bordercolor=[('focus',p['accent'])],lightcolor=[('focus',p['accent'])],darkcolor=[('focus',p['accent'])],
                   selectbackground=[('!disabled',p['selected'])],selectforeground=[('!disabled',p['fg'])])
+        s.configure('Level.TEntry',padding=(4,0))
         field=self._image(p['field'],p['field'])
         focused=self._image(p['field'],p['accent'])
         image_element('Field.rounded',field,('focus',focused),border=8,sticky='nsew')
@@ -285,7 +287,7 @@ class ObservationTheme:
         s.configure('Field.TFrame',background=p['bg'])
         s.configure('Panel.Field.TFrame',background=p['surface'])
         image_element('Field.arrow',self._image(p['muted'],kind='arrow'))
-        s.configure('TCombobox',background=p['bg'])
+        s.configure('TCombobox',background=p['bg'],padding=(4,1))
         s.configure('Panel.TCombobox',background=p['surface'])
         s.layout('TCombobox',[('Field.rounded',{'sticky':'nsew','children':[
             ('Field.arrow',{'side':'right','sticky':''}),

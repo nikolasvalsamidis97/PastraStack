@@ -60,10 +60,13 @@ def main():
             return catalogue[:2] if state in (4, 5) else catalogue
         def step():
             nonlocal state
-            if a.busy or not a.workspace_panes.winfo_ismapped():
+            if a.busy or not a.layout.body.winfo_ismapped():
                 root.after(100,step);return
             if state==0:
-                assert a.workspace_panes.sashpos(0)>=300
+                assert a.layout.current is None
+                a.search_button.invoke()
+                root.update()
+                assert a.controls_scroller.winfo_width()>=300
                 assert list(a.navigation_buttons) == ['Save image']
                 assert list(a.navigation_buttons) == list(app.navigation_buttons)
                 a.cursor_moved(SimpleNamespace(inaxes=a.figure.axes[0],xdata=50.,ydata=60.))
@@ -102,19 +105,25 @@ def main():
                 assert a.matches.set('1','identifier')=='V* Test star'
                 assert a.matches.set('2','identifier')=='—'
                 original_solution=a.solution
-                sash=a.workspace_panes.sashpos(0)
+                assert a.layout.current is None
+                a.search_button.invoke()
+                root.update()
+                width=a.controls_scroller.winfo_width()
                 for _ in range(3):
                     app.workspaces.select(0); root.update()
                     app.workspaces.select(app.astrometry_workspace); root.update()
                     assert a.controls_scroller.itemcget(a._controls_window,'state')=='normal'
                     assert a.find_button.winfo_ismapped() and a.display_controls.winfo_ismapped()
-                    assert a.workspace_panes.sashpos(0)==sash and a.solution is original_solution
+                    assert a.controls_scroller.winfo_width()==width and a.solution is original_solution
                 # Responses for earlier solutions must not overwrite this table.
                 a.apply_identifiers(object(),{str(a.solution.matches[0]['source_id']):'Wrong name'})
                 assert a.matches.set('1','identifier')=='V* Test star'
                 canvas=a.canvas.get_tk_widget()
-                assert a.selector.winfo_rootx()+a.selector.winfo_width() < canvas.winfo_rootx()
-                assert a.match_button.winfo_rootx() < canvas.winfo_rootx()
+                assert a.selector.winfo_rooty()+a.selector.winfo_height() <= canvas.winfo_rooty()
+                assert a.match_button.winfo_rooty() < canvas.winfo_rooty()
+                a.search_button.invoke()
+                root.update()
+                assert a.layout.current is None and not a.controls_scroller.winfo_ismapped()
                 # The statistics/report below the viewer retain their height on
                 # small CI desktops. Check that the plot fills its own card.
                 assert canvas.winfo_height() > a.viewer.winfo_height()*.6
@@ -126,10 +135,10 @@ def main():
                 assert a.save_button.instate(['!disabled'])
                 assert a.copy_coords_button.instate(['disabled'])
                 assert not hasattr(a,'copy_stats_button')
-                assert a.copy_coords_button.cget('text')=='Copy ICRS coordinates'
+                assert a.copy_coords_button.cget('text')=='Copy ICRS'
                 for column,button in enumerate((a.find_button,a.remove_button,a.clear_button)):
-                    assert int(button.grid_info()['row'])==1
-                    assert int(button.grid_info()['column'])==column
+                    assert int(button.grid_info()['row'])==0
+                    assert int(button.grid_info()['column'])==column+1
                 a.refresh_copy_buttons()
                 assert len(a._cell_copy_buttons)==24
                 with patch.object(root,'clipboard_clear') as clear, patch.object(root,'clipboard_append') as copied:

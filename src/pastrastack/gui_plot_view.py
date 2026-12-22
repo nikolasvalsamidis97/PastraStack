@@ -31,6 +31,7 @@ class PlotView:
         self.canvas = canvas
         self.mirrored = False
         self.on_mirror = None
+        self.show_axes = None
         self.button = None
         if widget is not None:
             from tkinter import ttk
@@ -70,6 +71,9 @@ class PlotView:
         changed = False
         axes = self.axes()
         for ax in axes:
+            if self.show_axes is not None and ax.name != '3d' and ax.axison != self.show_axes():
+                ax.set_axis_on() if self.show_axes() else ax.set_axis_off()
+                changed = True
             if ax.xaxis_inverted() != self.mirrored:
                 ax.invert_xaxis()
                 changed = True

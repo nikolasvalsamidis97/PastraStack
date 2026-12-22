@@ -70,13 +70,17 @@ class ReferencePicker:
         self.workspace.app.theme.apply_widgets(self.panel)
 
     def position(self, _=None):
-        if self.path is None or self.workspace.measurement_type.get() == 'Wide binary':
+        restore = self.workspace.restore_reference
+        if self.path and self.collapsed and self.workspace.measurement_type.get() != 'Wide binary':
+            restore.pack(side='right',padx=2,before=self.workspace.role_selector)
+        else:
+            restore.pack_forget()
+        if self.collapsed or self.path is None or self.workspace.measurement_type.get() == 'Wide binary':
             self.panel.place_forget()
             return
         width = min(420, max(240, int(self.parent.winfo_width() * .72)),
                     max(1, self.parent.winfo_width() - 24))
-        height = (self.header.winfo_reqheight() + 36 if self.collapsed
-                  else min(430, max(180, self.parent.winfo_height() - 70)))
+        height = min(430, max(180,self.parent.winfo_height()-70))
         self.panel.place(relx=1, x=-12, y=38, anchor='ne', width=width, height=height)
         self.panel.lift()
         self.refresh_corners()
@@ -151,7 +155,7 @@ class ReferencePicker:
 
     def hide(self):
         self.path = None
-        self.panel.place_forget()
+        self.position()
 
     def toggle(self):
         self.collapsed = not self.collapsed
